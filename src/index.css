@@ -483,5 +483,45 @@ body.light-theme .fleet-container-box {
   box-shadow: 0 0 10px #818cf8, 0 0 18px rgba(129, 140, 248, 0.4), inset 0 0 6px rgba(129, 140, 248, 0.15) !important;
 }
 
+/* ========================================================
+   ANTI-DATA EXTRACTION / READ-ONLY SHOWCASE PROTECTION
+   ======================================================== */
+body {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+}
+
+input, textarea, select, [contenteditable="true"] {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  -ms-user-select: text;
+  user-select: text;
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  body::after {
+    content: "DOKUMEN DILINDUNGI HAK CIPTA JACS ENTERPRISE - READ ONLY SHOWCASE";
+    visibility: visible !important;
+    position: fixed !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    font-size: 20px !important;
+    font-weight: bold !important;
+    color: #ef4444 !important;
+    text-align: center !important;
+    background: #ffffff !important;
+    padding: 30px !important;
+    border: 3px solid #ef4444 !important;
+    z-index: 999999 !important;
+  }
+}
+
+
 
 

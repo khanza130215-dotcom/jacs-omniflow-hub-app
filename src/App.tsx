@@ -160,7 +160,7 @@ export default function App() {
   const [modulePinTarget, setModulePinTarget] = useState<'manager' | 'kepalatoko' | 'hrd' | 'gudang' | 'kasir' | 'piutang' | 'kanvaser' | 'superadmin' | null>(null);
   const [isSuperAdminUnlocked, setIsSuperAdminUnlocked] = useState(false);
   const [isSuperAdminPinModalOpen, setIsSuperAdminPinModalOpen] = useState(false);
-  const [isFirstRunWizardOpen, setIsFirstRunWizardOpen] = useState(() => !hasMasterSuperAdmin());
+  const [isFirstRunWizardOpen, setIsFirstRunWizardOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const handleConfirmPO = (po: PurchaseOrderItem) => {
@@ -316,6 +316,26 @@ export default function App() {
     return () => {
       clearTimeout(idleTimer);
       events.forEach((ev) => window.removeEventListener(ev, resetIdle));
+    };
+  }, []);
+
+  // Anti-Data Extraction / Shortcut Interceptor
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+      if (
+        (isCtrlOrCmd && (e.key === 'p' || e.key === 's' || e.key === 'u' || e.key === 'P' || e.key === 'S' || e.key === 'U')) ||
+        e.key === 'F12' ||
+        (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'i' || e.key === 'J' || e.key === 'j' || e.key === 'C' || e.key === 'c'))
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        showToast('🔒 Pengambilan & ekspor data dinonaktifkan pada Mode Showcase Publik');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
@@ -1030,26 +1050,6 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col h-screen max-h-screen overflow-hidden min-h-0 transition-all duration-300">
-        {/* Demo Showcase Top Banner */}
-        <div className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 text-slate-950 px-3 py-1.5 flex items-center justify-between text-[11px] font-bold shadow-md shrink-0 z-40">
-          <div className="flex items-center gap-2 truncate">
-            <span>🌐</span>
-            <span className="truncate">MODE SHOWCASE DEMO — JACS ENTERPRISE | Simulasi interaktif (perubahan data hanya tersimpan sementara di browser Anda)</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm('Reset simulasi dan kembalikan data ke awal?')) {
-                localStorage.clear();
-                window.location.reload();
-              }
-            }}
-            className="px-2.5 py-0.5 rounded-md bg-slate-950 text-amber-400 hover:bg-slate-900 text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-xs shrink-0"
-          >
-            🔄 Reset Simulasi
-          </button>
-        </div>
-
         {/* Top Header */}
         <Header
           activeMenu={activeMenu}
