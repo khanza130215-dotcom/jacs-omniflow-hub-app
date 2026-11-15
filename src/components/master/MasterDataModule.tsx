@@ -10,9 +10,10 @@ import {
   SupplierMasterItem,
   ParentCategoryType,
 } from '../../types';
-import { MASTER_PRODUCTS, SAMPLE_FACTORY_RECEIPTS, SAMPLE_RETURN_CLAIMS, CUSTOMER_MASTER, DEFAULT_COMMISSION_CONFIG } from '../../data/mockData';
+import { useOmniFlow, DEFAULT_SUPPLIERS } from '../../context/OmniFlowContext';
 import { ProductModal } from '../ProductModal';
 import { CustomerModal } from '../CustomerModal';
+import { ProductCategoryBadge } from '../../utils/categoryBadge';
 import { calculateStockWarning } from '../../utils/stockWarning';
 import { syncProductStockToGas } from '../../utils/cloudSync';
 import {
@@ -39,6 +40,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Edit,
 } from 'lucide-react';
 
 export type MasterCustomerTier = 'Retail / Ecer' | 'Member' | 'Grosir / Toko';
@@ -49,43 +51,7 @@ export interface CustomerMasterItemEnhanced extends CustomerMasterItem {
   kasirTier?: MasterCustomerTier;
 }
 
-export const DEFAULT_MASTER_SUPPLIERS: SupplierMasterItem[] = [
-  {
-    id: 'SUP-01',
-    name: 'Pabrik Danone Subang',
-    phone: '081122334455',
-    address: 'PT Tirta Investama, Kawasan Industri Subang, Jawa Barat',
-    picName: 'Pak Hendra (Sales Area Subang)',
-  },
-  {
-    id: 'SUP-02',
-    name: 'Depo Mayora Distribusi',
-    phone: '081399887766',
-    address: 'PT Tirta Fresindo Jaya, Pasuruan & Ciawi',
-    picName: 'Ibu Rina (Key Account Mayora)',
-  },
-  {
-    id: 'SUP-03',
-    name: 'PT Sariguna Primatirta',
-    phone: '081255443322',
-    address: 'Kawasan Industri Surya Cipta, Karawang',
-    picName: 'Bpk. Aris (Cleo Logistics)',
-  },
-  {
-    id: 'SUP-04',
-    name: 'Danone Vit Depo',
-    phone: '081288776655',
-    address: 'Depo Distribusi Vit Jawa Barat',
-    picName: 'Pak Agus (Vit Spv)',
-  },
-  {
-    id: 'SUP-05',
-    name: 'Distributor Perlengkapan & Sanitasi',
-    phone: '081233445566',
-    address: 'Sentra Grosir Aksesoris Galon & Tisu Higienis, Bandung',
-    picName: 'Ko David',
-  },
-];
+export const DEFAULT_MASTER_SUPPLIERS: SupplierMasterItem[] = DEFAULT_SUPPLIERS;
 
 export type PackagingSizeFormat =
   | '19L Galon'
@@ -126,45 +92,33 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
   products: propProducts,
   onAddProduct,
   onUpdateProducts,
-  customers: propCustomers = CUSTOMER_MASTER,
+  customers: propCustomers,
   onAddCustomer,
-  commissionConfig = DEFAULT_COMMISSION_CONFIG,
+  commissionConfig: propCommissionConfig,
   onUpdateCommissionConfig,
 }) => {
-  // Products state
-  const [products, setProducts] = useState<ProductMasterItem[]>(propProducts || MASTER_PRODUCTS);
+  const { state, dispatch } = useOmniFlow();
+  const products = propProducts ?? state.products;
+  const rawCustomers = propCustomers ?? state.customers;
+  const localCommission = propCommissionConfig ?? state.commissionConfig;
+  const masterSuppliers = state.suppliers;
+  const receipts = state.factoryReceipts;
+  const returnClaims = state.returnClaims;
+
   const [editingProduct, setEditingProduct] = useState<ProductMasterItem | null>(null);
 
-  // Sync prop products
-  useEffect(() => {
-    if (propProducts) {
-      setProducts(propProducts);
-    }
-  }, [propProducts]);
-
   // Main Tabs
-  type MainTab = 'produk' | 'kategori' | 'merek' | 'supplier' | 'pelanggan' | 'riwayat-do' | 'klaim-retur' | 'komisi';
+  type MainTab = 'produk' | 'mutasi' | 'kategori' | 'merek' | 'supplier' | 'pelanggan' | 'riwayat-do' | 'klaim-retur' | 'komisi';
   const [activeTab, setActiveTab] = useState<MainTab>('produk');
+  const [mutasiFilter, setMutasiFilter] = useState<string>('ALL');
+  const [mutasiSearch, setMutasiSearch] = useState<string>('');
+  const inventoryMovements = state.inventoryMovements || [];
 
   // Sub-tabs in [📦 Produk & SKU]
   type ProductSubTab = 'semua' | 'retail' | 'wholesaler';
   const [productSubTab, setProductSubTab] = useState<ProductSubTab>('semua');
   const [filterCategory, setFilterCategory] = useState<string>('Semua');
   const [productSearch, setProductSearch] = useState<string>('');
-
-  // -------------------------------------------------------------------------
-  // MASTER SUPPLIERS STATE (WITH LOCALSTORAGE PERSISTENCE)
-  // -------------------------------------------------------------------------
-  const [masterSuppliers, setMasterSuppliers] = useState<SupplierMasterItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('jacs_master_suppliers');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-    return DEFAULT_MASTER_SUPPLIERS;
-  });
 
   // Modal State Tambah Supplier Baru
   const [isNewSupplierModalOpen, setIsNewSupplierModalOpen] = useState(false);
@@ -185,7 +139,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
   const [quickCategoryTab, setQuickCategoryTab] = useState<QuickInputCategoryTab>('AIR_MINUM');
 
   // Form Fields
-  const [intakeSku, setIntakeSku] = useState<string>(`PRD-${String((propProducts || MASTER_PRODUCTS).length + 1).padStart(2, '0')}`);
+  const [intakeSku, setIntakeSku] = useState<string>(`PRD-${String(products.length + 1).padStart(2, '0')}`);
   const [intakeName, setIntakeName] = useState<string>('');
   const [intakeBrand, setIntakeBrand] = useState<string>('Danone Aqua');
   const [intakeCategory, setIntakeCategory] = useState<string>('Galon 19L');
@@ -227,72 +181,31 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
 
-  // Customer Management Enhanced State
-  const [customers, setCustomers] = useState<CustomerMasterItemEnhanced[]>(() => {
-    return (propCustomers || CUSTOMER_MASTER).map((c, index) => {
-      // Map initial business name and tier
+  // Customer Management Enhanced Derivation from Centralized Store
+  const customers = useMemo<CustomerMasterItemEnhanced[]>(() => {
+    return rawCustomers.map((c, index) => {
       let businessName = '-';
       let kasirTier: MasterCustomerTier = 'Retail / Ecer';
 
       if (c.type === 'B2B') {
         businessName = c.name;
-        if (c.b2bCategory === 'Agen / Pangkalan' || c.priceTier === 'Pangkalan') {
-          kasirTier = 'Grosir / Toko';
-        } else {
-          kasirTier = 'Grosir / Toko';
-        }
+        kasirTier = 'Grosir / Toko';
+      } else if (c.priceTier === 'Toko') {
+        kasirTier = 'Member';
+        businessName = 'Member Residensial';
       } else {
-        if (c.priceTier === 'Toko') {
-          kasirTier = 'Member';
-          businessName = 'Member Residensial';
-        } else {
-          kasirTier = 'Retail / Ecer';
-          businessName = 'Non-Toko / Personal';
-        }
+        kasirTier = 'Retail / Ecer';
+        businessName = 'Non-Toko / Personal';
       }
 
       return {
         ...c,
-        businessName: (c as any).businessName || businessName,
-        memberCode: (c as any).memberCode || `MBR-${String(index + 1).padStart(3, '0')}`,
-        kasirTier: (c as any).kasirTier || kasirTier,
+        businessName: (c as CustomerMasterItemEnhanced).businessName || businessName,
+        memberCode: (c as CustomerMasterItemEnhanced).memberCode || `MBR-${String(index + 1).padStart(3, '0')}`,
+        kasirTier: (c as CustomerMasterItemEnhanced).kasirTier || kasirTier,
       };
     });
-  });
-
-  // Sync if propCustomers changes
-  useEffect(() => {
-    if (propCustomers) {
-      setCustomers((prev) => {
-        return propCustomers.map((c, index) => {
-          const existing = prev.find((p) => p.id === c.id);
-          if (existing) {
-            return {
-              ...c,
-              businessName: existing.businessName,
-              memberCode: existing.memberCode,
-              kasirTier: existing.kasirTier,
-            };
-          }
-          let businessName = '-';
-          let kasirTier: MasterCustomerTier = 'Retail / Ecer';
-          if (c.type === 'B2B') {
-            businessName = c.name;
-            kasirTier = 'Grosir / Toko';
-          } else {
-            businessName = 'Non-Toko / Personal';
-            kasirTier = 'Retail / Ecer';
-          }
-          return {
-            ...c,
-            businessName,
-            memberCode: `MBR-${String(index + 1).padStart(3, '0')}`,
-            kasirTier,
-          };
-        });
-      });
-    }
-  }, [propCustomers]);
+  }, [rawCustomers]);
 
   // Customer Filter & Search
   const [customerSearch, setCustomerSearch] = useState<string>('');
@@ -306,21 +219,11 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
   const [newCustAddress, setNewCustAddress] = useState('');
   const [newCustTier, setNewCustTier] = useState<MasterCustomerTier>('Grosir / Toko');
 
-  // Skema Komisi State
-  const [localCommission, setLocalCommission] = useState<CommissionSchemeConfig>(commissionConfig);
+  // Simulasi Komisi
   const [simGallon, setSimGallon] = useState<number>(25);
   const [simBottle, setSimBottle] = useState<number>(10);
   const [simCup, setSimCup] = useState<number>(15);
 
-  useEffect(() => {
-    if (commissionConfig) {
-      setLocalCommission(commissionConfig);
-    }
-  }, [commissionConfig]);
-
-  // Factory Delivery & Return Claims State
-  const [receipts, setReceipts] = useState<FactoryDeliveryReceipt[]>(SAMPLE_FACTORY_RECEIPTS);
-  const [returnClaims, setReturnClaims] = useState<ReturnClaimItem[]>(SAMPLE_RETURN_CLAIMS);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [notificationMsg, setNotificationMsg] = useState<string | null>(null);
 
@@ -390,21 +293,81 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
         if (!isBulk) return false;
       }
 
-      // 2. Category filter
-      if (filterCategory !== 'Semua') {
-        if (filterCategory === 'AIR_MINUM' && p.parentCategory !== 'AIR_MINUM') return false;
-        if (filterCategory === 'FMCG_FOOD' && p.parentCategory !== 'FMCG_FOOD') return false;
-        if (filterCategory === 'FMCG_NON_FOOD' && p.parentCategory !== 'FMCG_NON_FOOD') return false;
-        if (filterCategory === 'NON_FMCG_LOGISTIK' && p.parentCategory !== 'NON_FMCG_LOGISTIK') return false;
+      // 2. Category filter distributor umum
+      if (filterCategory !== 'Semua' && filterCategory !== 'Semua Kategori') {
+        const cat = (p.category || '').toLowerCase();
+        const name = (p.name || '').toLowerCase();
+        const parent = p.parentCategory || '';
 
-        const cat = p.category.toLowerCase();
-        if (filterCategory === 'Galon 19L' && !cat.includes('galon')) return false;
-        if (filterCategory === 'Kemasan Botol / Dus' && !(cat.includes('botol') || cat.includes('dus') || cat.includes('karton'))) return false;
-        if (filterCategory === 'Kemasan Gelas / Cup' && !(cat.includes('cup') || cat.includes('gelas'))) return false;
-        if (filterCategory === 'Sembako & Beras' && !(cat.includes('beras') || cat.includes('minyak') || cat.includes('telur') || cat.includes('gula') || cat.includes('mi'))) return false;
-        if (filterCategory === 'Homecare & Sabun' && !(cat.includes('sabun') || cat.includes('deterjen') || cat.includes('lantai'))) return false;
-        if (filterCategory === 'Aksesoris & Peralatan' && !(cat.includes('aksesoris') || cat.includes('alat') || cat.includes('peralatan') || cat.includes('pompa') || cat.includes('rak'))) return false;
-        if (filterCategory === 'Sanitasi & Tisu' && !(cat.includes('sanitasi') || cat.includes('tisu') || cat.includes('segel'))) return false;
+        if (filterCategory === 'Makanan & Sembako') {
+          const matchFood =
+            parent === 'FMCG_FOOD' ||
+            cat.includes('sembako') ||
+            cat.includes('makan') ||
+            cat.includes('beras') ||
+            cat.includes('minyak') ||
+            cat.includes('mi') ||
+            cat.includes('gula') ||
+            cat.includes('kopi') ||
+            cat.includes('teh') ||
+            cat.includes('telur') ||
+            cat.includes('pangan') ||
+            name.includes('indomie') ||
+            name.includes('beras') ||
+            name.includes('minyak') ||
+            name.includes('sania') ||
+            name.includes('bimoli');
+          if (!matchFood) return false;
+        } else if (filterCategory === 'Minuman / RTD') {
+          const matchDrink =
+            parent === 'AIR_MINUM' ||
+            cat.includes('minum') ||
+            cat.includes('galon') ||
+            cat.includes('botol') ||
+            cat.includes('cup') ||
+            cat.includes('gelas') ||
+            cat.includes('rtd') ||
+            name.includes('aqua') ||
+            name.includes('minerale') ||
+            name.includes('vit') ||
+            name.includes('cleo') ||
+            name.includes('air');
+          if (!matchDrink) return false;
+        } else if (filterCategory === 'Personal Care / Sabun') {
+          const matchCare =
+            parent === 'FMCG_NON_FOOD' ||
+            cat.includes('sabun') ||
+            cat.includes('homecare') ||
+            cat.includes('deterjen') ||
+            cat.includes('shampoo') ||
+            cat.includes('pasta') ||
+            cat.includes('tisu') ||
+            cat.includes('sanitasi') ||
+            cat.includes('pembersih') ||
+            name.includes('sunlight') ||
+            name.includes('sabun') ||
+            name.includes('deterjen');
+          if (!matchCare) return false;
+        } else if (filterCategory === 'Kemasan & Logistik') {
+          const matchLogistik =
+            parent === 'NON_FMCG_LOGISTIK' ||
+            cat.includes('logistik') ||
+            cat.includes('kemasan') ||
+            cat.includes('palet') ||
+            cat.includes('krat') ||
+            cat.includes('gas') ||
+            cat.includes('tabung gas') ||
+            cat.includes('alat') ||
+            cat.includes('pompa') ||
+            cat.includes('rak') ||
+            name.includes('palet') ||
+            name.includes('krat') ||
+            name.includes('gas') ||
+            name.includes('rak');
+          if (!matchLogistik) return false;
+        } else {
+          if (!cat.includes(filterCategory.toLowerCase())) return false;
+        }
       }
 
       // 3. Search filter
@@ -545,10 +508,12 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
     const raw = (codeToSearch !== undefined ? codeToSearch : barcodeInput).trim();
     if (!raw) return;
 
-    // Search by SKU ID or barcode
+    // Search by SKU ID, SKU Code, or Barcode
     const match = products.find(
       (p) =>
         p.id.toLowerCase() === raw.toLowerCase() ||
+        (p.sku_code && p.sku_code.toLowerCase() === raw.toLowerCase()) ||
+        (p.sku && p.sku.toLowerCase() === raw.toLowerCase()) ||
         (p.barcode && p.barcode.toLowerCase() === raw.toLowerCase())
     );
 
@@ -688,11 +653,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
       picName: newSupPic.trim() || 'Sales Representative',
     };
 
-    const updated = [...masterSuppliers, newSup];
-    setMasterSuppliers(updated);
-    try {
-      localStorage.setItem('jacs_master_suppliers', JSON.stringify(updated));
-    } catch {}
+    dispatch({ type: 'ADD_SUPPLIER', payload: newSup });
 
     setIntakeSupplier(newSup.name);
     setIsNewSupplierModalOpen(false);
@@ -778,16 +739,15 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
       updatedProducts = [savedProduct, ...products];
     }
 
-    setProducts(updatedProducts);
-    if (onUpdateProducts) onUpdateProducts(updatedProducts);
-    if (idx < 0 && onAddProduct) onAddProduct(savedProduct);
-
-    try {
-      localStorage.setItem('argus_products', JSON.stringify(updatedProducts));
-      localStorage.setItem('jacs_master_products', JSON.stringify(updatedProducts));
-      window.dispatchEvent(new Event('products_updated'));
-      window.dispatchEvent(new Event('storage'));
-    } catch {}
+    if (onUpdateProducts) {
+      onUpdateProducts(updatedProducts);
+    } else if (idx >= 0) {
+      dispatch({ type: 'UPDATE_PRODUCT', payload: savedProduct });
+    } else if (onAddProduct) {
+      onAddProduct(savedProduct);
+    } else {
+      dispatch({ type: 'ADD_PRODUCT', payload: savedProduct });
+    }
 
     // Multi-sinkronisasi ke tab 'StokProduk' di Google Sheets
     setIsSyncingGas(true);
@@ -870,10 +830,10 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
       lastTransactionAmount: 0,
     };
 
-    const updated = [newCustomer, ...customers];
-    setCustomers(updated);
     if (onAddCustomer) {
       onAddCustomer(newCustomer, true);
+    } else {
+      dispatch({ type: 'ADD_CUSTOMER', payload: { customer: newCustomer, andAddToMap: true } });
     }
 
     // Reset Form
@@ -920,6 +880,20 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
               }`}
             >
               <span>🏷️ Katalog & Harga</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('mutasi')}
+              className={`px-2.5 py-1 rounded transition-all cursor-pointer flex items-center gap-1 ${
+                activeTab === 'mutasi'
+                  ? 'bg-cyan-500 text-slate-950 font-black shadow-sm'
+                  : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
+              }`}
+            >
+              <span>📊 Mutasi Stok</span>
+              <span className="text-[9px] px-1 rounded bg-slate-800 [body.light-theme_&]:bg-slate-200 text-cyan-300 [body.light-theme_&]:text-cyan-800 font-mono">
+                {inventoryMovements.length}
+              </span>
             </button>
             <button
               type="button"
@@ -1193,24 +1167,35 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
                 onChange={(e) => setFilterCategory(e.target.value)}
                 className="px-2.5 py-1 text-xs rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 focus:outline-none focus:border-purple-400 cursor-pointer font-bold"
               >
-                <option value="Semua">Semua Kategori (Universal)</option>
-                <optgroup label="Klasifikasi Kategori Induk">
-                  <option value="AIR_MINUM">💧 Lini Air &amp; Minuman</option>
-                  <option value="FMCG_FOOD">🌾 FMCG Food &amp; Sembako</option>
-                  <option value="FMCG_NON_FOOD">🧼 FMCG Non-Food / Homecare</option>
-                  <option value="NON_FMCG_LOGISTIK">📦 Non-FMCG / Logistik</option>
-                </optgroup>
-                <optgroup label="Sub-Kategori Produk">
-                  <option value="Galon 19L">Galon 19L Refill &amp; Botol</option>
-                  <option value="Kemasan Botol / Dus">Kemasan Botol / Dus</option>
-                  <option value="Kemasan Gelas / Cup">Kemasan Gelas / Cup</option>
-                  <option value="Sembako &amp; Beras">Sembako (Beras, Minyak, Telur)</option>
-                  <option value="Homecare &amp; Sabun">Homecare (Sabun, Deterjen)</option>
-                  <option value="Aksesoris &amp; Peralatan">Aksesoris &amp; Peralatan Depo</option>
-                  <option value="Sanitasi &amp; Tisu">Sanitasi &amp; Tisu</option>
-                </optgroup>
+                <option value="Semua Kategori">Semua Kategori</option>
+                <option value="Makanan & Sembako">🌾 Makanan &amp; Sembako</option>
+                <option value="Minuman / RTD">🥤 Minuman / RTD</option>
+                <option value="Personal Care / Sabun">🧼 Personal Care / Sabun</option>
+                <option value="Kemasan & Logistik">📦 Kemasan &amp; Logistik</option>
               </select>
             </div>
+          </div>
+
+          {/* Quick Category Filter Pills Bar */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+            {(['Semua Kategori', 'Makanan & Sembako', 'Minuman / RTD', 'Personal Care / Sabun', 'Kemasan & Logistik'] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setFilterCategory(cat)}
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                  filterCategory === cat || (cat === 'Semua Kategori' && (filterCategory === 'Semua' || filterCategory === 'Semua Kategori'))
+                    ? 'bg-purple-600 text-white shadow-sm font-black'
+                    : 'bg-slate-900 [body.light-theme_&]:bg-slate-100 text-slate-400 [body.light-theme_&]:text-slate-700 hover:text-white border border-slate-800 [body.light-theme_&]:border-slate-300'
+                }`}
+              >
+                {cat === 'Makanan & Sembako' && '🌾'}
+                {cat === 'Minuman / RTD' && '🥤'}
+                {cat === 'Personal Care / Sabun' && '🧼'}
+                {cat === 'Kemasan & Logistik' && '📦'}
+                <span>{cat}</span>
+              </button>
+            ))}
           </div>
 
           {/* ========================================================================= */}
@@ -1726,136 +1711,153 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             <table className="w-full text-left text-xs min-w-[900px]">
               <thead className="sticky top-0 bg-slate-900/95 [body.light-theme_&]:bg-slate-100 z-10 border-b-2 border-slate-800 [body.light-theme_&]:border-slate-300 text-[10px] font-extrabold uppercase text-slate-400 [body.light-theme_&]:text-slate-900">
                 <tr>
-                  <th className="py-2.5 px-3">Kode & Produk</th>
-                  <th className="py-2.5 px-2">Kategori & Merek</th>
-                  <th className="py-2.5 px-2">Supplier Pabrik</th>
-                  <th className="py-2.5 px-2 text-right">Stok Fisik</th>
-                  <th className="py-2.5 px-2 text-right">HPP Modal</th>
-                  <th className="py-2.5 px-2 text-right">Tier 1: Pangkalan</th>
-                  <th className="py-2.5 px-2 text-right">Tier 2: Toko</th>
-                  <th className="py-2.5 px-2 text-right">Tier 3: Eceran</th>
-                  <th className="py-2.5 px-2 text-center">Margin Depo</th>
+                  <th className="py-2.5 px-3">[Barcode EAN-13] &amp; [Kode SKU]</th>
+                  <th className="py-2.5 px-3">[Nama Produk Lengkap]</th>
+                  <th className="py-2.5 px-2.5 text-center">[Kemasan Utama]</th>
+                  <th className="py-2.5 px-2.5 text-center">[Rasio Isi]</th>
+                  <th className="py-2.5 px-3 text-right">[Harga Distributor B2B]</th>
+                  <th className="py-2.5 px-3 text-center">[Stok Fisik Gudang] &amp; [Status Buffer]</th>
                   <th className="py-2.5 px-3 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 [body.light-theme_&]:divide-slate-200">
                 {filteredProducts.map((prod) => {
-                  const marginAmt = prod.priceToko - prod.hpp;
-                  const marginPct = prod.priceToko > 0 ? ((marginAmt / prod.priceToko) * 100).toFixed(1) : '0';
-                  const warn = calculateStockWarning(prod);
+                  const b2bPrice = prod.price_distributor || prod.priceToko || prod.pricePangkalan || prod.flatPrice || 0;
+                  const marginAmt = b2bPrice - prod.hpp;
+                  const marginPct = b2bPrice > 0 ? ((marginAmt / b2bPrice) * 100).toFixed(1) : '0';
+                  const warehouseStock = prod.stock_warehouse ?? prod.stock;
+                  const allocatedStock = prod.allocatedStock || 0;
+                  const availableStock = prod.availableStock ?? Math.max(0, warehouseStock - allocatedStock);
+                  const bufferLimit = prod.min_stock_alert ?? prod.minStock ?? 15;
+                  const isStockCritical = availableStock <= bufferLimit;
+
+                  // Packaging and conversion ratio display
+                  const packagingName = prod.packaging || prod.unit || 'Karton';
+                  const ratioText =
+                    prod.packaging_multiplier && prod.packaging_multiplier > 1
+                      ? `1 ${packagingName.substring(0, 3)} = ${prod.packaging_multiplier} ${prod.unit || 'Pcs'}`
+                      : prod.uomLevels && prod.uomLevels.length > 0
+                      ? `1 ${prod.uomLevels[0].unit} = ${prod.uomLevels[0].conversionRatio} ${prod.unit}`
+                      : `1 ${packagingName}`;
 
                   return (
                     <tr
                       key={prod.id}
                       className="border-b border-slate-800/60 [body.light-theme_&]:border-slate-200 hover:bg-slate-900/40 [body.light-theme_&]:hover:bg-purple-50/40 transition-colors"
                     >
-                      <td className="py-2 px-3">
+                      {/* 1. [Barcode EAN-13] & [Kode SKU] */}
+                      <td className="py-2.5 px-3">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono text-[10px] text-cyan-400 [body.light-theme_&]:text-indigo-800 font-extrabold bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-500/30">
-                            SKU: {prod.sku || prod.id}
+                          <span className="font-mono text-xs font-black text-cyan-400 [body.light-theme_&]:text-indigo-800 bg-cyan-950/40 [body.light-theme_&]:bg-indigo-50 px-2 py-0.5 rounded border border-cyan-500/30 [body.light-theme_&]:border-indigo-200">
+                            {prod.sku_code || prod.sku || prod.id}
                           </span>
-                          {prod.barcode && (
-                            <span className="font-mono text-[9px] text-slate-300 [body.light-theme_&]:text-slate-700 bg-slate-900 [body.light-theme_&]:bg-slate-100 px-1.5 py-0.5 rounded border border-slate-700/60 flex items-center gap-1">
-                              <span>|||</span>
-                              <span>{prod.barcode}</span>
-                            </span>
-                          )}
-                          {prod.parentCategory === 'AIR_MINUM' && (
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-bold">
-                              💧 Air
-                            </span>
-                          )}
-                          {prod.parentCategory === 'FMCG_FOOD' && (
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 font-bold">
-                              🌾 Food
-                            </span>
-                          )}
-                          {prod.parentCategory === 'FMCG_NON_FOOD' && (
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-bold">
-                              🧼 Homecare
-                            </span>
-                          )}
-                          {prod.parentCategory === 'NON_FMCG_LOGISTIK' && (
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 border border-purple-400/30 font-bold">
-                              📦 Non-FMCG
-                            </span>
-                          )}
                         </div>
-                        <div className="font-bold text-white [body.light-theme_&]:text-slate-900 text-xs mt-1">
+                        <div className="font-mono text-[10px] text-slate-300 [body.light-theme_&]:text-slate-600 mt-1 flex items-center gap-1.5">
+                          <span className="text-slate-500 font-black">|||</span>
+                          <span className="font-bold">{prod.barcode || 'EAN-13: -'}</span>
+                        </div>
+                      </td>
+
+                      {/* 2. [Nama Produk Lengkap] */}
+                      <td className="py-2.5 px-3">
+                        <div className="font-extrabold text-white [body.light-theme_&]:text-slate-900 text-xs">
                           {prod.name}
                         </div>
-                        <div className="text-[9px] text-slate-400 [body.light-theme_&]:text-slate-600 flex items-center gap-2 mt-0.5">
-                          <span>Satuan: <strong className="text-slate-300 [body.light-theme_&]:text-slate-800">{prod.unit}</strong></span>
-                          {prod.uomLevels && prod.uomLevels.length > 0 && (
-                            <span className="px-1.5 py-0.2 rounded bg-indigo-500/15 text-indigo-300 [body.light-theme_&]:text-indigo-800 font-bold border border-indigo-500/30">
-                              Multi-UoM: 1 {prod.uomLevels[0].unit} = {prod.uomLevels[0].conversionRatio} {prod.unit}
+                        <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-500 flex items-center gap-2 mt-0.5 flex-wrap">
+                          <ProductCategoryBadge category={prod.category} />
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-300 [body.light-theme_&]:bg-cyan-100 [body.light-theme_&]:text-cyan-800 text-[9.5px] font-mono font-bold border border-cyan-800/40">
+                            MOQ: {prod.moq ?? 1}
+                          </span>
+                          {prod.brand && (
+                            <span className="text-slate-300 [body.light-theme_&]:text-slate-700 font-semibold">
+                              Merek: <strong>{prod.brand}</strong>
+                            </span>
+                          )}
+                          {prod.supplier && (
+                            <span className="text-slate-500 hidden sm:inline">• {prod.supplier}</span>
+                          )}
+                          {prod.expiredDate && (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 [body.light-theme_&]:text-amber-800 text-[9px] font-mono font-bold">
+                              Exp: {prod.expiredDate}
                             </span>
                           )}
                         </div>
                       </td>
-                      <td className="py-2 px-2">
-                        <span className="inline-block px-2 py-0.5 rounded text-[9.5px] font-bold bg-purple-500/20 text-purple-300 [body.light-theme_&]:bg-purple-100 [body.light-theme_&]:text-purple-800 border border-purple-500/30">
-                          {prod.category}
+
+                      {/* 3. [Kemasan Utama] (Karton / Dus / Bal / Sak) */}
+                      <td className="py-2.5 px-2.5 text-center">
+                        <span className="inline-block px-2.5 py-1 rounded-lg text-xs font-black bg-amber-500/15 text-amber-300 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-900 border border-amber-500/30 shadow-xs">
+                          📦 {packagingName}
                         </span>
-                        <div className="text-[10px] text-slate-300 [body.light-theme_&]:text-slate-700 font-semibold mt-0.5">
-                          {prod.brand}
-                        </div>
-                        {(prod.batchNumber || prod.expiredDate) && (
-                          <div className="flex items-center gap-1.5 mt-1 text-[9px] font-mono">
-                            {prod.batchNumber && (
-                              <span className="text-slate-400 [body.light-theme_&]:text-slate-600">
-                                #{prod.batchNumber}
-                              </span>
-                            )}
-                            {prod.expiredDate && (
-                              <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 [body.light-theme_&]:text-rose-700 font-bold border border-rose-500/30">
-                                Exp: {prod.expiredDate}
-                              </span>
-                            )}
-                          </div>
-                        )}
                       </td>
-                      <td className="py-2 px-2 text-[11px] text-slate-300 [body.light-theme_&]:text-slate-800">
-                        {prod.supplier}
-                      </td>
-                      <td className="py-2 px-2 text-right">
-                        <div className="font-mono font-black text-white [body.light-theme_&]:text-slate-900 text-xs">
-                          {prod.stock.toLocaleString('id-ID')} {prod.unit}
+
+                      {/* 4. [Rasio Isi] (contoh: 1 Ktn = 40 Pcs) */}
+                      <td className="py-2.5 px-2.5 text-center">
+                        <div className="font-mono text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800">
+                          {ratioText}
                         </div>
-                        <div
-                          className={`text-[9px] font-bold ${
-                            warn.isCritical
-                              ? 'text-rose-400'
-                              : warn.isWarning
-                              ? 'text-amber-400'
-                              : 'text-emerald-400'
-                          }`}
-                        >
-                          {warn.isCritical ? '⚠️ Kritis (PO)' : warn.isWarning ? '⚡ Waspada' : '✓ Aman'}
+                        <span className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-500">
+                          (Satuan: {prod.unit || 'Pcs'})
+                        </span>
+                      </td>
+
+                      {/* 5. [Harga Distributor B2B] (Fixed Price) */}
+                      <td className="py-2.5 px-3 text-right">
+                        <div className="font-mono font-black text-emerald-400 [body.light-theme_&]:text-emerald-700 text-xs sm:text-sm">
+                          Rp {b2bPrice.toLocaleString('id-ID')}
+                        </div>
+                        <div className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-500 font-mono">
+                          HPP: Rp {(prod.hpp || 0).toLocaleString('id-ID')} ({marginPct}%)
                         </div>
                       </td>
-                      <td className="py-2 px-2 text-right font-mono font-bold text-cyan-300 [body.light-theme_&]:text-cyan-800">
-                        Rp {prod.hpp.toLocaleString('id-ID')}
+
+                      {/* 6. [Stok Fisik Gudang], [Allocated], [Siap Jual] & [Status Buffer] */}
+                      <td className="py-2.5 px-3 text-center">
+                        <div className="font-mono font-black text-white [body.light-theme_&]:text-slate-900 text-xs sm:text-sm">
+                          {warehouseStock.toLocaleString('id-ID')}{' '}
+                          <span className="text-[10px] font-bold text-slate-400 [body.light-theme_&]:text-slate-600">
+                            {packagingName}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-center gap-1 mt-1 text-[9.5px] font-mono flex-wrap">
+                          <span
+                            className={`px-1.5 py-0.2 rounded border ${
+                              allocatedStock > 0
+                                ? 'bg-amber-500/15 text-amber-300 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-800 border-amber-500/40 font-bold'
+                                : 'bg-slate-800/70 [body.light-theme_&]:bg-slate-100 text-slate-400 [body.light-theme_&]:text-slate-500 border-slate-700 [body.light-theme_&]:border-slate-300'
+                            }`}
+                          >
+                            Alloc: {allocatedStock.toLocaleString('id-ID')}
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-300 [body.light-theme_&]:bg-cyan-100 [body.light-theme_&]:text-cyan-800 border border-cyan-500/40 font-bold">
+                            Siap Jual: {availableStock.toLocaleString('id-ID')}
+                          </span>
+                        </div>
+                        <div className="mt-1">
+                          {isStockCritical ? (
+                            <span className="inline-flex items-center gap-1 text-[9.5px] font-black px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 [body.light-theme_&]:bg-rose-100 [body.light-theme_&]:text-rose-800 border border-rose-500/40 shadow-xs">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse"></span>
+                              Menipis (Buffer ≤{bufferLimit})
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[9.5px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800 border border-emerald-500/40 shadow-xs">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                              Aman (Buffer Stabil)
+                            </span>
+                          )}
+                        </div>
                       </td>
-                      <td className="py-2 px-2 text-right font-mono font-bold text-slate-300 [body.light-theme_&]:text-slate-800">
-                        Rp {prod.pricePangkalan.toLocaleString('id-ID')}
-                      </td>
-                      <td className="py-2 px-2 text-right font-mono font-black text-amber-300 [body.light-theme_&]:text-amber-700">
-                        Rp {prod.priceToko.toLocaleString('id-ID')}
-                      </td>
-                      <td className="py-2 px-2 text-right font-mono font-bold text-emerald-300 [body.light-theme_&]:text-emerald-700">
-                        Rp {prod.priceRetail.toLocaleString('id-ID')}
-                      </td>
-                      <td className="py-2 px-2 text-center font-mono text-[11px] text-emerald-400 [body.light-theme_&]:text-emerald-700 font-bold">
-                        +{marginPct}%
-                      </td>
-                      <td className="py-2 px-3 text-center">
+
+                      {/* 7. [Aksi] */}
+                      <td className="py-2.5 px-3 text-center">
                         <button
                           type="button"
                           onClick={() => setEditingProduct(prod)}
-                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 [body.light-theme_&]:bg-slate-200 [body.light-theme_&]:text-slate-800 text-[10px] font-bold cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 [body.light-theme_&]:bg-purple-100 [body.light-theme_&]:text-purple-800 border border-purple-500/40 text-[10.5px] font-bold cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-1 mx-auto"
+                          title="Edit Master SKU & Parameter Inventarisasi"
                         >
-                          Edit
+                          <Edit className="w-3 h-3" />
+                          <span>Edit</span>
                         </button>
                       </td>
                     </tr>
@@ -1866,6 +1868,159 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
           </div>
         </div>
       )}
+
+      {/* ======================================================== */}
+      {/* TAB: [📊 LOG MUTASI STOK / INVENTORY MOVEMENTS] */}
+      {/* ======================================================== */}
+      {activeTab === 'mutasi' && (() => {
+        const filteredMovements = inventoryMovements.filter((mv) => {
+          const matchType = mutasiFilter === 'ALL' || mv.type === mutasiFilter;
+          const q = mutasiSearch.trim().toLowerCase();
+          const matchQuery =
+            !q ||
+            mv.productName.toLowerCase().includes(q) ||
+            (mv.sku || '').toLowerCase().includes(q) ||
+            mv.referenceId.toLowerCase().includes(q) ||
+            (mv.customerOrSupplier || '').toLowerCase().includes(q);
+          return matchType && matchQuery;
+        });
+
+        return (
+          <div className="flex-1 min-h-0 glass-panel rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 flex flex-col overflow-hidden shadow-sm">
+            <div className="p-3 bg-slate-950/70 [body.light-theme_&]:bg-slate-50 border-b border-slate-800 [body.light-theme_&]:border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div>
+                <h3 className="text-xs sm:text-sm font-black text-white [body.light-theme_&]:text-slate-900">
+                  📊 Buku Log Mutasi Stok Real-Time (InventoryMovements)
+                </h3>
+                <p className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-500">
+                  Jejak audit otomatis saat Kepala Toko menerbitkan PO (Allocated), Kasir mencetak faktur (Potong Fisik), dan Gudang melakukan inbound.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  type="text"
+                  value={mutasiSearch}
+                  onChange={(e) => setMutasiSearch(e.target.value)}
+                  placeholder="Cari SKU, Produk, No. Ref, Toko..."
+                  className="px-3 py-1 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-xs text-white [body.light-theme_&]:text-slate-900 focus:outline-none focus:border-cyan-400"
+                />
+                <div className="flex items-center gap-1 text-[10px] font-bold flex-wrap">
+                  {[
+                    { id: 'ALL', label: 'Semua' },
+                    { id: 'ALLOCATE_PO', label: 'Allocate PO' },
+                    { id: 'OUTBOUND_KASIR', label: 'Faktur Kasir' },
+                    { id: 'RELEASE_ALLOCATE', label: 'Lepas Booking' },
+                    { id: 'INBOUND_PO_PABRIK', label: 'Inbound Pabrik' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setMutasiFilter(opt.id)}
+                      className={`px-2 py-1 rounded cursor-pointer transition-all ${
+                        mutasiFilter === opt.id
+                          ? 'bg-cyan-500 text-slate-950 font-black'
+                          : 'bg-slate-800 [body.light-theme_&]:bg-slate-200 text-slate-300 [body.light-theme_&]:text-slate-700 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-auto custom-scrollbar">
+              {filteredMovements.length === 0 ? (
+                <div className="h-48 flex flex-col items-center justify-center text-center p-6 text-slate-400 text-xs">
+                  <div className="text-2xl mb-1">📊</div>
+                  <div className="font-bold">Belum ada riwayat mutasi stok pada filter ini.</div>
+                  <div className="text-[10px] text-slate-500 mt-1">
+                    Terbitkan PO Toko di Kepala Toko atau selesaikan faktur di Kasir untuk mencatat mutasi ke InventoryMovements.
+                  </div>
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-950 [body.light-theme_&]:bg-slate-100 text-[10px] uppercase tracking-wider text-slate-400 [body.light-theme_&]:text-slate-600 border-b border-slate-800 [body.light-theme_&]:border-slate-200">
+                    <tr>
+                      <th className="py-2 px-3">Waktu</th>
+                      <th className="py-2 px-3">Tipe Mutasi</th>
+                      <th className="py-2 px-3">Ref &amp; Aktor</th>
+                      <th className="py-2 px-3">Produk / SKU</th>
+                      <th className="py-2 px-3 text-right">Fisik Δ</th>
+                      <th className="py-2 px-3 text-right">Allocated Δ</th>
+                      <th className="py-2 px-3 text-right">Fisik / Alloc / Siap Jual Akhir</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredMovements.map((mv) => (
+                      <tr
+                        key={mv.id}
+                        className="border-b border-slate-800/60 [body.light-theme_&]:border-slate-200 hover:bg-slate-900/40 [body.light-theme_&]:hover:bg-slate-50"
+                      >
+                        <td className="py-2 px-3 font-mono text-[10.5px] text-slate-300 [body.light-theme_&]:text-slate-700 whitespace-nowrap">
+                          {mv.dateStr}
+                        </td>
+                        <td className="py-2 px-3">
+                          <span
+                            className={`text-[9.5px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                              mv.type === 'ALLOCATE_PO'
+                                ? 'bg-amber-500/20 text-amber-300 [body.light-theme_&]:text-amber-800 border-amber-500/40'
+                                : mv.type === 'OUTBOUND_KASIR'
+                                ? 'bg-rose-500/20 text-rose-300 [body.light-theme_&]:text-rose-800 border-rose-500/40'
+                                : mv.type === 'RELEASE_ALLOCATE'
+                                ? 'bg-cyan-500/20 text-cyan-300 [body.light-theme_&]:text-cyan-800 border-cyan-500/40'
+                                : 'bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:text-emerald-800 border-emerald-500/40'
+                            }`}
+                          >
+                            {mv.type}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3">
+                          <div className="font-mono font-bold text-cyan-300 [body.light-theme_&]:text-cyan-700">
+                            #{mv.referenceId}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate max-w-[180px]">
+                            {mv.actor} • {mv.customerOrSupplier}
+                          </div>
+                        </td>
+                        <td className="py-2 px-3">
+                          <div className="font-bold text-white [body.light-theme_&]:text-slate-900">{mv.productName}</div>
+                          <div className="text-[10px] font-mono text-slate-400">{mv.sku}</div>
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-black">
+                          {mv.qtyChange === 0 ? (
+                            <span className="text-slate-500">0</span>
+                          ) : (
+                            <span className={mv.qtyChange < 0 ? 'text-rose-400 [body.light-theme_&]:text-rose-600' : 'text-emerald-400 [body.light-theme_&]:text-emerald-700'}>
+                              {mv.qtyChange > 0 ? `+${mv.qtyChange}` : mv.qtyChange} {mv.unit}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold">
+                          {mv.allocatedChange === 0 ? (
+                            <span className="text-slate-500">0</span>
+                          ) : (
+                            <span className={mv.allocatedChange > 0 ? 'text-amber-300 [body.light-theme_&]:text-amber-700' : 'text-cyan-300 [body.light-theme_&]:text-cyan-700'}>
+                              {mv.allocatedChange > 0 ? `+${mv.allocatedChange}` : mv.allocatedChange} {mv.unit}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-[10.5px]">
+                          <span className="text-white [body.light-theme_&]:text-slate-900 font-bold">{mv.newPhysical}</span>
+                          <span className="text-slate-500"> / </span>
+                          <span className="text-amber-300 [body.light-theme_&]:text-amber-700 font-bold">{mv.newAllocated}</span>
+                          <span className="text-slate-500"> / </span>
+                          <span className="text-cyan-300 [body.light-theme_&]:text-cyan-700 font-black">{mv.availableAfter}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ======================================================== */}
       {/* TAB 2: [🏷️ KATEGORI] (NO WhatsApp, NO Add New Button) */}
@@ -2246,22 +2401,17 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
                                 ? 'Grosir / Toko'
                                 : 'Retail / Ecer';
 
-                            setCustomers((prev) =>
-                              prev.map((item) =>
-                                item.id === c.id
-                                  ? {
-                                      ...item,
-                                      kasirTier: nextTier,
-                                      priceTier:
-                                        nextTier === 'Grosir / Toko'
-                                          ? 'Pangkalan'
-                                          : nextTier === 'Member'
-                                          ? 'Toko'
-                                          : 'Eceran',
-                                    }
-                                  : item
-                              )
-                            );
+                            const updatedCustomer: CustomerMasterItemEnhanced = {
+                              ...c,
+                              kasirTier: nextTier,
+                              priceTier:
+                                nextTier === 'Grosir / Toko'
+                                  ? 'Pangkalan'
+                                  : nextTier === 'Member'
+                                  ? 'Toko'
+                                  : 'Eceran',
+                            };
+                            dispatch({ type: 'UPDATE_CUSTOMER', payload: updatedCustomer });
                             setNotificationMsg(`✓ Tier harga kasir untuk ${c.name} diubah menjadi: ${nextTier}`);
                             setTimeout(() => setNotificationMsg(null), 3000);
                           }}
@@ -2574,8 +2724,11 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
           initialProduct={editingProduct}
           onSaveProduct={(updatedProd) => {
             const updated = products.map((p) => (p.id === updatedProd.id ? updatedProd : p));
-            setProducts(updated);
-            if (onUpdateProducts) onUpdateProducts(updated);
+            if (onUpdateProducts) {
+              onUpdateProducts(updated);
+            } else {
+              dispatch({ type: 'UPDATE_PRODUCT', payload: updatedProd });
+            }
             setEditingProduct(null);
             setNotificationMsg(`✓ Berhasil memperbarui data SKU [${updatedProd.id}] ${updatedProd.name}!`);
             setTimeout(() => setNotificationMsg(null), 3500);
@@ -2591,9 +2744,13 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
           onClose={() => setIsProductModalOpen(false)}
           onSaveProduct={(newProd) => {
             const updated = [newProd, ...products];
-            setProducts(updated);
-            if (onAddProduct) onAddProduct(newProd);
-            if (onUpdateProducts) onUpdateProducts(updated);
+            if (onUpdateProducts) {
+              onUpdateProducts(updated);
+            } else if (onAddProduct) {
+              onAddProduct(newProd);
+            } else {
+              dispatch({ type: 'ADD_PRODUCT', payload: newProd });
+            }
             setIsProductModalOpen(false);
             setNotificationMsg(`✓ Produk [${newProd.id}] ${newProd.name} berhasil ditambahkan!`);
             setTimeout(() => setNotificationMsg(null), 3500);
@@ -2615,8 +2772,11 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
               memberCode: `MBR-${String(nextIdx).padStart(3, '0')}`,
               kasirTier: newCust.type === 'B2B' ? 'Grosir / Toko' : 'Retail / Ecer',
             };
-            setCustomers([enhancedCust, ...customers]);
-            if (onAddCustomer) onAddCustomer(newCust, true);
+            if (onAddCustomer) {
+              onAddCustomer(enhancedCust, true);
+            } else {
+              dispatch({ type: 'ADD_CUSTOMER', payload: { customer: enhancedCust, andAddToMap: true } });
+            }
             setIsCustomerModalOpen(false);
           }}
         />

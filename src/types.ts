@@ -1,5 +1,7 @@
 export type ActiveMenu = 
   | 'dashboard'
+  | 'kepala-toko'
+  | 'kepala-gudang'
   | 'order'
   | 'maps-pelanggan'
   | 'kasir'
@@ -12,6 +14,7 @@ export type ActiveMenu =
   | 'admin-dokumen'
   | 'driver-mobile'
   | 'super-admin'
+  | 'kanvaser'
   | 'water_fmcg';
 
 export type StoreMapStatus = 'active-order' | 'delivered-safe' | 'empty-debt';
@@ -39,9 +42,19 @@ export interface StoreMapItem {
   lng: number;
 }
 
+export type MenuSection =
+  | 'DASHBOARD'
+  | 'MANAGER'
+  | 'KEPALA TOKO'
+  | 'HRD'
+  | 'KEPALA GUDANG'
+  | 'KASIR'
+  | 'SUPER ADMIN';
+
 export interface MenuItem {
   id: ActiveMenu;
   label: string;
+  section?: MenuSection;
   subLabel?: string;
   category?: 'OPERASIONAL' | 'KEUANGAN';
   icon: string;
@@ -96,7 +109,13 @@ export interface CustomerMasterItem {
   lastTransactionAmount?: number;
 }
 
-export type GallonOwnershipScheme = 'Tukar Galon' | 'Beli Galon Baru' | 'Pinjam Galon Depo';
+export type GallonOwnershipScheme =
+  | 'Tukar Galon'
+  | 'Beli Galon Baru'
+  | 'Pinjam Galon Depo'
+  | 'Jual Lepas / Beli Putus'
+  | 'Tukar Wadah / Kemasan Kosong'
+  | 'Pinjam Palet / Krat Logistik (Deposit)';
 export type PriceTier = 'Pangkalan' | 'Toko' | 'Eceran';
 export type OrderStatus =
   | 'Diproses'
@@ -106,7 +125,8 @@ export type OrderStatus =
   | 'MENUNGGU_DRIVER'
   | 'DIANTAR'
   | 'MENUNGGU_APPROVAL_ADMIN'
-  | 'JADWAL_DROP_BERIKUTNYA';
+  | 'JADWAL_DROP_BERIKUTNYA'
+  | 'PO Toko Terverifikasi';
 
 export interface OrderItem {
   id: string;
@@ -118,7 +138,16 @@ export interface OrderItem {
   depositAmount?: number; // Nilai deposit jika Pinjam Galon Depo
   phone: string;
   items: string;
+  orderItems?: Array<{
+    productId: string;
+    productName: string;
+    qty: number;
+    unit: string;
+    price: number;
+    subtotal: number;
+  }>;
   totalGalon: number;
+  totalKoli?: number;
   emptyGallonsReturned?: number; // Galon kosong diserahkan kembali
   emptyGallonDebt?: number; // Hutang tabung galon kosong (jika serah kurang)
   gallonDebt?: number;
@@ -135,6 +164,16 @@ export interface OrderItem {
   damagedItemsNote?: string;
   photoProof?: string;
   podRecipientName?: string;
+  podRecipientRole?: string;
+  podRecipientCombined?: string;
+  podRecipientSignature?: string;
+  podPhysicalChecklistConfirmed?: boolean;
+  podPaymentMode?: 'tunai' | 'transfer' | 'tempo';
+  podCashAmount?: number;
+  podCashDriverNotes?: string;
+  podBankTransferRef?: string;
+  podBankTransferProofUrl?: string;
+  hasPodProof?: boolean;
   podCompletedTime?: string;
   isSpotSale?: boolean;
   // Pinpoint Maps & Open Dispatch properties
@@ -144,6 +183,19 @@ export interface OrderItem {
   landmarkNote?: string;
   assignedDriverId?: string | null;
   vehicleId?: string;
+  notes?: string; // Catatan khusus pesanan B2B (Beli putus proyek, PO khusus, dll)
+  orderNotes?: string;
+  assetMutation?: {
+    badStockQty?: number;
+    assetKemasanQty?: number;
+    selisihAsetQty?: number;
+    notes?: string;
+  };
+  returnSummary?: string;
+  allocatedQtyApplied?: boolean;
+  isKasirSettled?: boolean;
+  settledInvoiceId?: string;
+  sjIssued?: boolean;
 }
 
 // Aliases for convenience in app components
@@ -171,15 +223,27 @@ export type ParentCategoryType =
 export type MultiUomType =
   | 'Pcs'
   | 'Karton/Dus'
+  | 'Karton'
+  | 'Dus'
+  | 'Bal'
+  | 'Box'
+  | 'Lusin'
+  | 'Kodi'
   | 'Sak'
+  | 'Roll'
   | 'Renceng'
   | 'Pack'
   | 'Tray'
   | 'Tabung'
   | 'Jerigen'
-  | 'Bal'
   | 'Unit'
-  | 'Botol';
+  | 'Botol'
+  | 'Bungkus'
+  | 'Lembar'
+  | 'Sachet'
+  | 'Kg'
+  | 'Slop'
+  | 'Rim';
 
 export interface ProductUomLevel {
   unit: MultiUomType;
@@ -190,6 +254,36 @@ export interface ProductUomLevel {
   barcode?: string;
   isDefault?: boolean;
 }
+
+/**
+ * Interface Produk Universal (Katalog Barang Agnostik)
+ */
+export interface Product {
+  id: string;
+  barcode: string;
+  sku: string;
+  name: string; // nama barang bebas
+  category: string; // kategori dinamis
+  brand?: string;
+  mainUnit: string; // satuan distribusi besar: Karton, Dus, Bal, Box, Lusin, Kodi, Sak, Roll, Slop, Rim
+  subUnit: string; // satuan eceran: Pcs, Bungkus, Lembar, Botol, Sachet
+  conversionRatio: number; // angka pengali, misal 12 atau 24
+  b2bPrice: number; // harga per kemasan besar
+  stock: number; // stok fisik kemasan besar
+  minStock: number; // batas minimum buffer
+  moq?: number; // Minimal Order Grosir (MOQ)
+}
+
+export const DEFAULT_PRODUCT_CATEGORIES = [
+  'Food & Beverages',
+  'Non-Food & Personal Care',
+  'Rokok / Tobacco',
+  'Elektronik & Gadget',
+  'Alat Tulis & Kantor (ATK)',
+  'Fashion & Tekstil',
+] as const;
+
+export const DEFAULT_CATEGORIES = DEFAULT_PRODUCT_CATEGORIES;
 
 export interface ProductMasterItem {
   id: string;
@@ -227,6 +321,55 @@ export interface ProductMasterItem {
   warningMode?: 'percentage' | 'quantity'; // 'percentage' (% dari kapasitas maksimal) atau 'quantity' (unit minimum)
   maxCapacity?: number; // Kapasitas maksimal gudang (e.g. 500 Dus, 1000 Tabung)
   warningThresholdValue?: number; // Nilai ambang batas (misal 30% atau 100 pcs)
+
+  // Standar Inventarisasi Distributor B2B Resmi
+  sku_code?: string; // ID SKU unik distributor, contoh: "FMCG-MKN-001", "BEV-BTL-002"
+  packaging?: string; // Kemasan utama: "Karton", "Dus", "Bal", "Krat", atau "Sak"
+  packaging_multiplier?: number; // Rasio isi satuan kecil per kemasan utama, contoh: 40 untuk 1 Karton = 40 Pcs
+  price_distributor?: number; // Harga jual tetap resmi B2B per kemasan utama
+  stock_warehouse?: number; // Stok fisik karton aktual di gudang
+  min_stock_alert?: number; // Batas minimum stok karton untuk alarm buffer
+
+  // Katalog Barang Universal (Agnostik Produk)
+  mainUnit?: string;
+  subUnit?: string;
+  conversionRatio?: number;
+  b2bPrice?: number;
+  moq?: number; // Minimal Order Grosir (MOQ)
+
+  // Real-Time Stock Allocation & Siap Jual
+  allocatedStock?: number; // Ter-booking dari PO Toko Terverifikasi yang belum diselesaikan Kasir
+  availableStock?: number; // Stok Siap Jual = Math.max(0, stock - allocatedStock)
+}
+
+export type InventoryMovementType =
+  | 'ALLOCATE_PO'
+  | 'RELEASE_ALLOCATE'
+  | 'OUTBOUND_KASIR'
+  | 'INBOUND_PO_PABRIK'
+  | 'INBOUND_BONGKAR'
+  | 'ADJUSTMENT';
+
+export interface InventoryMovementItem {
+  id: string;
+  timestamp: number;
+  dateStr: string;
+  productId: string;
+  productName: string;
+  sku?: string;
+  unit?: string;
+  type: InventoryMovementType;
+  referenceId: string;
+  customerOrSupplier?: string;
+  qtyChange: number;
+  allocatedChange: number;
+  previousPhysical: number;
+  newPhysical: number;
+  previousAllocated: number;
+  newAllocated: number;
+  availableAfter: number;
+  actor: string;
+  note?: string;
 }
 
 export interface PosCartItem {
@@ -270,6 +413,15 @@ export interface KasirTransaction {
   timestamp: number;
   deliveryType?: 'pickup' | 'armada';
   cartItems?: PosCartItem[];
+  notes?: string;
+  orderNotes?: string;
+  assetMutation?: {
+    badStockQty?: number;
+    assetKemasanQty?: number;
+    selisihAsetQty?: number;
+    notes?: string;
+  };
+  returnSummary?: string;
 }
 
 export interface DriverSetoranItem {
@@ -362,10 +514,13 @@ export interface ArmadaItem {
   driverName: string;
   vehicleType: string;
   capacityGalon: number;
+  capacityKoli?: number;
+  maxWeightKg?: number;
   currentLoad: number;
-  status: 'Tersedia' | 'Sedang Jalan' | 'Bongkar Muat' | 'Servis';
+  currentLoadKoli?: number;
+  status: 'Tersedia' | 'Sedang Jalan' | 'Bongkar Muat' | 'Servis' | 'Siap Muat' | 'Dalam Pengantaran' | 'Selesai Rute';
   currentRoute: string;
-  emptyGallonLoad?: number; // Tabung kosong yang ditarik/dibawa di armada (sirkulasi retur)
+  emptyGallonLoad?: number; // Tabung kosong / koli retur yang ditarik/dibawa di armada (sirkulasi retur)
 }
 
 export interface ReceivableItem {
@@ -397,6 +552,7 @@ export type EmployeeRole =
   | 'Salesman / Penghubung (25%)'
   | 'Kernet Pengiriman'
   | 'Admin Kasir'
+  | 'Staf Gudang & Checker Koli'
   | 'Staf Gudang & Tabung'
   | 'Supir Armada'
   | 'Kurir Motor Roda 3 (Viar)'
@@ -427,6 +583,16 @@ export interface EmployeeItem {
   ratePerTripOrGallon: number;
   dailyCommission: number;
   baseSalaryDaily: number;
+  // Mode Periode & Upah Fleksibel
+  periodType?: 'Upah Bulanan' | 'Upah Mingguan';
+  baseSalaryPeriod?: number; // Gaji Pokok Periode (Rp)
+  mealAllowanceDaily?: number; // Uang Makan / Hadir Per Hari (Rp)
+  incentivePerTrip?: number; // Insentif Per Rit Surat Jalan (Rp)
+  // BPJS Opsional
+  bpjsTkEnabled?: boolean; // Saklar BPJS Ketenagakerjaan
+  bpjsTkDeduction?: number; // Potongan BPJS TK (Rp)
+  bpjsKesEnabled?: boolean; // Saklar BPJS Kesehatan
+  bpjsKesDeduction?: number; // Potongan BPJS Kes (Rp)
 }
 
 export interface FactoryDeliveryReceiptItem {
@@ -547,6 +713,28 @@ export interface StoreRegistrationSubmission {
   notes?: string;
 }
 
+export interface InboundReceiptLog {
+  id: string;
+  receivedAt: string; // e.g. "23 Okt 2026, 14:15 WIB"
+  qtyReceived: number; // Qty Fisik Turun
+  truckPlate: string; // No. Pol Truk Pabrik
+  driverName: string; // Nama Driver Pabrik
+  notes?: string; // Catatan
+  receiverName?: string; // Nama Petugas Penerima Gudang
+}
+
+export type PurchaseOrderStatus =
+  | 'DRAFT'
+  | 'DIKIRIM_KE_PABRIK'
+  | 'DIKONFIRMASI_PABRIK'
+  | 'SELESAI'
+  | 'Menunggu Approval Manager'
+  | 'Disetujui (Menunggu Pengiriman Pabrik)'
+  | 'PO Diterbitkan - Menunggu Kiriman Pabrik'
+  | 'Selesai Penuh (Closed)'
+  | 'Ditolak'
+  | string;
+
 export interface PurchaseOrderItem {
   id: string;
   poNumber: string;
@@ -561,11 +749,17 @@ export interface PurchaseOrderItem {
     unit: string;
     unitPrice: number;
     subtotal: number;
+    receivedQty?: number;
   }>;
   totalAmount: number;
-  status: 'DRAFT' | 'DIKIRIM_KE_PABRIK' | 'DIKONFIRMASI_PABRIK' | 'SELESAI';
+  status: PurchaseOrderStatus;
   etaNote?: string;
   notes?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  rejectionReason?: string;
+  totalReceivedQty?: number;
+  inboundLogs?: InboundReceiptLog[];
 }
 
 export interface InboundDropItem {

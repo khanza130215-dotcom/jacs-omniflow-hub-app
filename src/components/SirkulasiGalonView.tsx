@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { GallonStock, ContainerAssetType } from '../types';
+import { useOmniFlow } from '../context/OmniFlowContext';
 import {
   Boxes,
   Layers,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react';
 
 interface SirkulasiGalonViewProps {
-  gallonCirculation: GallonStock[];
+  gallonCirculation?: GallonStock[];
   onUpdateGallonCirculation?: (updated: GallonStock[]) => void;
 }
 
@@ -25,14 +26,8 @@ export const SirkulasiGalonView: React.FC<SirkulasiGalonViewProps> = ({
   gallonCirculation: initialCirculation,
   onUpdateGallonCirculation,
 }) => {
-  const [internalCirculation, setInternalCirculation] = useState<GallonStock[]>(initialCirculation);
-
-  // Sync if prop changes externally
-  React.useEffect(() => {
-    setInternalCirculation(initialCirculation);
-  }, [initialCirculation]);
-
-  const gallonCirculation = internalCirculation;
+  const { state, dispatch } = useOmniFlow();
+  const gallonCirculation = initialCirculation !== undefined ? initialCirculation : state.gallonCirculation;
   const [selectedAssetFilter, setSelectedAssetFilter] = useState<ContainerFilterType>('ALL');
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [auditSuccessMsg, setAuditSuccessMsg] = useState<string | null>(null);
@@ -69,7 +64,7 @@ export const SirkulasiGalonView: React.FC<SirkulasiGalonViewProps> = ({
 
   // Reaktif Update State Berita Acara ke Kartu Stok & Audit
   const handleSaveBeritaAcara = () => {
-    const updated = internalCirculation.map((asset) => {
+    const updated = gallonCirculation.map((asset) => {
       const match = (asset.sku && asset.sku === auditSku) || (asset.id && asset.id === auditSku) || asset.category === auditItemName;
       if (!match) return asset;
 
@@ -132,9 +127,10 @@ export const SirkulasiGalonView: React.FC<SirkulasiGalonViewProps> = ({
       };
     });
 
-    setInternalCirculation(updated);
     if (onUpdateGallonCirculation) {
       onUpdateGallonCirculation(updated);
+    } else {
+      dispatch({ type: 'SET_GALLON_CIRCULATION', payload: updated });
     }
 
     setShowAuditModal(false);

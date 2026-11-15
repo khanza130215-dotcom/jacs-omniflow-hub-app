@@ -40,23 +40,23 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
       case 'maps-pelanggan':
         return t('menu_maps', fallback);
       case 'kasir':
-        return t('menu_kasir', fallback);
+        return t('menu_kasir', 'Sales Order & Kasir Depo');
       case 'piutang':
         return t('menu_piutang', 'Buku Piutang & Tempo');
       case 'armada':
-        return t('menu_armada', 'Manajemen Armada');
+        return t('menu_armada', 'Logistik & Ekspedisi Armada');
       case 'driver-mobile':
-        return t('menu_driver_mobile', fallback);
+        return t('menu_driver_mobile', 'Monitoring Kanvaser & Order Toko');
       case 'water_fmcg':
-        return t('water_fmcg_title', 'Distribusi Air & Sembako');
+        return t('water_fmcg_title', 'Pusat Distribusi B2B (Multi-Drop Hub)');
       case 'sirkulasi-galon':
-        return t('menu_sirkulasi', 'Sirkulasi Wadah & Aset');
+        return t('menu_sirkulasi', 'Retur Barang & Aset Logistik');
       case 'master-data':
-        return t('menu_master', fallback);
+        return t('menu_master', 'Katalog SKU & Inventarisasi');
       case 'whatsapp':
-        return t('menu_whatsapp', fallback);
+        return t('menu_whatsapp', 'Pusat Notifikasi & Tagihan');
       case 'hr':
-        return t('menu_hr', fallback);
+        return t('menu_hr', 'Manajemen SDM & Payroll');
       case 'admin-dokumen':
         return t('menu_admin', fallback);
       case 'super-admin':
@@ -200,13 +200,13 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="text-xs font-black text-white flex items-center gap-1.5">
-                      <span>Distribusi Air &amp; Sembako</span>
+                      <span>Pusat Distribusi B2B</span>
                       <span className="px-1.5 py-0.2 rounded text-[8px] font-mono font-bold bg-cyan-500 text-slate-950 shadow-xs">
-                        Dual-Type
+                        Multi-Drop
                       </span>
                     </div>
                     <span className="text-[9.5px] text-cyan-400 truncate block">
-                      Depo Air RO &amp; FMCG Dual-Type
+                      Multi-Drop Hub
                     </span>
                   </div>
                 </div>

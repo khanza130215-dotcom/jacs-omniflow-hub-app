@@ -761,13 +761,13 @@ export const GAS_APP_HTML = `<!-- ==========================================
           <span class="pill-count" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">4 Jatuh Tempo</span>
         </li>
 
-        <!-- 8. Integrasi WhatsApp: Vibrant Green WhatsApp (#22c55e) -->
+        <!-- 8. Pusat Notifikasi & Tagihan: Vibrant Green WhatsApp (#22c55e) -->
         <li class="nav-item" onclick="switchTab('whatsapp')">
           <div class="nav-item-left">
             <div class="nav-icon-badge badge-whatsapp">
               <i class="fa-brands fa-whatsapp"></i>
             </div>
-            <span>Integrasi WhatsApp</span>
+            <span>Pusat Notifikasi &amp; Tagihan</span>
           </div>
         </li>
       </ul>

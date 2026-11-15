@@ -14,10 +14,10 @@ export interface RouteMeta {
 export const ROUTE_REGISTRY: Record<string, RouteMeta> = {
   water_fmcg: {
     id: 'water_fmcg',
-    label: 'Distribusi Air & Sembako',
-    subLabel: 'Depo Air RO & FMCG Dual-Type',
+    label: 'Pusat Distribusi B2B (Multi-Drop Hub)',
+    subLabel: 'Multi-Drop Hub',
     category: 'DISTRIBUSI_DUAL_TYPE',
-    badge: 'Dual-Type',
+    badge: 'Multi-Drop',
     description: 'Manajemen terpadu armada drop air galon RO dan pasokan sembako FMCG ke mitra toko & warung.',
   },
   dashboard: {
@@ -76,7 +76,7 @@ export const NavigationPlaceholders: React.FC<{
             onClick={() => onNavigate('water_fmcg')}
             className="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs cursor-pointer transition-all active:scale-95 shadow-sm"
           >
-            Buka Distribusi Air &amp; Sembako (Dual-Type)
+            Buka Pusat Distribusi B2B (Multi-Drop Hub)
           </button>
         </div>
       )}

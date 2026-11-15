@@ -1,8 +1,8 @@
 import { ActiveMenu } from '../types';
-import { getManagerPin } from '../components/ManagerPinModal';
+import { getManagerPin, getModulePin } from '../components/ManagerPinModal';
 import { getMasterSuperAdmin } from './rootAuthority';
 
-export type UserRole = 'DEVELOPER' | 'SUPER_ADMIN' | 'OWNER' | 'CASHIER';
+export type UserRole = 'DEVELOPER' | 'SUPER_ADMIN' | 'OWNER' | 'CASHIER' | 'KANVASER';
 
 export const STORAGE_KEY_USER_ROLE = 'jacs_current_user_role';
 
@@ -11,38 +11,63 @@ export const ROLE_DEFAULT_PINS = {
   SUPER_ADMIN: '9999',
   OWNER: '1234',
   CASHIER: '',
+  KANVASER: '6666',
 };
 
 // Menu yang diizinkan untuk setiap Role
 export const CASHIER_ALLOWED_MENUS: ActiveMenu[] = [
-  'water_fmcg',
-  'kasir',
-  'sirkulasi-galon',
-  'driver-mobile',
+  'dashboard',
+  'kepala-toko',
+  'kepala-gudang',
+  'admin-dokumen',
+  'order',
+  'maps-pelanggan',
+  'hr',
   'armada',
   'master-data',
-  'hr',
+  'sirkulasi-galon',
+  'kasir',
+  'driver-mobile',
+  'whatsapp',
+  'super-admin',
+  'piutang',
+  'water_fmcg',
+  'kanvaser',
+];
+
+export const KANVASER_ALLOWED_MENUS: ActiveMenu[] = [
+  'dashboard',
+  'kanvaser',
+  'maps-pelanggan',
+  'order',
+  'driver-mobile',
   'whatsapp',
 ];
 
 export const OWNER_ALLOWED_MENUS: ActiveMenu[] = [
   'dashboard',
-  'water_fmcg',
+  'kepala-toko',
+  'kepala-gudang',
   'admin-dokumen',
   'order',
   'maps-pelanggan',
-  'kasir',
-  'piutang',
-  'armada',
-  'driver-mobile',
-  'sirkulasi-galon',
-  'master-data',
-  'whatsapp',
   'hr',
+  'armada',
+  'master-data',
+  'sirkulasi-galon',
+  'kasir',
+  'driver-mobile',
+  'whatsapp',
+  'super-admin',
+  'piutang',
+  'water_fmcg',
+  'kanvaser',
 ];
 
 export const DEVELOPER_ALLOWED_MENUS: ActiveMenu[] = [
   'dashboard',
+  'kepala-toko',
+  'kepala-gudang',
   'water_fmcg',
   'admin-dokumen',
   'order',
@@ -56,12 +81,13 @@ export const DEVELOPER_ALLOWED_MENUS: ActiveMenu[] = [
   'whatsapp',
   'hr',
   'super-admin',
+  'kanvaser',
 ];
 
 export const getCurrentRole = (): UserRole => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY_USER_ROLE);
-    if (saved === 'DEVELOPER' || saved === 'SUPER_ADMIN' || saved === 'OWNER' || saved === 'CASHIER') {
+    if (saved === 'DEVELOPER' || saved === 'SUPER_ADMIN' || saved === 'OWNER' || saved === 'CASHIER' || saved === 'KANVASER') {
       return saved;
     }
   } catch {
@@ -88,6 +114,8 @@ export const isMenuAllowed = (menu: ActiveMenu, role: UserRole): boolean => {
       return DEVELOPER_ALLOWED_MENUS.includes(menu);
     case 'OWNER':
       return OWNER_ALLOWED_MENUS.includes(menu);
+    case 'KANVASER':
+      return KANVASER_ALLOWED_MENUS.includes(menu);
     case 'CASHIER':
       return CASHIER_ALLOWED_MENUS.includes(menu);
     default:
@@ -102,6 +130,8 @@ export const getAllowedMenus = (role: UserRole): ActiveMenu[] => {
       return DEVELOPER_ALLOWED_MENUS;
     case 'OWNER':
       return OWNER_ALLOWED_MENUS;
+    case 'KANVASER':
+      return KANVASER_ALLOWED_MENUS;
     case 'CASHIER':
       return CASHIER_ALLOWED_MENUS;
     default:
@@ -114,6 +144,11 @@ export const validateRolePin = (targetRole: UserRole, inputPin: string): boolean
 
   if (targetRole === 'CASHIER') {
     return true; // Tidak memerlukan PIN
+  }
+
+  if (targetRole === 'KANVASER') {
+    const customKanvaserPin = getModulePin('kanvaser');
+    return trimmedPin === '6666' || trimmedPin === customKanvaserPin;
   }
 
   if (targetRole === 'OWNER') {
@@ -153,6 +188,15 @@ export const getRoleMeta = (role: UserRole) => {
         dotColor: 'bg-amber-400',
         desc: 'Akses manajemen eksekutif penuh, buku piutang, dan cockpit depo (kecuali Super Admin ROOT).',
       };
+    case 'KANVASER':
+      return {
+        name: 'Staf Kanvaser & Kurir Lapangan',
+        badgeText: '[Role: Staf Kanvaser]',
+        shortLabel: 'Kanvaser',
+        bgClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40 [body.light-theme_&]:bg-sky-100 [body.light-theme_&]:text-sky-900 [body.light-theme_&]:border-sky-300',
+        dotColor: 'bg-sky-400',
+        desc: 'Akses modul lapangan Kanvaser & Kurir Lapangan (Default PIN: 6666).',
+      };
     case 'CASHIER':
     default:
       return {
@@ -165,3 +209,4 @@ export const getRoleMeta = (role: UserRole) => {
       };
   }
 };
+

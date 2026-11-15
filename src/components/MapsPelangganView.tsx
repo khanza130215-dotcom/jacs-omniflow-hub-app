@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { STORE_MAP_LOCATIONS } from '../data/mockData';
 import { StoreMapItem, StoreZone, StoreMapStatus, CustomerMasterItem } from '../types';
 import { CustomerModal } from './CustomerModal';
+import { useOmniFlow } from '../context/OmniFlowContext';
 import {
   MapPin,
   Navigation,
@@ -40,8 +40,8 @@ export const MapsPelangganView: React.FC<MapsPelangganViewProps> = ({
   stores: propStores,
   onAddCustomer,
 }) => {
-  const [internalStores, setInternalStores] = useState<StoreMapItem[]>(STORE_MAP_LOCATIONS);
-  const stores = propStores || internalStores;
+  const { state, dispatch } = useOmniFlow();
+  const stores = propStores ?? state.storeMapLocations;
 
   const [isProspectModalOpen, setIsProspectModalOpen] = useState(false);
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>('MAP-01');
@@ -114,32 +114,7 @@ export const MapsPelangganView: React.FC<MapsPelangganViewProps> = ({
     if (onAddCustomer) {
       onAddCustomer(newCustomer, true);
     } else {
-      const newStore: StoreMapItem = {
-        id: `MAP-${Date.now().toString().slice(-4)}`,
-        name: newCustomer.name,
-        ownerName: newCustomer.ownerName || newCustomer.name,
-        category:
-          newCustomer.b2bCategory === 'Agen / Pangkalan'
-            ? 'Pangkalan Agen'
-            : newCustomer.type === 'B2B'
-            ? 'Toko Grosir'
-            : 'Rumah Tangga',
-        phone: newCustomer.phone,
-        address: newCustomer.address,
-        landmark: newCustomer.landmark || 'Didaftarkan Tim Salesman',
-        zone: newCustomer.zone || 'Rayon Utara',
-        x: Math.round(25 + Math.random() * 50),
-        y: Math.round(25 + Math.random() * 50),
-        status: 'delivered-safe',
-        statusLabel: 'Toko Prospek Terdaftar',
-        regularQuota: 20,
-        emptyGallonDebt: newCustomer.emptyGallonDebt || 0,
-        currentReceivable: 0,
-        lastOrderDate: 'Baru Terdaftar',
-        lat: -6.56 + (Math.random() - 0.5) * 0.04,
-        lng: 107.65 + (Math.random() - 0.5) * 0.04,
-      };
-      setInternalStores((prev) => [newStore, ...prev]);
+      dispatch({ type: 'ADD_CUSTOMER', payload: { customer: newCustomer, andAddToMap: true } });
     }
   };
 

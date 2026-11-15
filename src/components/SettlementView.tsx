@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { OrderItem, ArmadaItem, EmployeeItem, GallonStock, DriverSetoranItem, ReceivableItem } from '../types';
-import { DRIVER_SETORAN } from '../data/mockData';
+import { useOmniFlow } from '../context/OmniFlowContext';
 import {
   Lock,
   Unlock,
@@ -41,17 +41,33 @@ interface SettlementViewProps {
 }
 
 export const SettlementView: React.FC<SettlementViewProps> = ({
-  orders = [],
-  armadaList = [],
-  employees = [],
-  gallonCirculation = [],
-  driverSetoran = DRIVER_SETORAN,
-  receivables = [],
-  dailyReconciliationAddedCash = 0,
+  orders: propOrders,
+  armadaList: propArmadaList,
+  employees: propEmployees,
+  gallonCirculation: propGallonCirculation,
+  driverSetoran: propDriverSetoran,
+  receivables: propReceivables,
+  dailyReconciliationAddedCash: propDailyReconciliationAddedCash,
   onBookCommission,
   onClose,
   isModal = false,
 }) => {
+  const { state } = useOmniFlow();
+  const orders = propOrders !== undefined ? propOrders : state.deliveryNotes;
+  const armadaList = propArmadaList !== undefined ? propArmadaList : state.armada;
+  const employees = propEmployees !== undefined ? propEmployees : state.employees;
+  const gallonCirculation = propGallonCirculation !== undefined ? propGallonCirculation : state.gallonCirculation;
+  const driverSetoran = propDriverSetoran !== undefined ? propDriverSetoran : state.driverSetoran;
+  const receivables = propReceivables !== undefined ? propReceivables : state.piutang;
+  const dailyReconciliationAddedCash =
+    propDailyReconciliationAddedCash !== undefined
+      ? propDailyReconciliationAddedCash
+      : state.dailyReconciliationAddedCash;
+  void orders;
+  void employees;
+  void gallonCirculation;
+  void receivables;
+
   // Settlement lock state
   const [isLocked, setIsLocked] = useState<boolean>(() => {
     return localStorage.getItem('argus_settlement_locked_today') === 'true';
@@ -73,7 +89,7 @@ export const SettlementView: React.FC<SettlementViewProps> = ({
   const subtotalKasir = kasirCashDirect + kasirQrisTransfer; // Rp 450.000
 
   // Setoran Supir / Kurir Viar di Lapangan:
-  const driverSetoranList = driverSetoran.length > 0 ? driverSetoran : DRIVER_SETORAN;
+  const driverSetoranList = driverSetoran;
   const subtotalSetoranDriver = driverSetoranList.reduce((sum, d) => sum + d.receivedCash, 0); // Rp 12.740.000
 
   // Pelunasan Piutang Tempo (Real-time):

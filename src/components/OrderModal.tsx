@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { OrderItem, GallonOwnershipScheme, PriceTier, CommissionSchemeConfig, ArmadaItem } from '../types';
-import { RECEIVABLES, DEFAULT_COMMISSION_CONFIG, ARMADA_LIST } from '../data/mockData';
+import { useOmniFlow } from '../context/OmniFlowContext';
 
 interface OrderModalProps {
   isOpen: boolean;
@@ -16,9 +16,13 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   onClose,
   onAddOrder,
   initialMode = 'B2C',
-  commissionConfig = DEFAULT_COMMISSION_CONFIG,
-  armadaList = ARMADA_LIST,
+  commissionConfig: propCommissionConfig,
+  armadaList: propArmadaList,
 }) => {
+  const { state } = useOmniFlow();
+  const commissionConfig = propCommissionConfig ?? state.commissionConfig;
+  const _armadaList = propArmadaList ?? state.armada;
+  void _armadaList;
   const [orderMode, setOrderMode] = useState<'B2C' | 'B2B'>(initialMode);
 
   // Common fields
@@ -108,8 +112,8 @@ export const OrderModal: React.FC<OrderModalProps> = ({
       ? totalGalon
       : 0;
 
-  // Credit Limit Warning Check from RECEIVABLES
-  const matchedDebtor = RECEIVABLES.find((r) =>
+  // Credit Limit Warning Check from centralized Piutang state
+  const matchedDebtor = state.piutang.find((r) =>
     customerName.trim().length > 2 &&
     (r.customerName.toLowerCase().includes(customerName.toLowerCase()) ||
       customerName.toLowerCase().includes(r.customerName.toLowerCase()))
@@ -641,7 +645,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
           {/* ESTIMASI KOMISI BERJENJANG PENGIRIMAN (25% SALESMAN VS 75% KURIR) */}
           {(() => {
-            const activeCfg = commissionConfig || DEFAULT_COMMISSION_CONFIG;
+            const activeCfg = commissionConfig;
             const galonCount = totalGalon;
             const dusCount = Number(dusKemasan) || 0;
             const baseGalon = galonCount * activeCfg.gallonBaseRate;

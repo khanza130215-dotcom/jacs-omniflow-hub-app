@@ -31,6 +31,7 @@ import {
 import { getManagerPin, setManagerPin } from './ManagerPinModal';
 import { verifySuperAdminPin, logMasterAdminAction } from '../utils/rootAuthority';
 import { resetReceiptCounters } from '../utils/receiptCounter';
+import { useOmniFlow } from '../context/OmniFlowContext';
 
 interface SuperAdminViewProps {
   onLockSession: () => void;
@@ -45,6 +46,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   logoUrl: propLogoUrl,
   onUpdateLogoUrl,
 }) => {
+  const { dispatch } = useOmniFlow();
   const [activeTab, setActiveTab] = useState<'profile' | 'banking' | 'branding' | 'security'>('profile');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -168,7 +170,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
     setResetPinError(null);
 
     try {
-      const keysToClear = [
+      const legacyKeysToRemove = [
         'kasir_transactions',
         'argus_kasir_transactions',
         'depo_orders',
@@ -184,89 +186,25 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
         'kasir_cart',
         'jacs_pos_cart',
         'argus_store_submissions',
+        'argus_gallon_circulation',
+        'argus_products',
+        'argus_dispatch_assignments',
       ];
 
-      keysToClear.forEach((k) => {
+      legacyKeysToRemove.forEach((k) => {
         try {
-          localStorage.setItem(k, JSON.stringify([]));
           localStorage.removeItem(k);
         } catch {}
       });
 
-      localStorage.setItem('argus_orders', JSON.stringify([]));
-      localStorage.setItem('depo_orders', JSON.stringify([]));
-      localStorage.setItem('jacs_orders', JSON.stringify([]));
-      localStorage.setItem('argus_kasir_transactions', JSON.stringify([]));
-      localStorage.setItem('kasir_transactions', JSON.stringify([]));
-      localStorage.setItem('argus_receivables', JSON.stringify([]));
-      localStorage.setItem('piutang_data', JSON.stringify([]));
-      localStorage.setItem('rekap_shift', JSON.stringify([]));
-      localStorage.setItem('kasir_cart', JSON.stringify([]));
-      localStorage.setItem('argus_pos_cart', JSON.stringify([]));
-      localStorage.setItem('jacs_pos_cart', JSON.stringify([]));
-      localStorage.setItem('argus_inbound_drops', JSON.stringify([]));
-      localStorage.setItem('argus_purchase_orders', JSON.stringify([]));
+      dispatch({
+        type: 'RESET_OPERATIONAL_DATA',
+        payload: { preserveMasterSku: resetStockOption === 'preserve_master_zero_stock' },
+      });
 
-      const emptyCirculation = [
-        { id: 'AST-G01', category: 'Aqua 19L Original', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 600 },
-        { id: 'AST-G02', category: 'Le Minerale 15L/19L', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 350 },
-        { id: 'AST-G03', category: 'Vit 19L Danone', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 200 },
-        { id: 'AST-G04', category: 'Cleo Smart Gallon 19L', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 150 },
-        { id: 'AST-G05', category: 'Air RO Depo Mitra 19L', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 275 },
-        { id: 'AST-K01', category: 'Krat Teh Botol Sosro 24 Btl', assetType: 'KRAT_BOTOL', unitName: 'Krat', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 160 },
-        { id: 'AST-K02', category: 'Krat Coca-Cola / Fanta / Sprite 24 Btl', assetType: 'KRAT_BOTOL', unitName: 'Krat', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 120 },
-        { id: 'AST-L01', category: 'Tabung Gas LPG 3kg Melon Bersubsidi', assetType: 'TABUNG_GAS', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 310 },
-        { id: 'AST-L02', category: 'Bright Gas 5.5kg & 12kg Non-Subsidi', assetType: 'TABUNG_GAS', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 80 },
-        { id: 'AST-P01', category: 'Palet Plastik HDPE Gudang Depo (120x100)', assetType: 'PALET_KEMASAN', unitName: 'Palet', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 60 },
-        { id: 'AST-P02', category: 'Palet Kayu Standard Truk Logistik (120x100)', assetType: 'PALET_KEMASAN', unitName: 'Palet', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 85 },
-      ];
-      localStorage.setItem('argus_gallon_circulation', JSON.stringify(emptyCirculation));
-
-      try {
-        const rawProducts = localStorage.getItem('argus_products');
-        if (rawProducts) {
-          const parsed = JSON.parse(rawProducts);
-          const zeroStockProducts = parsed.map((p: any) => ({ ...p, stock: 0 }));
-          localStorage.setItem('argus_products', JSON.stringify(zeroStockProducts));
-        }
-      } catch {}
-
-      try {
-        localStorage.removeItem('argus_dispatch_assignments');
-      } catch {}
-
-      const clearedSubmissions = [
-        {
-          id: 'REG-2026-001',
-          name: 'Toko Berkah Mandiri',
-          category: 'Toko Mitra',
-          ownerName: 'Bpk. H. Ridwan Kamil',
-          phone: '0812-9876-5432',
-          address: 'Jl. Otto Iskandardinata No. 45, Karanganyar, Subang',
-          landmark: 'Sebelah Apotek Kimia Farma, Pagar Hijau',
-          coordinates: { lat: -6.5652, lng: 107.7612 },
-          mapsUrl: 'https://maps.google.com/?q=-6.5652,107.7612',
-          priceTier: 'Toko',
-          submittedByDriverName: 'Pak Bambang Sukoco',
-          submittedAt: '27 Sep 2026 10.15 WITA',
-          status: 'DISETUJUI',
-          notes: 'Terverifikasi & disetujui untuk operasional depo Makassar.',
-        },
-      ];
-      localStorage.setItem('argus_store_submissions', JSON.stringify(clearedSubmissions));
       localStorage.setItem('jacshub_mock_version', `factory_clean_${Date.now()}`);
 
       resetReceiptCounters();
-
-      if (typeof window !== 'undefined') {
-        const resetEvent = new CustomEvent('depo_data_reset', {
-          detail: {
-            preserveMasterSku: resetStockOption === 'preserve_master_zero_stock',
-          },
-        });
-        window.dispatchEvent(resetEvent);
-        window.dispatchEvent(new Event('storage'));
-      }
 
       setIsResetModalOpen(false);
       setResetPinInput('');
@@ -275,16 +213,6 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
       const successMsg = 'Sistem berhasil dikosongkan total. Siap untuk input operasional riil.';
       showToast('✅ ' + successMsg);
       logMasterAdminAction('FACTORY_RESET', 'Factory Reset penuh dieksekusi dari Super Admin View.', 'critical');
-
-      setTimeout(() => {
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('depo_data_reset', {
-            detail: {
-              preserveMasterSku: resetStockOption === 'preserve_master_zero_stock',
-            },
-          }));
-        }
-      }, 250);
     } catch (err: any) {
       showToast('⚠️ Gagal membersihkan data: ' + err?.message);
     }

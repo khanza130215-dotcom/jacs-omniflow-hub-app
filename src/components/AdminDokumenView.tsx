@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { SYSTEM_LOGS, USER_ACCESS_LIST } from '../data/mockData';
-import { SystemLogItem, UserAccessItem, OrderItem, ArmadaItem, EmployeeItem, GallonStock } from '../types';
+import { OrderItem, ArmadaItem, EmployeeItem, GallonStock } from '../types';
+import { useOmniFlow } from '../context/OmniFlowContext';
 import { SettlementView } from './SettlementView';
 import { AboutAppModal } from './AboutAppModal';
 
@@ -20,16 +20,22 @@ export const AdminDokumenView: React.FC<AdminDokumenViewProps> = ({
   onOpenCodeModal,
   onOpenAboutModal,
   initialTab = 'users',
-  orders = [],
-  armadaList = [],
-  employees = [],
-  gallonCirculation = [],
+  orders: propOrders,
+  armadaList: propArmadaList,
+  employees: propEmployees,
+  gallonCirculation: propGallonCirculation,
   logoUrl: propLogoUrl,
   onUpdateLogoUrl: propOnUpdateLogoUrl,
 }) => {
+  const { state, dispatch } = useOmniFlow();
+  const orders = propOrders !== undefined ? propOrders : state.deliveryNotes;
+  const armadaList = propArmadaList !== undefined ? propArmadaList : state.armada;
+  const employees = propEmployees !== undefined ? propEmployees : state.employees;
+  const gallonCirculation = propGallonCirculation !== undefined ? propGallonCirculation : state.gallonCirculation;
+  const logs = state.systemLogs;
+  const users = state.userAccessList;
+
   const [activeTab, setActiveTab] = useState<'users' | 'logs' | 'backup' | 'settlement' | 'branding'>(initialTab);
-  const [logs, setLogs] = useState<SystemLogItem[]>(SYSTEM_LOGS);
-  const [users, setUsers] = useState<UserAccessItem[]>(USER_ACCESS_LIST);
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [searchLog, setSearchLog] = useState('');
   const [backupStatus, setBackupStatus] = useState<'idle' | 'syncing' | 'success'>('idle');
@@ -77,9 +83,10 @@ export const AdminDokumenView: React.FC<AdminDokumenViewProps> = ({
   });
 
   const handleToggleUserStatus = (id: string) => {
-    setUsers((prev) =>
-      prev.map((u) => (u.id === id ? { ...u, status: u.status === 'Aktif' ? 'Nonaktif' : 'Aktif' } : u))
+    const nextUsers = users.map((u) =>
+      u.id === id ? { ...u, status: (u.status === 'Aktif' ? 'Nonaktif' : 'Aktif') as 'Aktif' | 'Nonaktif' } : u
     );
+    dispatch({ type: 'SET_USER_ACCESS_LIST', payload: nextUsers });
   };
 
   const handleExportBackup = () => {

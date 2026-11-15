@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
-import { RECEIVABLES } from '../data/mockData';
-import { ReceivableItem } from '../types';
+import React from 'react';
+import { useOmniFlow } from '../context/OmniFlowContext';
 
 interface KeuanganViewProps {
   mode: 'kasir' | 'piutang';
@@ -8,10 +7,16 @@ interface KeuanganViewProps {
 }
 
 export const KeuanganView: React.FC<KeuanganViewProps> = ({ mode, onNavigateWhatsApp }) => {
-  const [receivables, setReceivables] = useState<ReceivableItem[]>(RECEIVABLES);
+  const { state, dispatch } = useOmniFlow();
+  const receivables = state.piutang.filter((r) => r.amount > 0 && r.status !== 'LUNAS');
 
   const handlePay = (id: string) => {
-    setReceivables(receivables.filter((r) => r.id !== id));
+    const target = state.piutang.find((r) => r.id === id);
+    if (!target) return;
+    dispatch({
+      type: 'PAY_PIUTANG',
+      payload: { id, amountPaid: target.amount, note: 'Pelunasan via Menu Keuangan' },
+    });
     alert(`Pembayaran untuk invoice ${id} berhasil dicatat dan lunas.`);
   };
 

@@ -75,6 +75,12 @@ export interface InvoiceTempoItem {
   fmcgSummary: string;
   filledGallonsOut: number;
   emptyGallonsRetrieved: number;
+  proofPhotoUrl?: string;
+  recipientNameAndRole?: string;
+  goodsReceivedConfirmed?: boolean;
+  bankTransferRef?: string;
+  transferProofUrl?: string;
+  hasPodProof?: boolean;
 }
 
 export interface PhysicalGallonMovementRecord {
@@ -114,6 +120,12 @@ export interface DriverRevisitPayload {
   cashPaidForNewOrder?: number;
   notes?: string;
   proofPhotoUrl?: string;
+  recipientNameAndRole?: string;
+  goodsReceivedConfirmed?: boolean;
+  bankTransferRef?: string;
+  transferProofUrl?: string;
+  driverReceiptNote?: string;
+  hasPodProof?: boolean;
 }
 
 export interface DriverRevisitResult {

@@ -18,7 +18,7 @@ import {
   ContainerMutationItem,
   IntegratedVisitReceipt,
 } from '../types';
-import { DEFAULT_DRIVER_CARGO_MAP, RECEIVABLES, CUSTOMER_MASTER } from '../data/mockData';
+import { useOmniFlow } from '../context/OmniFlowContext';
 import { ThermalReceiptModal, sendWhatsAppReceipt } from './ThermalReceiptModal';
 import { NexaFieldGpsMap, DEFAULT_DEPO_MAKASSAR } from './NexaFieldGpsMap';
 import {
@@ -244,6 +244,15 @@ interface DriverMobileViewProps {
       damagedNotes?: string;
       photoProof?: string;
       recipientName?: string;
+      recipientRole?: string;
+      recipientCombined?: string;
+      recipientSignature?: string;
+      physicalChecklistConfirmed?: boolean;
+      paymentMode?: 'tunai' | 'transfer' | 'tempo';
+      cashAmount?: number;
+      cashDriverNotes?: string;
+      bankTransferRef?: string;
+      bankTransferProofUrl?: string;
       note?: string;
     }
   ) => void;
@@ -283,9 +292,9 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
   orders,
   armadaList,
   employees,
-  customers = [],
+  customers: propCustomers,
   commissionConfig,
-  receivables = RECEIVABLES,
+  receivables: propReceivables,
   onCollectTempoPayment,
   onCompleteDelivery,
   onExitDriverMode,
@@ -299,6 +308,9 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
   storeSubmissions = [],
   onSubmitStoreRegistration,
 }) => {
+  const { state, dispatch } = useOmniFlow();
+  const customers = propCustomers !== undefined ? propCustomers : state.customers;
+  const receivables = propReceivables !== undefined ? propReceivables : state.piutang;
   // FLEET OPTIONS FOR DAILY ROTATION
   const DAILY_FLEET_OPTIONS = useMemo(
     () => [
@@ -541,27 +553,40 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
     setLoginError(null);
   };
 
-  // Vehicle inventory state per driver
-  const [cargoInventoryMap, setCargoInventoryMap] = useState<
-    Record<string, DriverCargoInventory>
-  >(DEFAULT_DRIVER_CARGO_MAP);
+  // Vehicle inventory state per driver (synced via OmniFlowContext)
+  const cargoInventoryMap = state.driverCargoMap;
+  const setCargoInventoryMap = (
+    updater:
+      | Record<string, DriverCargoInventory>
+      | ((prev: Record<string, DriverCargoInventory>) => Record<string, DriverCargoInventory>)
+  ) => {
+    const next = typeof updater === 'function' ? updater(state.driverCargoMap) : updater;
+    dispatch({ type: 'SET_DRIVER_CARGO_MAP', payload: next });
+  };
 
   // POD Modal state & Physical Checklist, Signature, Payment Confirmation
   const [podModalOrder, setPodModalOrder] = useState<OrderItem | null>(null);
   const [returnedGallonsInput, setReturnedGallonsInput] = useState<number>(0);
   const [damagedNotesInput, setDamagedNotesInput] = useState<string>('');
   const [recipientNameInput, setRecipientNameInput] = useState<string>('');
+  const [recipientRoleInput, setRecipientRoleInput] = useState<string>('Pemilik Toko');
   const [podNoteInput, setPodNoteInput] = useState<string>('');
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [isPhotoCaptured, setIsPhotoCaptured] = useState<boolean>(false);
   const [verifiedItemChecklist, setVerifiedItemChecklist] = useState<Record<string, boolean>>({});
+  const [physicalChecklistConfirmed, setPhysicalChecklistConfirmed] = useState<boolean>(true);
   const signatureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawingSignature, setIsDrawingSignature] = useState<boolean>(false);
   const [hasDigitalSignature, setHasDigitalSignature] = useState<boolean>(false);
   const [podCashPaidConfirmed, setPodCashPaidConfirmed] = useState<boolean>(true);
+  const [podCashAmountInput, setPodCashAmountInput] = useState<number>(0);
+  const [podCashDriverNoteInput, setPodCashDriverNoteInput] = useState<string>('Uang tunai pas diterima supir di kasir toko');
+  const [podBankTransferRefInput, setPodBankTransferRefInput] = useState<string>('');
+  const [transferProofPreview, setTransferProofPreview] = useState<string | null>(null);
   const [podTempoInvoiceConfirmed, setPodTempoInvoiceConfirmed] = useState<boolean>(true);
-  const [podPaymentType, setPodPaymentType] = useState<'tunai' | 'tempo'>('tunai');
+  const [podPaymentType, setPodPaymentType] = useState<'tunai' | 'transfer' | 'tempo'>('tunai');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const transferFileInputRef = useRef<HTMLInputElement>(null);
 
   // Post-Delivery / Spot Sale Receipt Modal
   const [completedReceiptData, setCompletedReceiptData] = useState<{
@@ -827,8 +852,8 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
 
   // NexaField Counters: Toko Binaan, Butuh Pasokan, Kunjungan Hari Ini
   const managedStoresList = useMemo(() => {
-    return customers && customers.length > 0 ? customers : CUSTOMER_MASTER;
-  }, [customers]);
+    return customers && customers.length > 0 ? customers : state.customers;
+  }, [customers, state.customers]);
 
   const totalTokoBinaan = useMemo(() => {
     return managedStoresList.filter((c) => c.type === 'B2B' || !c.type || Boolean(c.b2bCategory)).length;
@@ -1164,10 +1189,16 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
     setReturnedGallonsInput(order.totalGalon || 0); // Default: semua tabung ditarik
     setDamagedNotesInput('');
     setRecipientNameInput(order.customerName.split(' ')[0] || order.customerName);
+    setRecipientRoleInput(order.podRecipientRole || 'Pemilik Toko');
     setPodNoteInput('');
-    setPhotoPreview(null);
-    setIsPhotoCaptured(false);
+    setPhotoPreview(order.photoProof || null);
+    setIsPhotoCaptured(Boolean(order.photoProof));
+    setPhysicalChecklistConfirmed(true);
     setPodCashPaidConfirmed(true);
+    setPodCashAmountInput(order.totalAmount || 0);
+    setPodCashDriverNoteInput('Uang tunai pas diterima supir langsung di kasir toko');
+    setPodBankTransferRefInput(order.podBankTransferRef || '');
+    setTransferProofPreview(order.podBankTransferProofUrl || null);
     setPodTempoInvoiceConfirmed(true);
     setHasDigitalSignature(false);
 
@@ -1175,7 +1206,19 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
       order.paymentMethod === 'TEMPO' ||
       order.paymentMethod === 'TEMPO BON TOKO' ||
       order.paymentStatus === 'Tempo / Hutang';
-    setPodPaymentType(isTempo ? 'tempo' : 'tunai');
+    const isTransfer =
+      order.paymentMethod === 'TRANSFER' ||
+      order.paymentMethod === 'QRIS' ||
+      (order.paymentMethod && order.paymentMethod.toLowerCase().includes('qris')) ||
+      (order.paymentMethod && order.paymentMethod.toLowerCase().includes('transfer'));
+
+    if (isTempo) {
+      setPodPaymentType('tempo');
+    } else if (isTransfer) {
+      setPodPaymentType('transfer');
+    } else {
+      setPodPaymentType('tunai');
+    }
 
     // Inisialisasi checklist verifikasi fisik barang yang diturunkan
     let itemStrings: string[] = [];
@@ -1227,18 +1270,47 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
     setIsPhotoCaptured(true);
   };
 
+  // Handle Transfer Proof Upload
+  const handleTransferProofUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setTransferProofPreview(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Preset sample transfer proof
+  const handleSelectSampleTransferProof = () => {
+    const sampleUri =
+      'https://images.unsplash.com/photo-1559526324-4b87b5e36e44?w=500&auto=format&fit=crop&q=60';
+    setTransferProofPreview(sampleUri);
+    if (!podBankTransferRefInput) {
+      setPodBankTransferRefInput(`TRX-${new Date().getFullYear()}${Date.now().toString().slice(-6)}`);
+    }
+  };
+
   // Submit POD
   const handleSubmitPod = () => {
     if (!podModalOrder) return;
     const targetOrder = podModalOrder;
 
     const isTempo = podPaymentType === 'tempo';
-    if (!isTempo && !podCashPaidConfirmed) {
+    const isTransfer = podPaymentType === 'transfer';
+    const isTunai = podPaymentType === 'tunai';
+
+    if (isTunai && !podCashPaidConfirmed) {
       alert('Harap centang konfirmasi "Uang Tunai Diterima" sebelum menyelesaikan pengantaran tunai.');
       return;
     }
     if (isTempo && !podTempoInvoiceConfirmed) {
       alert('Harap centang konfirmasi "Faktur Ditandatangani Toko" sebelum menyelesaikan pengantaran tempo.');
+      return;
+    }
+    if (isTransfer && !podBankTransferRefInput.trim() && !transferProofPreview) {
+      alert('Harap masukkan No. Referensi Bank atau unggah Bukti Transfer untuk pelunasan Transfer / QRIS.');
       return;
     }
 
@@ -1252,11 +1324,24 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
       }
     }
 
+    const recipientCombined = recipientRoleInput.trim()
+      ? `${recipientNameInput.trim()} - ${recipientRoleInput.trim()}`
+      : recipientNameInput.trim() || targetOrder.customerName;
+
     onCompleteDelivery(targetOrder.id, {
       emptyGallonsReturned: returnedGallonsInput,
       damagedNotes: damagedNotesInput || undefined,
       photoProof: photoPreview || signatureProof || undefined,
       recipientName: recipientNameInput || targetOrder.customerName,
+      recipientRole: recipientRoleInput || undefined,
+      recipientCombined: recipientCombined,
+      recipientSignature: signatureProof || undefined,
+      physicalChecklistConfirmed: physicalChecklistConfirmed,
+      paymentMode: podPaymentType,
+      cashAmount: isTunai ? podCashAmountInput : undefined,
+      cashDriverNotes: isTunai ? podCashDriverNoteInput : undefined,
+      bankTransferRef: isTransfer ? podBankTransferRefInput : undefined,
+      bankTransferProofUrl: isTransfer ? (transferProofPreview || undefined) : undefined,
       note: podNoteInput || undefined,
     });
 
@@ -1592,7 +1677,7 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
   };
 
   const handleOpenCollectTempo = (prefillId?: string) => {
-    const list = receivables.length > 0 ? receivables : RECEIVABLES;
+    const list = receivables;
     const targetId = prefillId || list[0]?.id || '';
     setSelectedTempoId(targetId);
     const targetItem = list.find((r) => r.id === targetId);
@@ -1930,7 +2015,7 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
   ];
 
   const handleSubmitCollectTempo = () => {
-    const list = receivables.length > 0 ? receivables : RECEIVABLES;
+    const list = receivables;
     const targetItem = list.find((r) => r.id === selectedTempoId);
     if (!targetItem || tempoAmountPaid <= 0) return;
 
@@ -3128,9 +3213,16 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <span className="text-[9px] font-mono text-cyan-400 font-bold">
-                          #{order.id}
-                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[9px] font-mono text-cyan-400 font-bold">
+                            #{order.id}
+                          </span>
+                          {(order.photoProof || order.hasPodProof) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8.5px] font-mono font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-xs">
+                              ✅ POD Terlampir
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* Total Tagihan Mencolok */}
@@ -3313,9 +3405,16 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                           </span>
                         </div>
 
-                        <span className="text-[9.5px] font-mono text-cyan-400 font-bold">
-                          #{order.id}
-                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {(order.photoProof || order.hasPodProof) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8.5px] font-mono font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-xs">
+                              ✅ POD Terlampir
+                            </span>
+                          )}
+                          <span className="text-[9.5px] font-mono text-cyan-400 font-bold">
+                            #{order.id}
+                          </span>
+                        </div>
                       </div>
 
                       {/* LENCANA (BADGE) TEGAS: TIPE TOKO MITRA VS RESIDENSIAL */}
@@ -3412,7 +3511,7 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
 
                     {/* Matching Tempo Receivable Banner & Quick Collect */}
                     {(() => {
-                      const list = receivables.length > 0 ? receivables : RECEIVABLES;
+                      const list = receivables;
                       const matchTempo = list.find(
                         (r) =>
                           r.customerName.toLowerCase().includes(order.customerName.toLowerCase()) ||
@@ -3555,14 +3654,21 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                     key={order.id}
                     className="p-2.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-xs space-y-1.5 hover:border-slate-700 transition-all"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 font-bold text-white text-xs">
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                      <div className="flex items-center gap-1.5 font-bold text-white text-xs min-w-0">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                         <span className="truncate">{order.customerName}</span>
                       </div>
-                      <span className="text-[9px] font-mono text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/30 shrink-0">
-                        TERKIRIM
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {(order.photoProof || order.hasPodProof) && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8.5px] font-mono font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-xs">
+                            ✅ POD Terlampir
+                          </span>
+                        )}
+                        <span className="text-[9px] font-mono text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/30 shrink-0">
+                          TERKIRIM
+                        </span>
+                      </div>
                     </div>
                     <div className="text-[10px] text-slate-400">{order.items}</div>
                     <div className="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[9.5px] text-slate-400 font-mono flex-wrap gap-1">
@@ -4754,15 +4860,17 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
               </div>
 
               {/* b. BUKTI FOTO & TANDA TANGAN DIGITAL PENERIMA */}
-              <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2.5">
-                {/* 1. Foto Pengantaran */}
+              <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-3">
+                {/* 1. Foto Bukti Serah Terima Barang (POD) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <label className="text-[10.5px] font-black text-slate-200 uppercase tracking-wide flex items-center gap-1.5">
                       <Camera className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>1. Foto Bukti Drop Barang:</span>
+                      <span>1. Foto Bukti Serah Terima Barang (POD):</span>
                     </label>
-                    <span className="text-[9px] text-cyan-400 font-mono">Wajib POD</span>
+                    <span className="text-[9px] text-cyan-400 font-mono font-bold bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-500/30">
+                      Wajib POD
+                    </span>
                   </div>
 
                   <input
@@ -4775,14 +4883,17 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                   />
 
                   {photoPreview ? (
-                    <div className="relative rounded-xl overflow-hidden border border-cyan-400/80 bg-black aspect-video flex items-center justify-center">
+                    <div className="relative rounded-xl overflow-hidden border-2 border-cyan-400/80 bg-black aspect-video flex items-center justify-center shadow-lg group">
                       <img
                         src={photoPreview}
-                        alt="Bukti Serah Terima"
+                        alt="Bukti Serah Terima Barang"
                         className="w-full h-full object-cover"
                       />
-                      <div className="absolute bottom-2 left-2 right-2 bg-black/75 p-1 rounded-lg text-[9px] font-mono text-cyan-300 flex items-center justify-between">
-                        <span>✓ FOTO VALID (TEREKAM)</span>
+                      <div className="absolute bottom-2 left-2 right-2 bg-black/80 backdrop-blur-xs p-1.5 rounded-lg text-[9px] font-mono text-cyan-300 flex items-center justify-between border border-cyan-500/30">
+                        <span className="font-bold flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          <span>FOTO SERAH TERIMA VALID</span>
+                        </span>
                         <span>{new Date().toLocaleTimeString('id-ID')} WIB</span>
                       </div>
                       <button
@@ -4791,118 +4902,201 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                           setPhotoPreview(null);
                           setIsPhotoCaptured(false);
                         }}
-                        className="absolute top-2 right-2 p-1 rounded-full bg-rose-600 text-white cursor-pointer shadow-md"
-                        title="Ambil Ulang Foto"
+                        className="absolute top-2 right-2 p-1.5 rounded-full bg-rose-600/90 hover:bg-rose-500 text-white cursor-pointer shadow-md transition-all active:scale-90"
+                        title="Hapus / Ambil Ulang Foto"
                       >
-                        <X className="w-3 h-3" />
+                        <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1.5">
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="p-2 rounded-xl border border-dashed border-cyan-400/60 hover:border-cyan-400 bg-cyan-950/20 text-cyan-300 flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all text-center"
+                        className="w-full py-2.5 px-3 rounded-xl border border-dashed border-cyan-400/80 hover:border-cyan-400 bg-cyan-950/25 hover:bg-cyan-950/40 text-cyan-300 flex items-center justify-center gap-2 cursor-pointer active:scale-98 transition-all shadow-sm"
                       >
-                        <Camera className="w-4 h-4 text-cyan-400" />
-                        <span className="text-[10px] font-bold">Buka Kamera HP</span>
+                        <Camera className="w-4 h-4 text-cyan-400 shrink-0" />
+                        <span className="text-xs font-black">
+                          Ambil / Unggah Foto Serah Terima Barang
+                        </span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={handleSelectSamplePhoto}
-                        className="p-2 rounded-xl border border-dashed border-slate-700 hover:border-slate-500 bg-slate-900/60 text-slate-300 flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all text-center"
-                      >
-                        <Upload className="w-4 h-4 text-slate-400" />
-                        <span className="text-[10px] font-bold">Simulasi Foto Serah Terima</span>
-                      </button>
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="flex-1 py-1 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Upload className="w-3 h-3 text-slate-400" />
+                          <span>Pilih dari Galeri HP</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSelectSamplePhoto}
+                          className="flex-1 py-1 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-400 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <span>📷 Simulasi Foto Serah Terima</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
 
-                {/* 2. Pad Tanda Tangan Digital */}
-                <div className="space-y-1.5 pt-1 border-t border-slate-800">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[10.5px] font-black text-slate-200 uppercase tracking-wide flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>2. Tanda Tangan Penerima Toko:</span>
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handleSampleSignature}
-                        className="text-[9px] font-bold text-cyan-400 hover:text-cyan-200 underline cursor-pointer"
-                      >
-                        ✍️ Contoh
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleClearSignature}
-                        className="text-[9px] font-bold text-rose-400 hover:text-rose-200 underline cursor-pointer"
-                      >
-                        Hapus
-                      </button>
+                {/* 2. Input Nama & Jabatan Penerima Toko */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-800">
+                  <label className="text-[10.5px] font-black text-slate-200 uppercase tracking-wide flex items-center justify-between">
+                    <span>Nama &amp; Jabatan Penerima Toko:</span>
+                    <span className="text-[9px] font-mono text-cyan-400">Wajib Diisi</span>
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <span className="text-[9px] text-slate-400 block mb-0.5">Nama Penerima:</span>
+                      <input
+                        type="text"
+                        value={recipientNameInput}
+                        onChange={(e) => setRecipientNameInput(e.target.value)}
+                        placeholder="Contoh: Ibu Siti"
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-900 border border-slate-700 text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 font-bold"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[9px] text-slate-400 block mb-0.5">Jabatan di Toko:</span>
+                      <input
+                        type="text"
+                        value={recipientRoleInput}
+                        onChange={(e) => setRecipientRoleInput(e.target.value)}
+                        placeholder="Contoh: Pemilik Toko"
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-900 border border-slate-700 text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 font-bold"
+                      />
                     </div>
                   </div>
 
-                  <div className="relative rounded-xl border-2 border-dashed border-cyan-500/50 bg-slate-950/90 overflow-hidden">
-                    <canvas
-                      ref={signatureCanvasRef}
-                      width={380}
-                      height={110}
-                      onMouseDown={handleSignatureStart}
-                      onMouseMove={handleSignatureMove}
-                      onMouseUp={handleSignatureEnd}
-                      onMouseLeave={handleSignatureEnd}
-                      onTouchStart={handleSignatureStart}
-                      onTouchMove={handleSignatureMove}
-                      onTouchEnd={handleSignatureEnd}
-                      className="w-full h-24 cursor-crosshair touch-none"
-                    />
-                    {!hasDigitalSignature && (
-                      <div className="absolute inset-0 pointer-events-none flex items-center justify-center text-slate-500 text-[10.5px] font-mono">
-                        Sentuh atau gambar tanda tangan di sini
-                      </div>
-                    )}
-                    {hasDigitalSignature && (
-                      <div className="absolute bottom-1 right-2 pointer-events-none text-[8.5px] font-mono font-bold text-cyan-400">
-                        ✓ Tanda Tangan Digital Sah
-                      </div>
-                    )}
+                  {/* Chips preset jabatan */}
+                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                    <span className="text-[8.5px] text-slate-400">Pilih Cepat:</span>
+                    {['Pemilik Toko', 'Kepala Toko', 'Kasir / Karyawan', 'Bagian Gudang'].map((role) => (
+                      <button
+                        key={role}
+                        type="button"
+                        onClick={() => setRecipientRoleInput(role)}
+                        className={`text-[8.5px] px-1.5 py-0.5 rounded cursor-pointer transition-all ${
+                          recipientRoleInput === role
+                            ? 'bg-cyan-500 text-slate-950 font-black'
+                            : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-700'
+                        }`}
+                      >
+                        {role}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Formatted summary */}
+                  <div className="p-1.5 rounded-lg bg-slate-900/60 border border-slate-800 text-[9.5px] text-slate-300 flex items-center justify-between">
+                    <span className="text-slate-500 font-medium">Format Serah Terima:</span>
+                    <span className="font-mono font-bold text-cyan-300">
+                      {recipientNameInput.trim() || 'Penerima'} - {recipientRoleInput.trim() || 'Pemilik Toko'}
+                    </span>
                   </div>
                 </div>
 
-                {/* Input Nama Penerima */}
-                <div className="space-y-1 pt-1">
-                  <label className="text-[10px] font-bold text-slate-300 uppercase tracking-wide block">
-                    Nama Penerima di Toko / Rumah:
-                  </label>
-                  <input
-                    type="text"
-                    value={recipientNameInput}
-                    onChange={(e) => setRecipientNameInput(e.target.value)}
-                    placeholder="Misal: Bpk. H. Rauf / Bu Siti"
-                    className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-900 border border-slate-700 text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
-                  />
+                {/* 3. Konfirmasi Checkbox & Area Tanda Tangan Ringkas */}
+                <div className="space-y-2 pt-2 border-t border-slate-800">
+                  {/* Konfirmasi Checkbox Fisik Koli / Karton */}
+                  <div
+                    onClick={() => setPhysicalChecklistConfirmed((v) => !v)}
+                    className={`p-2 rounded-xl border flex items-center justify-between cursor-pointer transition-all select-none ${
+                      physicalChecklistConfirmed
+                        ? 'bg-cyan-950/30 border-cyan-400 text-cyan-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={physicalChecklistConfirmed}
+                        onChange={() => {}}
+                        className="w-4 h-4 rounded border-slate-700 text-cyan-500 accent-cyan-500 cursor-pointer pointer-events-none"
+                      />
+                      <span className="text-[10.5px] font-bold">
+                        Konfirmasi serah terima fisik koli / karton &amp; galon sesuai faktur
+                      </span>
+                    </div>
+                    <span className="text-[8.5px] font-mono font-black text-cyan-300 bg-cyan-500/20 px-1.5 py-0.2 rounded border border-cyan-400/40">
+                      TERVERIFIKASI
+                    </span>
+                  </div>
+
+                  {/* Pad Tanda Tangan Digital */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[10px] font-black text-slate-200 uppercase tracking-wide flex items-center gap-1.5">
+                        <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Area Tanda Tangan Ringkas Penerima:</span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleSampleSignature}
+                          className="text-[9px] font-bold text-cyan-400 hover:text-cyan-200 underline cursor-pointer"
+                        >
+                          ✍️ Contoh
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearSignature}
+                          className="text-[9px] font-bold text-rose-400 hover:text-rose-200 underline cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="relative rounded-xl border-2 border-dashed border-cyan-500/50 bg-slate-950/90 overflow-hidden">
+                      <canvas
+                        ref={signatureCanvasRef}
+                        width={380}
+                        height={100}
+                        onMouseDown={handleSignatureStart}
+                        onMouseMove={handleSignatureMove}
+                        onMouseUp={handleSignatureEnd}
+                        onMouseLeave={handleSignatureEnd}
+                        onTouchStart={handleSignatureStart}
+                        onTouchMove={handleSignatureMove}
+                        onTouchEnd={handleSignatureEnd}
+                        className="w-full h-20 cursor-crosshair touch-none"
+                      />
+                      {!hasDigitalSignature && (
+                        <div className="absolute inset-0 pointer-events-none flex items-center justify-center text-slate-500 text-[10px] font-mono">
+                          Goreskan tanda tangan ringkas di sini
+                        </div>
+                      )}
+                      {hasDigitalSignature && (
+                        <div className="absolute bottom-1 right-2 pointer-events-none text-[8.5px] font-mono font-bold text-cyan-400 bg-slate-950/80 px-1 rounded">
+                          ✓ Tanda Tangan Digital Sah
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* c. METODE PELUNASAN LAPANGAN (TUNAI / TEMPO) */}
-              <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2">
+              {/* c. METODE PELUNASAN LAPANGAN (TUNAI / TRANSFER / TEMPO) */}
+              <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black text-slate-300 uppercase tracking-wide flex items-center gap-1.5">
+                  <span className="text-[10.5px] font-black text-slate-200 uppercase tracking-wide flex items-center gap-1.5">
                     <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Metode Pelunasan Lapangan:</span>
+                    <span>Bukti Pembayaran / Setoran Lapangan:</span>
                   </span>
 
-                  {/* Toggle Mode Pembayaran */}
+                  {/* Toggle 3 Mode Pembayaran */}
                   <div className="flex items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[9px] font-bold">
                     <button
                       type="button"
                       onClick={() => setPodPaymentType('tunai')}
-                      className={`px-2 py-0.5 rounded-md transition-all cursor-pointer ${
+                      className={`px-2 py-0.8 rounded-md transition-all cursor-pointer ${
                         podPaymentType === 'tunai'
-                          ? 'bg-emerald-500 text-slate-950 font-black'
+                          ? 'bg-emerald-500 text-slate-950 font-black shadow-xs'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -4910,10 +5104,21 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => setPodPaymentType('transfer')}
+                      className={`px-2 py-0.8 rounded-md transition-all cursor-pointer ${
+                        podPaymentType === 'transfer'
+                          ? 'bg-cyan-500 text-slate-950 font-black shadow-xs'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Transfer / QRIS
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setPodPaymentType('tempo')}
-                      className={`px-2 py-0.5 rounded-md transition-all cursor-pointer ${
+                      className={`px-2 py-0.8 rounded-md transition-all cursor-pointer ${
                         podPaymentType === 'tempo'
-                          ? 'bg-amber-500 text-slate-950 font-black'
+                          ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -4922,38 +5127,130 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                   </div>
                 </div>
 
-                {podPaymentType === 'tunai' ? (
-                  /* Pesanan Tunai: Supir mengonfirmasi "Uang Tunai Diterima Rp [Nominal]" */
-                  <div
-                    onClick={() => setPodCashPaidConfirmed((v) => !v)}
-                    className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all select-none ${
-                      podCashPaidConfirmed
-                        ? 'bg-emerald-500/15 border-emerald-400 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.25)]'
-                        : 'bg-slate-900 border-slate-700 text-slate-400'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        checked={podCashPaidConfirmed}
-                        onChange={() => {}}
-                        className="w-4 h-4 rounded border-slate-700 text-emerald-500 accent-emerald-500 cursor-pointer pointer-events-none"
-                      />
+                {/* 1. KONDISI TUNAI */}
+                {podPaymentType === 'tunai' && (
+                  <div className="space-y-2 p-2.5 rounded-xl bg-slate-900/80 border border-emerald-500/30">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div>
-                        <span className="text-xs font-black text-emerald-300 block">
-                          💵 Uang Tunai Diterima Rp {podModalOrder.totalAmount.toLocaleString('id-ID')}
-                        </span>
-                        <span className="text-[9.5px] text-emerald-400/80">
-                          Supir mengonfirmasi fisik uang tunai Rp {podModalOrder.totalAmount.toLocaleString('id-ID')} telah diterima lunas dari toko
-                        </span>
+                        <label className="text-[9.5px] font-bold text-slate-300 block mb-0.5">
+                          Nominal Setoran Tunai (Rp):
+                        </label>
+                        <input
+                          type="number"
+                          value={podCashAmountInput}
+                          onChange={(e) => setPodCashAmountInput(Number(e.target.value))}
+                          placeholder="Nominal uang tunai..."
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-950 border border-slate-700 text-emerald-300 font-mono font-black focus:outline-none focus:border-emerald-400"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[9.5px] font-bold text-slate-300 block mb-0.5">
+                          Catatan Penerimaan Supir:
+                        </label>
+                        <input
+                          type="text"
+                          value={podCashDriverNoteInput}
+                          onChange={(e) => setPodCashDriverNoteInput(e.target.value)}
+                          placeholder="Contoh: Diterima uang pas supir di meja kasir..."
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-950 border border-slate-700 text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 font-medium"
+                        />
                       </div>
                     </div>
-                    <span className="text-[9px] font-mono font-black text-emerald-300 bg-emerald-500/20 px-2 py-0.5 rounded border border-emerald-400/40 shrink-0">
-                      LUNAS COD
-                    </span>
+
+                    <div
+                      onClick={() => setPodCashPaidConfirmed((v) => !v)}
+                      className={`p-2 rounded-lg border flex items-center justify-between cursor-pointer transition-all select-none ${
+                        podCashPaidConfirmed
+                          ? 'bg-emerald-500/15 border-emerald-400 text-emerald-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={podCashPaidConfirmed}
+                          onChange={() => {}}
+                          className="w-4 h-4 rounded border-slate-700 text-emerald-500 accent-emerald-500 cursor-pointer pointer-events-none"
+                        />
+                        <span className="text-[10.5px] font-bold">
+                          Fisik uang tunai Rp {podCashAmountInput.toLocaleString('id-ID')} telah diterima supir
+                        </span>
+                      </div>
+                      <span className="text-[8.5px] font-mono font-black text-emerald-300 bg-emerald-500/20 px-1.5 py-0.2 rounded border border-emerald-400/40">
+                        LUNAS TUNAI
+                      </span>
+                    </div>
                   </div>
-                ) : (
-                  /* Pesanan Tempo: Konfirmasi "Faktur Ditandatangani Toko" */
+                )}
+
+                {/* 2. KONDISI TRANSFER / QRIS */}
+                {podPaymentType === 'transfer' && (
+                  <div className="space-y-2 p-2.5 rounded-xl bg-slate-900/80 border border-cyan-500/30">
+                    <div>
+                      <label className="text-[9.5px] font-bold text-slate-300 block mb-0.5">
+                        No. Referensi Bank / ID Transaksi QRIS:
+                      </label>
+                      <input
+                        type="text"
+                        value={podBankTransferRefInput}
+                        onChange={(e) => setPodBankTransferRefInput(e.target.value)}
+                        placeholder="Contoh: BCA-REF-892182 / QRIS-GOPAY-901"
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-950 border border-slate-700 text-cyan-300 font-mono font-bold placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+
+                    <input
+                      type="file"
+                      accept="image/*"
+                      ref={transferFileInputRef}
+                      onChange={handleTransferProofUpload}
+                      className="hidden"
+                    />
+
+                    {transferProofPreview ? (
+                      <div className="relative rounded-xl overflow-hidden border border-cyan-400/80 bg-black aspect-video flex items-center justify-center shadow-md">
+                        <img
+                          src={transferProofPreview}
+                          alt="Bukti Transfer"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute bottom-2 left-2 right-2 bg-black/80 backdrop-blur-xs p-1 rounded text-[9px] font-mono text-cyan-300 flex items-center justify-between border border-cyan-500/30">
+                          <span>✓ BUKTI TRANSFER TERLAMPIR</span>
+                          <span>Rp {podModalOrder.totalAmount.toLocaleString('id-ID')}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTransferProofPreview(null)}
+                          className="absolute top-2 right-2 p-1.5 rounded-full bg-rose-600 text-white cursor-pointer shadow-md"
+                          title="Hapus Bukti Transfer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => transferFileInputRef.current?.click()}
+                          className="flex-1 py-2 px-3 rounded-xl border border-dashed border-cyan-400 bg-cyan-950/20 hover:bg-cyan-950/40 text-cyan-300 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>Unggah Bukti Transfer</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSelectSampleTransferProof}
+                          className="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer"
+                        >
+                          Contoh Bukti
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 3. KONDISI TEMPO TOKO */}
+                {podPaymentType === 'tempo' && (
                   <div
                     onClick={() => setPodTempoInvoiceConfirmed((v) => !v)}
                     className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all select-none ${
@@ -4974,7 +5271,7 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                           📝 Faktur Ditandatangani Toko
                         </span>
                         <span className="text-[9.5px] text-amber-300/80">
-                          Toko menyepakati bon tempo dan telah menandatangani faktur / surat jalan (Tempo 7 Hari)
+                          Toko menyepakati bon tempo dan telah menandatangani faktur / surat jalan (Tenor 7-14 Hari)
                         </span>
                       </div>
                     </div>
@@ -6212,13 +6509,13 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                   onChange={(e) => {
                     const id = e.target.value;
                     setSelectedTempoId(id);
-                    const list = receivables.length > 0 ? receivables : RECEIVABLES;
+                    const list = receivables;
                     const item = list.find((r) => r.id === id);
                     if (item) setTempoAmountPaid(item.amount);
                   }}
                   className="w-full px-2.5 py-2 text-xs rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-400 font-bold"
                 >
-                  {(receivables.length > 0 ? receivables : RECEIVABLES).map((r) => (
+                  {receivables.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.customerName} - Rp {r.amount.toLocaleString('id-ID')} ({r.status})
                     </option>
@@ -6228,7 +6525,7 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
 
               {/* Detail Tagihan Box */}
               {(() => {
-                const list = receivables.length > 0 ? receivables : RECEIVABLES;
+                const list = receivables;
                 const item = list.find((r) => r.id === selectedTempoId);
                 if (!item) return null;
 

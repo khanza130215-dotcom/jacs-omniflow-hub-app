@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { EmployeeItem, CommissionSchemeConfig } from '../types';
-import { EMPLOYEES, DEFAULT_COMMISSION_CONFIG } from '../data/mockData';
+import { useOmniFlow } from '../context/OmniFlowContext';
 
 interface HrViewProps {
   onNavigateWhatsApp?: () => void;
@@ -12,66 +12,69 @@ interface HrViewProps {
 
 export const calculateEmployeeCommissionDetails = (
   emp: EmployeeItem,
-  config: CommissionSchemeConfig
+  _config?: CommissionSchemeConfig
 ) => {
-  const gallons = emp.deliveredGallons ?? emp.totalGallonsDeliveredToday ?? 0;
+  const trips = emp.totalTripsToday ?? 0;
+  const incentivePerTrip = emp.incentivePerTrip !== undefined ? emp.incentivePerTrip : (emp.ratePerTripOrGallon || 0);
+  const totalRitaseIncentive = trips * incentivePerTrip;
+
+  // Hapus persentase koli (75%/25%) dari perhitungan utama
+  const netCommission = totalRitaseIncentive > 0 ? totalRitaseIncentive : (emp.dailyCommission || 0);
+
+  const periodType = emp.periodType || 'Upah Bulanan';
+  const baseSalaryPeriod = emp.baseSalaryPeriod !== undefined
+    ? emp.baseSalaryPeriod
+    : (emp.baseSalaryDaily > 500000 ? emp.baseSalaryDaily : emp.baseSalaryDaily * (periodType === 'Upah Mingguan' ? 7 : 30));
+  const mealDaily = emp.mealAllowanceDaily !== undefined ? emp.mealAllowanceDaily : 25000;
+  const isPresent = emp.attendanceStatus === 'Hadir';
+  const totalMealToday = isPresent ? mealDaily : 0;
+
+  // 1. Toggle BPJS Opsional: Jika posisi OFF, nilai potongan = Rp 0
+  const bpjsTkEnabled = Boolean(emp.bpjsTkEnabled);
+  const bpjsTkDeduction = bpjsTkEnabled ? (emp.bpjsTkDeduction || 0) : 0;
+
+  const bpjsKesEnabled = Boolean(emp.bpjsKesEnabled);
+  const bpjsKesDeduction = bpjsKesEnabled ? (emp.bpjsKesDeduction || 0) : 0;
+
+  const totalBpjsDeduction = bpjsTkDeduction + bpjsKesDeduction;
+
+  // 2. Rumus Gaji Bersih (Take Home Pay):
+  // Total Gaji = Gaji Pokok + (Hari Hadir x Uang Makan) + (Total Rit x Tarif Rit) - Potongan BPJS Aktif
+  const grossIncome = baseSalaryPeriod + totalMealToday + netCommission;
+  const totalTakeHome = Math.max(0, grossIncome - totalBpjsDeduction);
+
+  const gallons = emp.deliveredGallons ?? 0;
   const bottles = emp.deliveredBottles ?? 0;
   const cups = emp.deliveredCups ?? 0;
 
-  const baseGallon = gallons * config.gallonBaseRate;
-  const baseBottle = bottles * config.bottleBaseRate;
-  const baseCup = cups * config.cupBaseRate;
-  const totalBase = baseGallon + baseBottle + baseCup;
-
-  const role = emp.role;
-  const isSalesman = role === 'Salesman' || role.toLowerCase().includes('sales');
-  const isCourier =
-    role === 'Supir Armada' ||
-    role === 'Kurir Motor Roda 3 (Viar)' ||
-    role.toLowerCase().includes('kurir') ||
-    role.toLowerCase().includes('supir') ||
-    role.toLowerCase().includes('rider');
-
-  let sharePercent = 100;
-  let roleLabel = 'Tarif Normal';
-  if (isSalesman) {
-    sharePercent = config.salesmanSharePercent; // 25%
-    roleLabel = `Salesman (${sharePercent}%)`;
-  } else if (isCourier) {
-    sharePercent = config.courierSharePercent; // 75%
-    roleLabel = `Pengantar/Kurir (${sharePercent}%)`;
-  }
-
-  const netGallon = Math.round(baseGallon * (sharePercent / 100));
-  const netBottle = Math.round(baseBottle * (sharePercent / 100));
-  const netCup = Math.round(baseCup * (sharePercent / 100));
-  const netCommission = Math.round(totalBase * (sharePercent / 100));
-
   return {
+    trips,
+    incentivePerTrip,
+    totalRitaseIncentive,
+    periodType,
+    baseSalaryPeriod,
+    mealDaily,
+    totalMealToday,
+    netCommission,
+    // BPJS
+    bpjsTkEnabled,
+    bpjsTkDeduction,
+    bpjsKesEnabled,
+    bpjsKesDeduction,
+    totalBpjsDeduction,
+    grossIncome,
+    totalTakeHome,
     gallons,
     bottles,
     cups,
-    baseGallon,
-    baseBottle,
-    baseCup,
-    totalBase,
-    sharePercent,
-    roleLabel,
-    netGallon,
-    netBottle,
-    netCup,
-    netCommission: netCommission > 0 ? netCommission : emp.dailyCommission,
-    isSalesman,
-    isCourier,
   };
 };
 
 export const generateStaffWhatsAppMessage = (
   emp: EmployeeItem,
-  config: CommissionSchemeConfig
+  config?: CommissionSchemeConfig
 ) => {
   const comm = calculateEmployeeCommissionDetails(emp, config);
-  const totalTakeHome = emp.baseSalaryDaily + comm.netCommission;
   const todayStr = new Date().toLocaleDateString('id-ID', {
     weekday: 'long',
     day: 'numeric',
@@ -79,72 +82,47 @@ export const generateStaffWhatsAppMessage = (
     year: 'numeric',
   });
 
-  const salesmanShare = config.salesmanSharePercent;
-  const courierShare = config.courierSharePercent;
+  const bpjsSection = comm.totalBpjsDeduction > 0
+    ? `🛡️ *Potongan BPJS (Aktif):*
+${comm.bpjsTkEnabled ? `• BPJS Ketenagakerjaan: -Rp ${comm.bpjsTkDeduction.toLocaleString('id-ID')}\n` : ''}${comm.bpjsKesEnabled ? `• BPJS Kesehatan: -Rp ${comm.bpjsKesDeduction.toLocaleString('id-ID')}\n` : ''}• Subtotal Potongan BPJS: *-Rp ${comm.totalBpjsDeduction.toLocaleString('id-ID')}*`
+    : `🛡️ *Potongan BPJS:* Tidak ada potongan (Status: OFF / Rp 0)`;
 
-  return `*JACS DEPOHUB - SLIP KOMISI & REKAP PENGANTARAN*
+  return `*JACS DEPOHUB - SLIP GAJI & REKAP INSENTIF RITASE*
 📅 Tanggal: ${todayStr}
 👤 Staf: *${emp.name}*
 🏷️ Jabatan: ${emp.role}
 🚚 Armada/Wilayah: ${emp.assignedArmada || '-'}
 ⏰ Presensi: ${emp.attendanceStatus} (${emp.checkInTime || '-'})
+📋 Skema Periode: *${comm.periodType}*
 
-📦 *Realisasi Pengantaran Hari Ini (3 Kategori Grosir):*
-• [Galon 19L]: *${comm.gallons}* tabung
-• [Air Kemasan Botol]: *${comm.bottles}* dus (Karton)
-• [Air Kemasan Gelas/Cup]: *${comm.cups}* dus (Karton)
+💰 *Rincian Penghasilan:*
+• Gaji Pokok (${comm.periodType}): *Rp ${comm.baseSalaryPeriod.toLocaleString('id-ID')}*
+• Uang Makan (Hadir): *Rp ${comm.mealDaily.toLocaleString('id-ID')}* / hari (Hari Ini: Rp ${comm.totalMealToday.toLocaleString('id-ID')})
+• Insentif Ritase: *${comm.trips} Rit* × Rp ${comm.incentivePerTrip.toLocaleString('id-ID')} = *Rp ${comm.totalRitaseIncentive.toLocaleString('id-ID')}*
+• Subtotal Penghasilan Kotor: Rp ${comm.grossIncome.toLocaleString('id-ID')}
 
-⚖️ *Skema Komisi Berjenjang (Dasar per Dus/Galon):*
-• Galon: Rp ${config.gallonBaseRate.toLocaleString('id-ID')}/tbg | Dus Botol: Rp ${config.bottleBaseRate.toLocaleString('id-ID')}/dus | Dus Cup: Rp ${config.cupBaseRate.toLocaleString('id-ID')}/dus
-• Pembagian Otomatis: Salesman (${salesmanShare}%) vs Kurir/Viar (${courierShare}%)
-• Status Hak Staf: *${comm.roleLabel}* (Porsi ${comm.sharePercent}%)
-
-💰 *Rincian Nilai Komisi Hak Staf:*
-• Galon (${comm.sharePercent}%): ${comm.gallons} tbg × Rp ${Math.round(config.gallonBaseRate * (comm.sharePercent / 100)).toLocaleString('id-ID')} = *Rp ${comm.netGallon.toLocaleString('id-ID')}*
-• Dus Botol (${comm.sharePercent}%): ${comm.bottles} dus × Rp ${Math.round(config.bottleBaseRate * (comm.sharePercent / 100)).toLocaleString('id-ID')}/dus = *Rp ${comm.netBottle.toLocaleString('id-ID')}*
-• Dus Cup (${comm.sharePercent}%): ${comm.cups} dus × Rp ${Math.round(config.cupBaseRate * (comm.sharePercent / 100)).toLocaleString('id-ID')}/dus = *Rp ${comm.netCup.toLocaleString('id-ID')}*
+${bpjsSection}
 ────────────────────────
-💵 *Subtotal Komisi:* Rp ${comm.netCommission.toLocaleString('id-ID')}
-💼 *Gaji Pokok Harian:* Rp ${emp.baseSalaryDaily.toLocaleString('id-ID')}
-⭐️ *TOTAL HAK DITERIMA: Rp ${totalTakeHome.toLocaleString('id-ID')}*
+⭐️ *TOTAL GAJI BERSIH (TAKE HOME PAY): Rp ${comm.totalTakeHome.toLocaleString('id-ID')}*
 
-Terima kasih atas dedikasi dan kerja keras Anda menjaga pasokan air minum pelanggan depo! 🙏`;
+Terima kasih atas dedikasi dan kerja keras Anda menjaga kelancaran distribusi logistik! 🙏`;
 };
 
 export const HrView: React.FC<HrViewProps> = ({
-  commissionConfig = DEFAULT_COMMISSION_CONFIG,
+  commissionConfig: propCommissionConfig,
   employees: propEmployees,
   onUpdateEmployees,
 }) => {
-  // Read saved commission config from localStorage or props
-  const [activeConfig, setActiveConfig] = useState<CommissionSchemeConfig>(() => {
-    try {
-      const saved = localStorage.getItem('argus_commission_config');
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return commissionConfig;
-  });
+  const { state, dispatch } = useOmniFlow();
+  const activeConfig = propCommissionConfig ?? state.commissionConfig;
+  const employees = propEmployees ?? state.employees;
 
-  // Sync when prop updates from Master Data
-  React.useEffect(() => {
-    if (commissionConfig) {
-      setActiveConfig(commissionConfig);
-    }
-  }, [commissionConfig]);
-
-  const [internalEmployees, setInternalEmployees] = useState<EmployeeItem[]>(EMPLOYEES);
-
-  const employees = propEmployees || internalEmployees;
   const setEmployees = (newVal: React.SetStateAction<EmployeeItem[]>) => {
-    if (typeof newVal === 'function') {
-      const updated = newVal(employees);
-      if (onUpdateEmployees) onUpdateEmployees(updated);
-      setInternalEmployees(updated);
+    const updated = typeof newVal === 'function' ? newVal(employees) : newVal;
+    if (onUpdateEmployees) {
+      onUpdateEmployees(updated);
     } else {
-      if (onUpdateEmployees) onUpdateEmployees(newVal);
-      setInternalEmployees(newVal);
+      dispatch({ type: 'SET_EMPLOYEES', payload: updated });
     }
   };
   const [selectedRole, setSelectedRole] = useState<string>('Semua');
@@ -174,13 +152,27 @@ export const HrView: React.FC<HrViewProps> = ({
   const [formBaseSalaryDaily, setFormBaseSalaryDaily] = useState<number>(120000);
   const [formRatePerTripOrGallon, setFormRatePerTripOrGallon] = useState<number>(750);
   const [formBankAccount, setFormBankAccount] = useState('');
+  // Mode Periode & Upah Fleksibel (Bebas Input Nominal)
+  const [formPeriodType, setFormPeriodType] = useState<'Upah Bulanan' | 'Upah Mingguan'>('Upah Bulanan');
+  const [formBaseSalaryPeriod, setFormBaseSalaryPeriod] = useState<number>(3500000);
+  const [formMealAllowanceDaily, setFormMealAllowanceDaily] = useState<number>(25000);
+  const [formIncentivePerTrip, setFormIncentivePerTrip] = useState<number>(0);
+  // BPJS Opsional
+  const [formBpjsTkEnabled, setFormBpjsTkEnabled] = useState<boolean>(false);
+  const [formBpjsTkDeduction, setFormBpjsTkDeduction] = useState<number>(0);
+  const [formBpjsKesEnabled, setFormBpjsKesEnabled] = useState<boolean>(false);
+  const [formBpjsKesDeduction, setFormBpjsKesDeduction] = useState<number>(0);
   // 3 Volume Categories
   const [formDeliveredGallons, setFormDeliveredGallons] = useState<number>(0);
   const [formDeliveredBottles, setFormDeliveredBottles] = useState<number>(0);
   const [formDeliveredCups, setFormDeliveredCups] = useState<number>(0);
 
   const filteredEmployees = employees.filter((emp) => {
-    const matchRole = selectedRole === 'Semua' ? true : emp.role === selectedRole;
+    const matchRole =
+      selectedRole === 'Semua'
+        ? true
+        : emp.role === selectedRole ||
+          (selectedRole === 'Staf Gudang & Checker Koli' && (emp.role as string) === 'Staf Gudang & Tabung');
     const matchStatus = selectedStatus === 'Semua' ? true : emp.attendanceStatus === selectedStatus;
     const matchSearch =
       emp.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -227,8 +219,16 @@ export const HrView: React.FC<HrViewProps> = ({
     setFormAssignedArmada('Armada 01 (Engkel B 9241 KDA)');
     setFormDriverLicenseNumber('');
     setFormDriverLicenseExpiry('');
+    setFormPeriodType('Upah Bulanan');
+    setFormBaseSalaryPeriod(3500000);
+    setFormMealAllowanceDaily(25000);
+    setFormIncentivePerTrip(0);
+    setFormBpjsTkEnabled(false);
+    setFormBpjsTkDeduction(0);
+    setFormBpjsKesEnabled(false);
+    setFormBpjsKesDeduction(0);
     setFormBaseSalaryDaily(120000);
-    setFormRatePerTripOrGallon(750);
+    setFormRatePerTripOrGallon(0);
     setFormBankAccount('');
     setFormDeliveredGallons(0);
     setFormDeliveredBottles(0);
@@ -249,8 +249,21 @@ export const HrView: React.FC<HrViewProps> = ({
     setFormAssignedArmada(emp.assignedArmada || 'Standby Depo');
     setFormDriverLicenseNumber(emp.driverLicenseNumber || '');
     setFormDriverLicenseExpiry(emp.driverLicenseExpiry || '');
+    const pType = emp.periodType || 'Upah Bulanan';
+    setFormPeriodType(pType);
+    setFormBaseSalaryPeriod(
+      emp.baseSalaryPeriod !== undefined
+        ? emp.baseSalaryPeriod
+        : (emp.baseSalaryDaily > 500000 ? emp.baseSalaryDaily : emp.baseSalaryDaily * (pType === 'Upah Mingguan' ? 7 : 30))
+    );
+    setFormMealAllowanceDaily(emp.mealAllowanceDaily !== undefined ? emp.mealAllowanceDaily : 25000);
+    setFormIncentivePerTrip(emp.incentivePerTrip !== undefined ? emp.incentivePerTrip : (emp.ratePerTripOrGallon || 0));
+    setFormBpjsTkEnabled(Boolean(emp.bpjsTkEnabled));
+    setFormBpjsTkDeduction(emp.bpjsTkDeduction || 0);
+    setFormBpjsKesEnabled(Boolean(emp.bpjsKesEnabled));
+    setFormBpjsKesDeduction(emp.bpjsKesDeduction || 0);
     setFormBaseSalaryDaily(emp.baseSalaryDaily);
-    setFormRatePerTripOrGallon(emp.ratePerTripOrGallon);
+    setFormRatePerTripOrGallon(emp.incentivePerTrip ?? emp.ratePerTripOrGallon ?? 0);
     setFormBankAccount(emp.bankAccount || '');
     setFormDeliveredGallons(emp.deliveredGallons ?? emp.totalGallonsDeliveredToday ?? 0);
     setFormDeliveredBottles(emp.deliveredBottles ?? 0);
@@ -272,16 +285,13 @@ export const HrView: React.FC<HrViewProps> = ({
       }
     }
 
-    // Hitung komisi baru berdasarkan volume muatan
-    const tempEmp = {
-      role: formRole,
-      deliveredGallons: formDeliveredGallons,
-      totalGallonsDeliveredToday: formDeliveredGallons,
-      deliveredBottles: formDeliveredBottles,
-      deliveredCups: formDeliveredCups,
-      dailyCommission: 0,
-    } as EmployeeItem;
-    const computedComm = calculateEmployeeCommissionDetails(tempEmp, activeConfig);
+    const effectiveBaseDaily = formPeriodType === 'Upah Bulanan'
+      ? Math.round(formBaseSalaryPeriod / 30)
+      : Math.round(formBaseSalaryPeriod / 7);
+
+    const existingEmp = employees.find((e) => e.id === editingEmployeeId);
+    const trips = existingEmp?.totalTripsToday || 0;
+    const computedRitase = trips * formIncentivePerTrip;
 
     if (editingEmployeeId) {
       // Update existing
@@ -307,14 +317,23 @@ export const HrView: React.FC<HrViewProps> = ({
                 formRole === 'Supir Armada' || formRole === 'Kurir Motor Roda 3 (Viar)'
                   ? formDriverLicenseExpiry.trim()
                   : undefined,
-              baseSalaryDaily: formBaseSalaryDaily,
-              ratePerTripOrGallon: formRatePerTripOrGallon,
+              periodType: formPeriodType,
+              baseSalaryPeriod: formBaseSalaryPeriod,
+              mealAllowanceDaily: formMealAllowanceDaily,
+              incentivePerTrip: formIncentivePerTrip,
+              // BPJS Opsional
+              bpjsTkEnabled: formBpjsTkEnabled,
+              bpjsTkDeduction: formBpjsTkEnabled ? formBpjsTkDeduction : 0,
+              bpjsKesEnabled: formBpjsKesEnabled,
+              bpjsKesDeduction: formBpjsKesEnabled ? formBpjsKesDeduction : 0,
+              baseSalaryDaily: effectiveBaseDaily,
+              ratePerTripOrGallon: formIncentivePerTrip,
               bankAccount: formBankAccount.trim(),
               deliveredGallons: formDeliveredGallons,
               totalGallonsDeliveredToday: formDeliveredGallons,
               deliveredBottles: formDeliveredBottles,
               deliveredCups: formDeliveredCups,
-              dailyCommission: computedComm.netCommission,
+              dailyCommission: computedRitase > 0 ? computedRitase : emp.dailyCommission,
             };
           }
           return emp;
@@ -344,17 +363,26 @@ export const HrView: React.FC<HrViewProps> = ({
           formRole === 'Supir Armada' || formRole === 'Kurir Motor Roda 3 (Viar)'
             ? formDriverLicenseExpiry.trim()
             : undefined,
-        baseSalaryDaily: formBaseSalaryDaily,
-        ratePerTripOrGallon: formRatePerTripOrGallon,
+        periodType: formPeriodType,
+        baseSalaryPeriod: formBaseSalaryPeriod,
+        mealAllowanceDaily: formMealAllowanceDaily,
+        incentivePerTrip: formIncentivePerTrip,
+        // BPJS Opsional
+        bpjsTkEnabled: formBpjsTkEnabled,
+        bpjsTkDeduction: formBpjsTkEnabled ? formBpjsTkDeduction : 0,
+        bpjsKesEnabled: formBpjsKesEnabled,
+        bpjsKesDeduction: formBpjsKesEnabled ? formBpjsKesDeduction : 0,
+        baseSalaryDaily: effectiveBaseDaily,
+        ratePerTripOrGallon: formIncentivePerTrip,
         bankAccount: formBankAccount.trim(),
         attendanceStatus: 'Hadir',
         checkInTime: `${new Date().getHours().toString().padStart(2, '0')}:${new Date().getMinutes().toString().padStart(2, '0')} WIB`,
-        totalTripsToday: formDeliveredGallons > 0 ? 1 : 0,
-        totalGallonsDeliveredToday: formDeliveredGallons,
-        deliveredGallons: formDeliveredGallons,
-        deliveredBottles: formDeliveredBottles,
-        deliveredCups: formDeliveredCups,
-        dailyCommission: computedComm.netCommission,
+        totalTripsToday: 0,
+        totalGallonsDeliveredToday: 0,
+        deliveredGallons: 0,
+        deliveredBottles: 0,
+        deliveredCups: 0,
+        dailyCommission: 0,
       };
 
       setEmployees([newEmp, ...employees]);
@@ -375,7 +403,7 @@ export const HrView: React.FC<HrViewProps> = ({
           </div>
           <div>
             <h2 className="text-xs sm:text-sm font-extrabold text-white [body.light-theme_&]:text-slate-900 flex items-center gap-1.5 leading-none">
-              SDM & HR OPERASIONAL DEPO
+              SDM & HR OPERASIONAL DISTRIBUSI
               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 [body.light-theme_&]:bg-sky-100 [body.light-theme_&]:text-sky-800 [body.light-theme_&]:border-sky-300">
                 PRESENSI & KOMISI
               </span>
@@ -403,9 +431,9 @@ export const HrView: React.FC<HrViewProps> = ({
           </div>
 
           <div className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-sky-50 [body.light-theme_&]:border-sky-200 flex items-center gap-1.5">
-            <i className="fa-solid fa-bottle-water text-cyan-400 text-[10px]"></i>
+            <i className="fa-solid fa-boxes-stacked text-cyan-400 text-[10px]"></i>
             <span className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600">Ritase Terkirim:</span>
-            <span className="font-extrabold text-cyan-400 [body.light-theme_&]:text-sky-700">{totalGallonsDelivered} Galon</span>
+            <span className="font-extrabold text-cyan-400 [body.light-theme_&]:text-sky-700">{totalGallonsDelivered} Koli / Karton</span>
           </div>
 
           <div className="px-2.5 py-1 rounded-lg bg-cyan-950/60 border border-cyan-500/40 [body.light-theme_&]:bg-sky-100/80 [body.light-theme_&]:border-sky-300 flex items-center gap-1.5">
@@ -437,7 +465,7 @@ export const HrView: React.FC<HrViewProps> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Role Filter */}
           <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-200 text-[11px] font-bold overflow-x-auto max-w-[80vw]">
-            {(['Semua', 'Supir Armada', 'Kurir Motor Roda 3 (Viar)', 'Salesman', 'Kernet Pengiriman', 'Admin Kasir', 'Staf Gudang & Tabung'] as const).map((r) => (
+            {(['Semua', 'Supir Armada', 'Kurir Motor Roda 3 (Viar)', 'Salesman', 'Kernet Pengiriman', 'Admin Kasir', 'Staf Gudang & Checker Koli'] as const).map((r) => (
               <button
                 key={r}
                 onClick={() => setSelectedRole(r)}
@@ -447,7 +475,7 @@ export const HrView: React.FC<HrViewProps> = ({
                     : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white [body.light-theme_&]:hover:text-slate-900'
                 }`}
               >
-                {r === 'Kurir Motor Roda 3 (Viar)' ? '🛵 Rider Viar' : r === 'Supir Armada' ? '🚚 Supir Mobil' : r === 'Salesman' ? '💼 Salesman' : r === 'Staf Gudang & Tabung' ? 'Gudang' : r}
+                {r === 'Kurir Motor Roda 3 (Viar)' ? '🛵 Rider Viar' : r === 'Supir Armada' ? '🚚 Supir Mobil' : r === 'Salesman' ? '💼 Salesman' : r === 'Staf Gudang & Checker Koli' ? 'Gudang & Checker' : r}
               </button>
             ))}
           </div>
@@ -491,25 +519,25 @@ export const HrView: React.FC<HrViewProps> = ({
                 {/* 3 Kolom Kategori Muatan Terpisah */}
                 <th className="py-2 px-2 text-center bg-cyan-950/40 [body.light-theme_&]:bg-sky-100/60 border-l border-slate-800 [body.light-theme_&]:border-sky-200">
                   <div className="flex items-center justify-center gap-1 text-cyan-400 [body.light-theme_&]:text-sky-800 font-extrabold">
-                    <i className="fa-solid fa-bottle-water text-[10px]"></i>
-                    <span>[Galon 19L]</span>
+                    <i className="fa-solid fa-truck-ramp-box text-[10px]"></i>
+                    <span>[RITASE / MUATAN]</span>
                   </div>
                 </th>
                 <th className="py-2 px-2 text-center bg-amber-950/30 [body.light-theme_&]:bg-amber-100/50 border-x border-slate-800 [body.light-theme_&]:border-sky-200">
                   <div className="flex items-center justify-center gap-1 text-amber-400 [body.light-theme_&]:text-amber-800 font-extrabold">
                     <i className="fa-solid fa-boxes-stacked text-[10px]"></i>
-                    <span>[Dus Botol]</span>
+                    <span>[KARTON BESAR]</span>
                   </div>
                 </th>
                 <th className="py-2 px-2 text-center bg-emerald-950/30 [body.light-theme_&]:bg-emerald-100/50 border-r border-slate-800 [body.light-theme_&]:border-sky-200">
                   <div className="flex items-center justify-center gap-1 text-emerald-400 [body.light-theme_&]:text-emerald-800 font-extrabold">
                     <i className="fa-solid fa-wine-glass text-[10px]"></i>
-                    <span>[Dus Cup]</span>
+                    <span>[KARTON KECIL / PACK]</span>
                   </div>
                 </th>
-                <th className="py-2 px-3">Skema Komisi Berjenjang</th>
+                <th className="py-2 px-3">INSENTIF RITASE (Rp/Rit)</th>
                 <th className="py-2 px-3">Total Komisi Harian</th>
-                <th className="py-2 px-3">Gaji Pokok Harian</th>
+                <th className="py-2 px-3">UPAH POKOK (PERIODE)</th>
                 <th className="py-2 px-3 text-center">Aksi, Slip & WA</th>
               </tr>
             </thead>
@@ -612,14 +640,14 @@ export const HrView: React.FC<HrViewProps> = ({
                         </div>
                       </td>
 
-                      {/* 3 KOLOM KATEGORI MUATAN TERPISAH: [GALON], [BOTOL], [CUP] */}
-                      {/* Kolom 1: Galon 19L */}
+                      {/* 3 KOLOM KATEGORI MUATAN TERPISAH: [RITASE / MUATAN], [KARTON BESAR], [KARTON KECIL] */}
+                      {/* Kolom 1: Galon 19L / Koli Utama */}
                       <td className="py-2 px-2 text-center border-l border-slate-800/60 [body.light-theme_&]:border-sky-100 bg-cyan-950/10 [body.light-theme_&]:bg-sky-50/40">
                         <div className="font-mono font-black text-xs text-cyan-300 [body.light-theme_&]:text-sky-800">
                           {comm.gallons}
                         </div>
                         <div className="text-[9px] text-slate-400 [body.light-theme_&]:text-slate-500">
-                          tabung
+                          koli / karton
                         </div>
                         {emp.totalTripsToday > 0 && (
                           <div className="text-[8.5px] text-slate-500 font-semibold mt-0.5">
@@ -628,52 +656,35 @@ export const HrView: React.FC<HrViewProps> = ({
                         )}
                       </td>
 
-                      {/* Kolom 2: Botol Kemasan */}
+                      {/* Kolom 2: Karton Besar (Botol Kemasan) */}
                       <td className="py-2 px-2 text-center border-x border-slate-800/60 [body.light-theme_&]:border-sky-100 bg-amber-950/10 [body.light-theme_&]:bg-amber-50/30">
                         <div className="font-mono font-black text-xs text-amber-300 [body.light-theme_&]:text-amber-800">
                           {comm.bottles}
                         </div>
                         <div className="text-[9px] text-slate-400 [body.light-theme_&]:text-slate-500">
-                          dus
+                          karton
                         </div>
                       </td>
 
-                      {/* Kolom 3: Cup / Gelas */}
+                      {/* Kolom 3: Karton Kecil / Pack (Cup / Gelas) */}
                       <td className="py-2 px-2 text-center border-r border-slate-800/60 [body.light-theme_&]:border-sky-100 bg-emerald-950/10 [body.light-theme_&]:bg-emerald-50/30">
                         <div className="font-mono font-black text-xs text-emerald-300 [body.light-theme_&]:text-emerald-800">
                           {comm.cups}
                         </div>
                         <div className="text-[9px] text-slate-400 [body.light-theme_&]:text-slate-500">
-                          dus
+                          karton
                         </div>
                       </td>
 
-                      {/* Skema Komisi Berjenjang */}
+                      {/* INSENTIF RITASE (Rp/Rit) */}
                       <td className="py-2 px-3">
-                        <div className="text-[10.5px]">
-                          {comm.isSalesman ? (
-                            <div>
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-black text-[9px] bg-amber-500/20 text-amber-300 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-900 border border-amber-500/30">
-                                💼 Salesman {activeConfig.salesmanSharePercent}%
-                              </span>
-                              <div className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 mt-0.5">
-                                G: Rp {Math.round(activeConfig.gallonBaseRate * (activeConfig.salesmanSharePercent / 100)).toLocaleString('id-ID')} • B: Rp {Math.round(activeConfig.bottleBaseRate * (activeConfig.salesmanSharePercent / 100)).toLocaleString('id-ID')} • C: Rp {Math.round(activeConfig.cupBaseRate * (activeConfig.salesmanSharePercent / 100)).toLocaleString('id-ID')}
-                              </div>
-                            </div>
-                          ) : comm.isCourier ? (
-                            <div>
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-black text-[9px] bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-900 border border-emerald-500/30">
-                                🛵 Kurir/Viar {activeConfig.courierSharePercent}%
-                              </span>
-                              <div className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 mt-0.5">
-                                G: Rp {Math.round(activeConfig.gallonBaseRate * (activeConfig.courierSharePercent / 100)).toLocaleString('id-ID')} • B: Rp {Math.round(activeConfig.bottleBaseRate * (activeConfig.courierSharePercent / 100)).toLocaleString('id-ID')} • C: Rp {Math.round(activeConfig.cupBaseRate * (activeConfig.courierSharePercent / 100)).toLocaleString('id-ID')}
-                              </div>
-                            </div>
-                          ) : (
-                            <div>
-                              <span className="text-slate-400 text-[10px]">Insentif Tetap Depo</span>
-                            </div>
-                          )}
+                        <div>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-black text-[10px] bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-900 border border-emerald-500/30">
+                            🚚 Rp {(emp.incentivePerTrip !== undefined ? emp.incentivePerTrip : (emp.ratePerTripOrGallon || 0)).toLocaleString('id-ID')} / Rit
+                          </span>
+                          <div className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 mt-0.5">
+                            Ritase Hari Ini: <span className="font-mono font-bold text-white [body.light-theme_&]:text-slate-900">{emp.totalTripsToday || 0} Rit</span> Surat Jalan
+                          </div>
                         </div>
                       </td>
 
@@ -681,16 +692,36 @@ export const HrView: React.FC<HrViewProps> = ({
                         <div className="font-black font-mono text-xs text-emerald-400 [body.light-theme_&]:text-emerald-700">
                           Rp {comm.netCommission.toLocaleString('id-ID')}
                         </div>
-                        {comm.totalBase > 0 && comm.sharePercent < 100 && (
-                          <div className="text-[9px] text-slate-500">
-                            dari dasar Rp {comm.totalBase.toLocaleString('id-ID')}
+                        {comm.trips > 0 && (
+                          <div className="text-[9px] text-slate-500 font-mono">
+                            {comm.trips} Rit × Rp {comm.incentivePerTrip.toLocaleString('id-ID')}
                           </div>
                         )}
                       </td>
 
+                      {/* UPAH POKOK (PERIODE) */}
                       <td className="py-2 px-3">
-                        <div className="font-mono text-xs text-slate-300 [body.light-theme_&]:text-slate-800">
-                          Rp {emp.baseSalaryDaily.toLocaleString('id-ID')}
+                        <div className="font-mono text-xs font-black text-cyan-300 [body.light-theme_&]:text-sky-800">
+                          Rp {comm.baseSalaryPeriod.toLocaleString('id-ID')}
+                        </div>
+                        <div className="text-[9.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mt-0.5">
+                          [{comm.periodType}]
+                        </div>
+                        <div className="text-[9px] text-slate-400 [body.light-theme_&]:text-slate-500">
+                          Makan: Rp {comm.mealDaily.toLocaleString('id-ID')}/hr
+                        </div>
+                        {comm.totalBpjsDeduction > 0 ? (
+                          <div className="text-[8.5px] font-bold text-rose-400 [body.light-theme_&]:text-rose-600 flex items-center gap-1 mt-0.5">
+                            <i className="fa-solid fa-shield-halved text-[8px]"></i>
+                            <span>BPJS: -Rp {comm.totalBpjsDeduction.toLocaleString('id-ID')}</span>
+                          </div>
+                        ) : (
+                          <div className="text-[8.5px] text-slate-500 mt-0.5">
+                            BPJS: OFF (Rp 0)
+                          </div>
+                        )}
+                        <div className="text-[9.5px] font-black text-emerald-400 [body.light-theme_&]:text-emerald-700 font-mono mt-0.5 pt-0.5 border-t border-slate-800 [body.light-theme_&]:border-sky-200">
+                          Net: Rp {comm.totalTakeHome.toLocaleString('id-ID')}
                         </div>
                       </td>
 
@@ -910,7 +941,7 @@ export const HrView: React.FC<HrViewProps> = ({
                       <option value="Salesman">Salesman (Penghubung / Toko)</option>
                       <option value="Kernet Pengiriman">Kernet Pengiriman</option>
                       <option value="Admin Kasir">Admin Kasir</option>
-                      <option value="Staf Gudang & Tabung">Staf Gudang & Tabung</option>
+                      <option value="Staf Gudang & Checker Koli">Staf Gudang & Checker Koli</option>
                     </select>
                   </div>
 
@@ -981,43 +1012,77 @@ export const HrView: React.FC<HrViewProps> = ({
                 </div>
               </div>
 
-              {/* SECTION 3: SKEMA GAJI & REKENING BANK */}
-              <div className="p-3 rounded-xl bg-slate-950/50 [body.light-theme_&]:bg-sky-50/50 border border-slate-800 [body.light-theme_&]:border-sky-200 space-y-2.5">
-                <div className="text-[11px] font-extrabold text-emerald-400 [body.light-theme_&]:text-emerald-800 flex items-center gap-1.5 uppercase tracking-wider">
-                  <i className="fa-solid fa-wallet"></i>
-                  3. Skema Finansial & Transfer Gaji
+              {/* SECTION 3: MODE PERIODE & UPAH FLEKSIBEL (BEBAS INPUT NOMINAL) */}
+              <div className="p-3.5 rounded-xl bg-slate-950/50 [body.light-theme_&]:bg-sky-50/50 border border-slate-800 [body.light-theme_&]:border-sky-200 space-y-3">
+                <div className="text-[11px] font-extrabold text-emerald-400 [body.light-theme_&]:text-emerald-800 flex items-center justify-between uppercase tracking-wider">
+                  <span className="flex items-center gap-1.5">
+                    <i className="fa-solid fa-wallet"></i>
+                    3. Mode Periode &amp; Upah Fleksibel
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono font-normal">
+                    (Bebas Input Nominal)
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Dropdown Tipe Periode: Upah Bulanan vs Upah Mingguan */}
                   <div>
-                    <label className="text-[10px] font-bold text-slate-400 [body.light-theme_&]:text-slate-600">
-                      Gaji Pokok Harian (Rp) *
+                    <label className="text-[10px] font-bold text-cyan-400 [body.light-theme_&]:text-sky-700 flex items-center gap-1">
+                      <span>Tipe Periode *</span>
+                    </label>
+                    <select
+                      value={formPeriodType}
+                      onChange={(e) => setFormPeriodType(e.target.value as 'Upah Bulanan' | 'Upah Mingguan')}
+                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-white [body.light-theme_&]:text-slate-900 font-bold focus:outline-none focus:border-cyan-400 text-xs"
+                    >
+                      <option value="Upah Bulanan">Upah Bulanan</option>
+                      <option value="Upah Mingguan">Upah Mingguan</option>
+                    </select>
+                  </div>
+
+                  {/* Gaji Pokok Periode */}
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                      Gaji Pokok Periode (Rp) *
                     </label>
                     <input
                       type="number"
                       min="0"
-                      step="5000"
-                      value={formBaseSalaryDaily}
-                      onChange={(e) => setFormBaseSalaryDaily(Number(e.target.value) || 0)}
-                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold focus:outline-none focus:border-emerald-400"
+                      placeholder="Contoh: 3500000"
+                      value={formBaseSalaryPeriod || ''}
+                      onChange={(e) => setFormBaseSalaryPeriod(e.target.value === '' ? 0 : Number(e.target.value))}
+                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold focus:outline-none focus:border-emerald-400 text-xs"
                     />
                   </div>
 
+                  {/* Uang Makan / Hadir Per Hari */}
                   <div>
-                    <label className="text-[10px] font-bold text-slate-400 [body.light-theme_&]:text-slate-600">
-                      Komisi Dasar Galon Default (Rp)
+                    <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                      Uang Makan / Hadir Per Hari (Rp)
                     </label>
                     <input
                       type="number"
                       min="0"
-                      step="50"
-                      value={formRatePerTripOrGallon}
-                      onChange={(e) => setFormRatePerTripOrGallon(Number(e.target.value) || 0)}
-                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-emerald-300 [body.light-theme_&]:text-emerald-700 font-mono font-bold focus:outline-none focus:border-emerald-400"
+                      placeholder="Contoh: 25000"
+                      value={formMealAllowanceDaily || ''}
+                      onChange={(e) => setFormMealAllowanceDaily(e.target.value === '' ? 0 : Number(e.target.value))}
+                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-emerald-300 [body.light-theme_&]:text-emerald-700 font-mono font-bold focus:outline-none focus:border-emerald-400 text-xs"
                     />
-                    <span className="text-[9px] text-slate-400 [body.light-theme_&]:text-slate-500">
-                      Kurir {activeConfig.courierSharePercent}%: Rp {Math.round(activeConfig.gallonBaseRate * (activeConfig.courierSharePercent / 100))}, Salesman {activeConfig.salesmanSharePercent}%: Rp {Math.round(activeConfig.gallonBaseRate * (activeConfig.salesmanSharePercent / 100))}
-                    </span>
+                  </div>
+
+                  {/* Insentif Per Rit Surat Jalan */}
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                      Insentif Per Rit Surat Jalan (Rp) <span className="text-slate-500 font-normal">(opsional, default 0)</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={formIncentivePerTrip === 0 ? '' : formIncentivePerTrip}
+                      onChange={(e) => setFormIncentivePerTrip(e.target.value === '' ? 0 : Number(e.target.value))}
+                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-amber-300 [body.light-theme_&]:text-amber-700 font-mono font-bold focus:outline-none focus:border-emerald-400 text-xs"
+                    />
                   </div>
 
                   <div className="sm:col-span-2">
@@ -1029,98 +1094,166 @@ export const HrView: React.FC<HrViewProps> = ({
                       value={formBankAccount}
                       onChange={(e) => setFormBankAccount(e.target.value)}
                       placeholder="Contoh: BCA 8210-983-112 a/n Bambang Sukoco"
-                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-white [body.light-theme_&]:text-slate-900 font-mono focus:outline-none focus:border-emerald-400"
+                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-white [body.light-theme_&]:text-slate-900 font-mono focus:outline-none focus:border-emerald-400 text-xs"
                     />
                   </div>
                 </div>
-              </div>
 
-              {/* SECTION 4: REALISASI MUATAN 3 KATEGORI & LIVE KOMISI */}
-              <div className="p-3 rounded-xl bg-slate-950/50 [body.light-theme_&]:bg-sky-50/50 border border-slate-800 [body.light-theme_&]:border-sky-200 space-y-2.5">
-                <div className="text-[11px] font-extrabold text-cyan-400 [body.light-theme_&]:text-sky-800 flex items-center justify-between uppercase tracking-wider">
-                  <span className="flex items-center gap-1.5">
-                    <i className="fa-solid fa-boxes-stacked"></i>
-                    4. Realisasi Muatan Kirim Hari Ini (3 Kategori Produk)
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-normal lowercase">
-                    (pembagian 25% salesman & 75% kurir)
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-400 [body.light-theme_&]:text-slate-600 flex items-center justify-between">
-                      <span>🍶 Galon 19L (Tabung)</span>
-                      <span className="text-[9px] text-cyan-400 font-mono">Rp {activeConfig.gallonBaseRate.toLocaleString('id-ID')}/tbg</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={formDeliveredGallons}
-                      onChange={(e) => setFormDeliveredGallons(Math.max(0, parseInt(e.target.value) || 0))}
-                      placeholder="0"
-                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold focus:outline-none focus:border-cyan-400"
-                    />
+                {/* 4. Pengaturan BPJS Ketenagakerjaan & BPJS Kesehatan (Opsional) */}
+                <div className="pt-3 border-t border-slate-800/80 [body.light-theme_&]:border-sky-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold text-cyan-300 [body.light-theme_&]:text-sky-800 uppercase tracking-wider flex items-center gap-1.5">
+                      <i className="fa-solid fa-shield-halved text-cyan-400"></i>
+                      4. Pengaturan BPJS Ketenagakerjaan &amp; BPJS Kesehatan (Opsional)
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono font-normal">
+                      (Potongan Fleksibel)
+                    </span>
                   </div>
 
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-400 [body.light-theme_&]:text-slate-600 flex items-center justify-between">
-                      <span>📦 Air Botol (Dus/Karton)</span>
-                      <span className="text-[9px] text-amber-400 font-mono">Rp {activeConfig.bottleBaseRate.toLocaleString('id-ID')}/dus</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={formDeliveredBottles}
-                      onChange={(e) => setFormDeliveredBottles(Math.max(0, parseInt(e.target.value) || 0))}
-                      placeholder="0"
-                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold focus:outline-none focus:border-cyan-400"
-                    />
-                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Saklar BPJS Ketenagakerjaan */}
+                    <div className="p-3 rounded-xl bg-slate-900 [body.light-theme_&]:bg-slate-50 border border-slate-700/80 [body.light-theme_&]:border-sky-200 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs transition-colors ${formBpjsTkEnabled ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-slate-800 text-slate-500 border border-slate-700'}`}>
+                            <i className="fa-solid fa-user-shield"></i>
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-white [body.light-theme_&]:text-slate-900">BPJS Ketenagakerjaan</div>
+                            <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-500">JHT, JKK, JKM, JP</div>
+                          </div>
+                        </div>
 
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-400 [body.light-theme_&]:text-slate-600 flex items-center justify-between">
-                      <span>🍵 Air Gelas/Cup (Dus/Karton)</span>
-                      <span className="text-[9px] text-emerald-400 font-mono">Rp {activeConfig.cupBaseRate.toLocaleString('id-ID')}/dus</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={formDeliveredCups}
-                      onChange={(e) => setFormDeliveredCups(Math.max(0, parseInt(e.target.value) || 0))}
-                      placeholder="0"
-                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-sky-300 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold focus:outline-none focus:border-cyan-400"
-                    />
+                        {/* Saklar [ON / OFF] */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !formBpjsTkEnabled;
+                            setFormBpjsTkEnabled(next);
+                            if (!next) setFormBpjsTkDeduction(0);
+                            else if (formBpjsTkDeduction === 0) setFormBpjsTkDeduction(150000);
+                          }}
+                          className={`px-3 py-1 rounded-full text-[10px] font-black transition-all flex items-center gap-1.5 cursor-pointer ${
+                            formBpjsTkEnabled
+                              ? 'bg-emerald-500 text-slate-950 shadow-[0_0_10px_rgba(16,185,129,0.5)]'
+                              : 'bg-slate-800 text-slate-400 border border-slate-700'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${formBpjsTkEnabled ? 'bg-slate-950 animate-pulse' : 'bg-slate-500'}`}></span>
+                          <span>{formBpjsTkEnabled ? 'ON' : 'OFF'}</span>
+                        </button>
+                      </div>
+
+                      {/* Jika ON, munculkan input Potongan BPJS TK (Rp) */}
+                      {formBpjsTkEnabled && (
+                        <div className="pt-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200 animate-fadeIn">
+                          <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 flex items-center justify-between">
+                            <span>Potongan BPJS TK (Rp) *</span>
+                            <span className="text-[9px] text-rose-400 font-mono font-normal">Pengurang gaji bersih</span>
+                          </label>
+                          <div className="relative mt-1">
+                            <span className="absolute left-2.5 top-1.5 text-xs text-slate-400 font-bold">Rp</span>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="Contoh: 150000"
+                              value={formBpjsTkDeduction || ''}
+                              onChange={(e) => setFormBpjsTkDeduction(e.target.value === '' ? 0 : Number(e.target.value))}
+                              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-950 [body.light-theme_&]:bg-white border border-emerald-500/50 [body.light-theme_&]:border-emerald-400 text-emerald-300 [body.light-theme_&]:text-emerald-700 font-mono font-bold focus:outline-none focus:border-emerald-400 text-xs"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Saklar BPJS Kesehatan */}
+                    <div className="p-3 rounded-xl bg-slate-900 [body.light-theme_&]:bg-slate-50 border border-slate-700/80 [body.light-theme_&]:border-sky-200 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs transition-colors ${formBpjsKesEnabled ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40' : 'bg-slate-800 text-slate-500 border border-slate-700'}`}>
+                            <i className="fa-solid fa-heart-pulse"></i>
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-white [body.light-theme_&]:text-slate-900">BPJS Kesehatan</div>
+                            <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-500">Jaminan Kesehatan Nasional</div>
+                          </div>
+                        </div>
+
+                        {/* Saklar [ON / OFF] */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !formBpjsKesEnabled;
+                            setFormBpjsKesEnabled(next);
+                            if (!next) setFormBpjsKesDeduction(0);
+                            else if (formBpjsKesDeduction === 0) setFormBpjsKesDeduction(100000);
+                          }}
+                          className={`px-3 py-1 rounded-full text-[10px] font-black transition-all flex items-center gap-1.5 cursor-pointer ${
+                            formBpjsKesEnabled
+                              ? 'bg-cyan-400 text-slate-950 shadow-[0_0_10px_rgba(6,182,212,0.5)]'
+                              : 'bg-slate-800 text-slate-400 border border-slate-700'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${formBpjsKesEnabled ? 'bg-slate-950 animate-pulse' : 'bg-slate-500'}`}></span>
+                          <span>{formBpjsKesEnabled ? 'ON' : 'OFF'}</span>
+                        </button>
+                      </div>
+
+                      {/* Jika ON, munculkan input Potongan BPJS Kes (Rp) */}
+                      {formBpjsKesEnabled && (
+                        <div className="pt-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200 animate-fadeIn">
+                          <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 flex items-center justify-between">
+                            <span>Potongan BPJS Kes (Rp) *</span>
+                            <span className="text-[9px] text-rose-400 font-mono font-normal">Pengurang gaji bersih</span>
+                          </label>
+                          <div className="relative mt-1">
+                            <span className="absolute left-2.5 top-1.5 text-xs text-slate-400 font-bold">Rp</span>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="Contoh: 100000"
+                              value={formBpjsKesDeduction || ''}
+                              onChange={(e) => setFormBpjsKesDeduction(e.target.value === '' ? 0 : Number(e.target.value))}
+                              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-950 [body.light-theme_&]:bg-white border border-cyan-500/50 [body.light-theme_&]:border-cyan-400 text-cyan-300 [body.light-theme_&]:text-sky-700 font-mono font-bold focus:outline-none focus:border-cyan-400 text-xs"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 {/* Live Preview Card */}
                 {(() => {
-                  const previewEmp = {
-                    role: formRole,
-                    deliveredGallons: formDeliveredGallons,
-                    deliveredBottles: formDeliveredBottles,
-                    deliveredCups: formDeliveredCups,
-                    dailyCommission: 0,
-                  } as EmployeeItem;
-                  const p = calculateEmployeeCommissionDetails(previewEmp, activeConfig);
+                  const estTrips = formRole.includes('Supir') || formRole.includes('Kurir') ? 3 : 0;
+                  const estRitIncentive = formIncentivePerTrip * estTrips;
+                  const estGross = formBaseSalaryPeriod + formMealAllowanceDaily + estRitIncentive;
+                  const activeTk = formBpjsTkEnabled ? formBpjsTkDeduction : 0;
+                  const activeKes = formBpjsKesEnabled ? formBpjsKesDeduction : 0;
+                  const totalDeduction = activeTk + activeKes;
+                  const estTakeHome = Math.max(0, estGross - totalDeduction);
 
                   return (
-                    <div className="p-2.5 rounded-lg bg-slate-900/90 [body.light-theme_&]:bg-sky-100/60 border border-slate-800 [body.light-theme_&]:border-sky-300 text-[11px] space-y-1 mt-2">
+                    <div className="p-3 rounded-xl bg-slate-900/90 [body.light-theme_&]:bg-sky-100/60 border border-slate-800 [body.light-theme_&]:border-sky-300 text-[11px] space-y-1.5">
                       <div className="flex items-center justify-between font-bold">
                         <span className="text-slate-300 [body.light-theme_&]:text-slate-800 flex items-center gap-1.5">
                           <i className="fa-solid fa-calculator text-cyan-400"></i>
-                          Simulasi Komisi: <span className="text-amber-400 font-extrabold">{p.roleLabel}</span>
+                          Kalkulasi Gaji Bersih (Take Home Pay): <span className="text-cyan-400 font-extrabold">{formPeriodType}</span>
                         </span>
-                        <span className="text-emerald-400 font-black font-mono text-xs">
-                          Rp {p.netCommission.toLocaleString('id-ID')}
+                        <span className="text-emerald-400 font-black font-mono text-sm">
+                          Rp {estTakeHome.toLocaleString('id-ID')}
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
-                        <span>• Galon: {p.gallons} tbg = Rp {p.baseGallon.toLocaleString('id-ID')}</span>
-                        <span>• Botol: {p.bottles} dus × Rp {activeConfig.bottleBaseRate.toLocaleString('id-ID')}/dus = Rp {p.baseBottle.toLocaleString('id-ID')}</span>
-                        <span>• Cup: {p.cups} dus × Rp {activeConfig.cupBaseRate.toLocaleString('id-ID')}/dus = Rp {p.baseCup.toLocaleString('id-ID')}</span>
-                        <span className="font-bold text-slate-300 [body.light-theme_&]:text-slate-700">= Total Dasar Rp {p.totalBase.toLocaleString('id-ID')}</span>
+                        <span>• Gaji Pokok ({formPeriodType}): Rp {formBaseSalaryPeriod.toLocaleString('id-ID')}</span>
+                        <span>• Uang Makan: Rp {formMealAllowanceDaily.toLocaleString('id-ID')}/hari</span>
+                        <span>• Insentif Ritase: Rp {formIncentivePerTrip.toLocaleString('id-ID')}/rit surat jalan</span>
+                        {totalDeduction > 0 ? (
+                          <span className="text-rose-400 font-bold">• Potongan BPJS Aktif: -Rp {totalDeduction.toLocaleString('id-ID')} (TK: Rp {activeTk.toLocaleString('id-ID')}, Kes: Rp {activeKes.toLocaleString('id-ID')})</span>
+                        ) : (
+                          <span className="text-slate-500">• Potongan BPJS: Rp 0 (OFF)</span>
+                        )}
                       </div>
                     </div>
                   );
@@ -1193,90 +1326,89 @@ export const HrView: React.FC<HrViewProps> = ({
                 </div>
               </div>
 
-              {/* TABEL PERBANDINGAN SKEMA KOMISI BERJENJANG (25% vs 75%) */}
+              {/* TABEL RINCIAN INSENTIF RITASE & UPAH */}
               <div className="rounded-xl border border-slate-800 [body.light-theme_&]:border-sky-200 overflow-hidden text-xs">
                 <div className="p-2 px-3 bg-slate-950 [body.light-theme_&]:bg-sky-100/70 border-b border-slate-800 [body.light-theme_&]:border-sky-200 flex items-center justify-between">
                   <span className="font-extrabold text-white [body.light-theme_&]:text-slate-900 text-[10.5px] flex items-center gap-1.5">
-                    <i className="fa-solid fa-scale-balanced text-amber-400"></i>
-                    Rincian Komisi Berjenjang (3 Kategori)
+                    <i className="fa-solid fa-truck-fast text-emerald-400"></i>
+                    Rincian Ritase &amp; Skema Upah
                   </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-900 border border-emerald-500/40">
-                    Porsi: {comm.roleLabel}
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 [body.light-theme_&]:bg-sky-100 [body.light-theme_&]:text-sky-900 border border-cyan-500/40">
+                    {comm.periodType}
                   </span>
                 </div>
 
-                <table className="w-full text-left text-[11px]">
-                  <thead className="bg-slate-950/80 [body.light-theme_&]:bg-sky-50 text-[9.5px] uppercase font-bold text-slate-400 border-b border-slate-800 [body.light-theme_&]:border-sky-200">
-                    <tr>
-                      <th className="py-1.5 px-2.5">Kategori</th>
-                      <th className="py-1.5 px-2 text-center">Tarif Dasar</th>
-                      <th className="py-1.5 px-2 text-center">Sales (25%)</th>
-                      <th className="py-1.5 px-2 text-center">Kurir/Viar (75%)</th>
-                      <th className="py-1.5 px-2 text-center">Realisasi</th>
-                      <th className="py-1.5 px-2.5 text-right">Hak Komisi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60 [body.light-theme_&]:divide-sky-100">
-                    {/* Galon */}
-                    <tr className="hover:bg-slate-800/30">
-                      <td className="py-2 px-2.5 font-bold text-white [body.light-theme_&]:text-slate-900 flex items-center gap-1.5">
-                        <i className="fa-solid fa-bottle-water text-cyan-400 text-xs"></i>
-                        <span>Galon 19L</span>
-                      </td>
-                      <td className="py-2 px-2 text-center font-mono text-slate-400">Rp {activeConfig.gallonBaseRate.toLocaleString('id-ID')}/tbg</td>
-                      <td className="py-2 px-2 text-center font-mono text-amber-400">Rp {Math.round(activeConfig.gallonBaseRate * 0.25).toLocaleString('id-ID')}</td>
-                      <td className="py-2 px-2 text-center font-mono text-emerald-400 font-bold">Rp {Math.round(activeConfig.gallonBaseRate * 0.75).toLocaleString('id-ID')}</td>
-                      <td className="py-2 px-2 text-center font-mono font-bold text-white [body.light-theme_&]:text-slate-900">{comm.gallons} tbg</td>
-                      <td className="py-2 px-2.5 text-right font-mono font-black text-cyan-300 [body.light-theme_&]:text-sky-800">Rp {comm.netGallon.toLocaleString('id-ID')}</td>
-                    </tr>
-                    {/* Botol */}
-                    <tr className="hover:bg-slate-800/30">
-                      <td className="py-2 px-2.5 font-bold text-white [body.light-theme_&]:text-slate-900 flex items-center gap-1.5">
-                        <i className="fa-solid fa-boxes-stacked text-amber-400 text-xs"></i>
-                        <div>
-                          <div>Air Kemasan Botol</div>
-                          <div className="text-[9px] text-amber-400 font-normal">Dus/Karton</div>
-                        </div>
-                      </td>
-                      <td className="py-2 px-2 text-center font-mono text-slate-400">Rp {activeConfig.bottleBaseRate.toLocaleString('id-ID')}/dus</td>
-                      <td className="py-2 px-2 text-center font-mono text-amber-400">Rp {Math.round(activeConfig.bottleBaseRate * 0.25).toLocaleString('id-ID')}</td>
-                      <td className="py-2 px-2 text-center font-mono text-emerald-400 font-bold">Rp {Math.round(activeConfig.bottleBaseRate * 0.75).toLocaleString('id-ID')}</td>
-                      <td className="py-2 px-2 text-center font-mono font-bold text-white [body.light-theme_&]:text-slate-900">{comm.bottles} dus</td>
-                      <td className="py-2 px-2.5 text-right font-mono font-black text-cyan-300 [body.light-theme_&]:text-sky-800">Rp {comm.netBottle.toLocaleString('id-ID')}</td>
-                    </tr>
-                    {/* Cup */}
-                    <tr className="hover:bg-slate-800/30">
-                      <td className="py-2 px-2.5 font-bold text-white [body.light-theme_&]:text-slate-900 flex items-center gap-1.5">
-                        <i className="fa-solid fa-wine-glass text-emerald-400 text-xs"></i>
-                        <div>
-                          <div>Air Kemasan Gelas/Cup</div>
-                          <div className="text-[9px] text-emerald-400 font-normal">Dus/Karton</div>
-                        </div>
-                      </td>
-                      <td className="py-2 px-2 text-center font-mono text-slate-400">Rp {activeConfig.cupBaseRate.toLocaleString('id-ID')}/dus</td>
-                      <td className="py-2 px-2 text-center font-mono text-amber-400">Rp {Math.round(activeConfig.cupBaseRate * 0.25).toLocaleString('id-ID')}</td>
-                      <td className="py-2 px-2 text-center font-mono text-emerald-400 font-bold">Rp {Math.round(activeConfig.cupBaseRate * 0.75).toLocaleString('id-ID')}</td>
-                      <td className="py-2 px-2 text-center font-mono font-bold text-white [body.light-theme_&]:text-slate-900">{comm.cups} dus</td>
-                      <td className="py-2 px-2.5 text-right font-mono font-black text-cyan-300 [body.light-theme_&]:text-sky-800">Rp {comm.netCup.toLocaleString('id-ID')}</td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div className="p-3 bg-slate-900/60 [body.light-theme_&]:bg-white space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-100">
+                    <span className="text-slate-400">Gaji Pokok Periode:</span>
+                    <span className="font-mono font-bold text-white [body.light-theme_&]:text-slate-900">Rp {comm.baseSalaryPeriod.toLocaleString('id-ID')}</span>
+                  </div>
+                  <div className="flex items-center justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-100">
+                    <span className="text-slate-400">Tarif Insentif Per Ritase:</span>
+                    <span className="font-mono font-bold text-amber-300 [body.light-theme_&]:text-amber-800">Rp {comm.incentivePerTrip.toLocaleString('id-ID')} / Rit</span>
+                  </div>
+                  <div className="flex items-center justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-100">
+                    <span className="text-slate-400">Total Surat Jalan (Rit) Hari Ini:</span>
+                    <span className="font-mono font-bold text-emerald-400 [body.light-theme_&]:text-emerald-700">{comm.trips} Rit Selesai</span>
+                  </div>
+                  <div className="flex items-center justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-100">
+                    <span className="text-slate-400">Uang Makan / Hadir Per Hari:</span>
+                    <span className="font-mono font-bold text-cyan-300 [body.light-theme_&]:text-sky-800">Rp {comm.mealDaily.toLocaleString('id-ID')} / hari</span>
+                  </div>
+                  <div className="flex items-center justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-100">
+                    <span className="text-slate-400">BPJS Ketenagakerjaan:</span>
+                    <span className={`font-mono font-bold ${comm.bpjsTkEnabled ? 'text-emerald-400 [body.light-theme_&]:text-emerald-700' : 'text-slate-500'}`}>
+                      {comm.bpjsTkEnabled ? `Aktif (-Rp ${comm.bpjsTkDeduction.toLocaleString('id-ID')})` : 'OFF (Rp 0)'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-1">
+                    <span className="text-slate-400">BPJS Kesehatan:</span>
+                    <span className={`font-mono font-bold ${comm.bpjsKesEnabled ? 'text-cyan-400 [body.light-theme_&]:text-sky-700' : 'text-slate-500'}`}>
+                      {comm.bpjsKesEnabled ? `Aktif (-Rp ${comm.bpjsKesDeduction.toLocaleString('id-ID')})` : 'OFF (Rp 0)'}
+                    </span>
+                  </div>
+                </div>
               </div>
 
               {/* Total Summary Breakdown */}
               <div className="space-y-1.5 text-xs">
                 <div className="flex justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-200">
-                  <span className="text-slate-400 [body.light-theme_&]:text-slate-600">Gaji Pokok Harian:</span>
-                  <span className="font-mono font-bold text-white [body.light-theme_&]:text-slate-900">Rp {printedSlip.baseSalaryDaily.toLocaleString('id-ID')}</span>
+                  <span className="text-slate-400 [body.light-theme_&]:text-slate-600">Gaji Pokok ({comm.periodType}):</span>
+                  <span className="font-mono font-bold text-white [body.light-theme_&]:text-slate-900">Rp {comm.baseSalaryPeriod.toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-200">
-                  <span className="text-slate-400 [body.light-theme_&]:text-slate-600">Total Komisi 3 Kategori ({comm.roleLabel}):</span>
-                  <span className="font-mono font-bold text-emerald-400 [body.light-theme_&]:text-emerald-700">Rp {comm.netCommission.toLocaleString('id-ID')}</span>
+                  <span className="text-slate-400 [body.light-theme_&]:text-slate-600">Uang Makan (Hari Hadir):</span>
+                  <span className="font-mono font-bold text-emerald-400 [body.light-theme_&]:text-emerald-700">Rp {comm.totalMealToday.toLocaleString('id-ID')}</span>
                 </div>
+                <div className="flex justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-200">
+                  <span className="text-slate-400 [body.light-theme_&]:text-slate-600">Total Insentif Ritase ({comm.trips} Rit):</span>
+                  <span className="font-mono font-bold text-amber-400 [body.light-theme_&]:text-amber-700">Rp {comm.totalRitaseIncentive.toLocaleString('id-ID')}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-200 text-slate-300">
+                  <span className="text-slate-400 [body.light-theme_&]:text-slate-600">Subtotal Penghasilan Kotor:</span>
+                  <span className="font-mono font-bold text-cyan-300 [body.light-theme_&]:text-sky-800">Rp {comm.grossIncome.toLocaleString('id-ID')}</span>
+                </div>
+                {comm.totalBpjsDeduction > 0 ? (
+                  <div className="flex justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-200 text-rose-400 [body.light-theme_&]:text-rose-600">
+                    <span className="flex items-center gap-1 font-bold">
+                      <i className="fa-solid fa-shield-halved text-[10px]"></i>
+                      Potongan BPJS Aktif:
+                    </span>
+                    <span className="font-mono font-bold">-Rp {comm.totalBpjsDeduction.toLocaleString('id-ID')}</span>
+                  </div>
+                ) : (
+                  <div className="flex justify-between py-1 border-b border-slate-800 [body.light-theme_&]:border-slate-200 text-slate-500">
+                    <span>Potongan BPJS (Status OFF):</span>
+                    <span className="font-mono">Rp 0</span>
+                  </div>
+                )}
                 <div className="flex justify-between py-2.5 bg-slate-950 [body.light-theme_&]:bg-sky-100/70 p-3 rounded-xl border border-cyan-500/40">
-                  <span className="font-black text-white [body.light-theme_&]:text-slate-900">TOTAL HAK DITERIMA HARI INI:</span>
-                  <span className="font-mono font-black text-cyan-400 [body.light-theme_&]:text-sky-800 text-base">
-                    Rp {totalTakeHome.toLocaleString('id-ID')}
+                  <div>
+                    <span className="font-black text-white [body.light-theme_&]:text-slate-900 block">TOTAL GAJI BERSIH:</span>
+                    <span className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-normal">Take Home Pay</span>
+                  </div>
+                  <span className="font-mono font-black text-emerald-400 [body.light-theme_&]:text-emerald-700 text-base self-center">
+                    Rp {comm.totalTakeHome.toLocaleString('id-ID')}
                   </span>
                 </div>
               </div>
@@ -1303,7 +1435,7 @@ export const HrView: React.FC<HrViewProps> = ({
 
                   <button
                     onClick={() => {
-                      alert('Slip komisi siap dicetak via printer thermal 58mm/80mm!\nFormat struk telah disesuaikan dengan rincian komisi berjenjang 25% vs 75%.');
+                      alert('Slip upah & insentif ritase siap dicetak via printer thermal 58mm/80mm!\nFormat struk telah disesuaikan dengan skema upah periode & insentif ritase surat jalan.');
                       setPrintedSlip(null);
                     }}
                     className="px-4 py-1.5 rounded-lg text-xs font-black text-slate-950 bg-gradient-to-r from-cyan-400 to-cyan-300 hover:from-cyan-300 shadow-[0_0_12px_rgba(0,229,255,0.4)] flex items-center gap-1.5 cursor-pointer"

@@ -14,6 +14,7 @@ import {
   UserCog,
   Store,
   Terminal,
+  Truck,
 } from 'lucide-react';
 import {
   UserRole,
@@ -84,7 +85,7 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
 
     if (!pinInput.trim()) {
       setErrorMessage(
-        `Masukkan PIN untuk verifikasi role ${selectedRole === 'DEVELOPER' ? 'Developer' : 'Owner'}.`
+        `Masukkan PIN untuk verifikasi role ${selectedRole === 'DEVELOPER' ? 'Developer' : selectedRole === 'KANVASER' ? 'Staf Kanvaser' : 'Owner'}.`
       );
       return;
     }
@@ -106,6 +107,8 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
         setErrorMessage(
           selectedRole === 'DEVELOPER'
             ? 'PIN Developer salah! (Default PIN: 9999)'
+            : selectedRole === 'KANVASER'
+            ? 'PIN Kanvaser salah! (Default PIN: 6666)'
             : 'PIN Owner salah! (Default PIN: 1234)'
         );
       }
@@ -202,7 +205,41 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
               </div>
             </div>
 
-            {/* 2. OWNER CARD */}
+            {/* 2. KANVASER CARD */}
+            <div
+              onClick={() => handleSelectRoleCard('KANVASER')}
+              className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
+                selectedRole === 'KANVASER'
+                  ? 'border-sky-500 bg-sky-500/10 shadow-[0_0_15px_rgba(14,165,233,0.2)]'
+                  : 'border-slate-300 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 hover:border-slate-400 dark:hover:border-slate-700'
+              }`}
+            >
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  selectedRole === 'KANVASER'
+                    ? 'bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/40'
+                    : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <Truck className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <strong className="text-xs font-black text-slate-900 dark:text-white">Staf Kanvaser &amp; Kurir Lapangan</strong>
+                    <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-800 dark:text-sky-300 font-mono font-bold">
+                      KANVASER
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-sky-700 dark:text-sky-400 font-mono font-bold">PIN: 6666</span>
+                </div>
+                <p className="text-[10.5px] text-slate-700 dark:text-slate-400 mt-1 leading-relaxed font-medium">
+                  Akses modul Kanvaser lapangan: e-POD, foto bukti terima, TTD digital, setoran tunai lapangan, &amp; order toko langsung.
+                </p>
+              </div>
+            </div>
+
+            {/* 3. OWNER CARD */}
             <div
               onClick={() => handleSelectRoleCard('OWNER')}
               className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
@@ -236,7 +273,7 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
               </div>
             </div>
 
-            {/* 3. DEVELOPER CARD */}
+            {/* 4. DEVELOPER CARD */}
             <div
               onClick={() => handleSelectRoleCard('DEVELOPER')}
               className={`p-3.5 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
@@ -271,16 +308,16 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
             </div>
           </div>
 
-          {/* PIN Input Section (Active if Owner or Developer selected) */}
+          {/* PIN Input Section (Active if Owner, Kanvaser or Developer selected) */}
           {selectedRole !== 'CASHIER' && (
             <div className="p-4 rounded-xl bg-slate-100 dark:bg-slate-950/80 border border-slate-300 dark:border-slate-800 space-y-3 animate-in fade-in">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-900 dark:text-slate-200 flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
-                  <span>Masukkan PIN Otoritas {selectedRole === 'DEVELOPER' ? 'Developer' : 'Owner'}:</span>
+                  <span>Masukkan PIN Otoritas {selectedRole === 'DEVELOPER' ? 'Developer' : selectedRole === 'KANVASER' ? 'Staf Kanvaser' : 'Owner'}:</span>
                 </span>
                 <span className="text-[10.5px] font-mono text-slate-600 dark:text-slate-400 font-semibold">
-                  Default PIN: <strong className="text-slate-900 dark:text-white font-bold">{selectedRole === 'DEVELOPER' ? '9999' : '1234'}</strong>
+                  Default PIN: <strong className="text-slate-900 dark:text-white font-bold">{selectedRole === 'DEVELOPER' ? '9999' : selectedRole === 'KANVASER' ? '6666' : '1234'}</strong>
                 </span>
               </div>
 
@@ -357,6 +394,8 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
             className={`px-5 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer ${
               selectedRole === 'CASHIER'
                 ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                : selectedRole === 'KANVASER'
+                ? 'bg-sky-600 hover:bg-sky-500 text-white'
                 : selectedRole === 'OWNER'
                 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                 : 'bg-rose-600 hover:bg-rose-500 text-white'
@@ -368,6 +407,8 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
                 ? 'Memverifikasi...'
                 : selectedRole === 'CASHIER'
                 ? '✓ Beralih ke Admin Kasir'
+                : selectedRole === 'KANVASER'
+                ? '✓ Masuk sebagai Kanvaser'
                 : selectedRole === 'OWNER'
                 ? '✓ Masuk sebagai Owner'
                 : '✓ Masuk sebagai Developer'}
@@ -378,3 +419,4 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
     </div>
   );
 };
+

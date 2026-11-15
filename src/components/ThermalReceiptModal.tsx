@@ -127,6 +127,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
 }) => {
   const [paperFormat, setPaperFormat] = useState<'58mm' | '80mm'>('58mm');
   const [isCopied, setIsCopied] = useState(false);
+  const [restrictedToast, setRestrictedToast] = useState(false);
 
   const profile = getDepoProfile();
   const depoName = propDepoName && propDepoName !== 'JacS DepoHub Pro' ? propDepoName : (profile.name || 'JacS DepoHub Pro');
@@ -152,24 +153,8 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   };
 
   const handleSendWA = () => {
-    sendWhatsAppReceipt({
-      depoName,
-      depoPhone,
-      orderId: order.id,
-      customerName: order.customerName,
-      phone: order.phone,
-      driverName: order.driver,
-      vehicle: order.vehicleId,
-      items: order.items,
-      totalGalon: order.totalGalon,
-      emptyGallonsReturned: returnGallons,
-      emptyGallonDebt: debtGallons,
-      totalAmount: order.totalAmount,
-      paymentMethod: order.paymentStatus === 'Lunas' ? 'Tunai / QRIS' : 'Tempo Bon Toko',
-      paymentStatus: order.paymentStatus,
-      damagedNotes: order.damagedItemsNote,
-      time: waktuCetak,
-    });
+    setRestrictedToast(true);
+    setTimeout(() => setRestrictedToast(false), 3500);
   };
 
   const handleCopyText = () => {
@@ -287,16 +272,37 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
           </div>
         </div>
 
+        {restrictedToast && (
+          <div className="p-3 mb-2 rounded-xl bg-amber-500/20 border border-amber-500/50 text-amber-300 text-xs font-bold flex items-center gap-2 animate-bounce shrink-0">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Aksi eksternal (WhatsApp/Export) dibatasi pada Mode Showcase Demo</span>
+          </div>
+        )}
+
         {/* Printable Thermal Receipt Paper Container */}
         <div className="flex-1 min-h-0 overflow-y-auto py-3 flex justify-center bg-slate-950/60 rounded-xl p-2 my-2 border border-slate-800">
           <div
             id="thermal-receipt-printable"
-            className={`bg-white text-slate-900 font-mono transition-all duration-200 p-4 shadow-xl border border-slate-300 rounded ${
+            className={`bg-white text-slate-900 font-mono transition-all duration-200 p-4 shadow-xl border border-slate-300 rounded relative overflow-hidden ${
               paperFormat === '58mm' ? 'w-[280px] text-[10.5px]' : 'w-[360px] text-[12px]'
             }`}
           >
+            {/* Watermark Anti-Penyalahgunaan */}
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-20 opacity-[0.16]">
+              <div className="transform -rotate-30 text-rose-600 font-black text-xs sm:text-sm tracking-widest text-center border-2 border-rose-600 px-3 py-1.5 rounded bg-white/40">
+                SIMULASI DEMO<br/>BUKAN DOKUMEN SAH
+              </div>
+            </div>
             {/* Header Thermal */}
             <div className="text-center pb-2 border-b border-dashed border-slate-400 space-y-0.5">
+              <div className="flex justify-center mb-1">
+                <img
+                  src="/assets/logo-jacs-enterprise.png"
+                  alt="JACS ENTERPRISE"
+                  className="h-8 w-auto object-contain"
+                />
+              </div>
+              <div className="font-black text-[11px] tracking-widest uppercase">JACS ENTERPRISE</div>
               <div className="font-black text-sm tracking-wider">{depoName}</div>
               <div className="text-[9px] text-slate-600 leading-tight">{depoAddress}</div>
               <div className="text-[9px] text-slate-600">Hotline: {depoPhone}{profile.nib ? ` • NIB: ${profile.nib}` : ''}</div>

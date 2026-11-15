@@ -42,20 +42,20 @@ const getFeatureProfileInfo = (menu: ActiveMenu): FeatureProfileInfo => {
   switch (menu) {
     case 'master-data':
       return {
-        initials: 'MDP',
-        name: 'Master Data Produk',
+        initials: 'KSI',
+        name: 'Katalog SKU & Inventarisasi',
         gradient: 'from-violet-600 to-purple-600',
       };
     case 'kasir':
       return {
-        initials: 'KAD',
-        name: 'Kasir & Admin Depo',
+        initials: 'SOK',
+        name: 'Sales Order & Kasir Hub B2B PRO',
         gradient: 'from-emerald-600 to-teal-600',
       };
     case 'sirkulasi-galon':
       return {
-        initials: 'SWA',
-        name: 'Sirkulasi Wadah & Aset',
+        initials: 'RBA',
+        name: 'Retur Barang & Aset Logistik',
         gradient: 'from-cyan-600 to-teal-600',
       };
     case 'dashboard':
@@ -78,8 +78,8 @@ const getFeatureProfileInfo = (menu: ActiveMenu): FeatureProfileInfo => {
       };
     case 'armada':
       return {
-        initials: 'MAR',
-        name: 'Manajemen Armada',
+        initials: 'LEA',
+        name: 'Logistik & Ekspedisi Armada',
         gradient: 'from-amber-600 to-orange-600',
       };
     case 'piutang':
@@ -90,14 +90,14 @@ const getFeatureProfileInfo = (menu: ActiveMenu): FeatureProfileInfo => {
       };
     case 'whatsapp':
       return {
-        initials: 'IWA',
-        name: 'Integrasi WhatsApp',
+        initials: 'PNT',
+        name: 'Pusat Notifikasi & Tagihan',
         gradient: 'from-emerald-600 to-green-600',
       };
     case 'hr':
       return {
-        initials: 'SDM',
-        name: 'SDM & HR Depo',
+        initials: 'MSP',
+        name: 'Manajemen SDM & Payroll',
         gradient: 'from-blue-600 to-cyan-600',
       };
     case 'admin-dokumen':
@@ -114,14 +114,14 @@ const getFeatureProfileInfo = (menu: ActiveMenu): FeatureProfileInfo => {
       };
     case 'driver-mobile':
       return {
-        initials: 'SAD',
-        name: 'Sales & Distribusi',
+        initials: 'MKO',
+        name: 'Monitoring Kanvaser & Order Toko',
         gradient: 'from-orange-600 to-amber-600',
       };
     case 'water_fmcg':
       return {
-        initials: 'DAS',
-        name: 'Distribusi Sembako',
+        initials: 'PDB',
+        name: 'Pusat Distribusi B2B',
         gradient: 'from-cyan-600 to-sky-600',
       };
     default:
@@ -219,22 +219,22 @@ export const Header: React.FC<HeaderProps> = ({
         };
       case 'master-data':
         return {
-          title: t('master_title', 'Master Data Produk & Armada'),
+          title: t('master_title', 'Katalog SKU & Inventarisasi'),
           desc: t('master_desc', 'Katalog Galon 19L, Botol 600ml, Cup 220ml, dan Armada Motor Roda 3 Viar'),
         };
       case 'armada':
         return {
-          title: t('armada_title', 'Manajemen Armada'),
+          title: t('armada_title', 'Logistik & Ekspedisi Armada'),
           desc: t('armada_desc', 'Pemantauan Truk Engkel, Pickup Carry, Motor Roda 3 Viar, dan Rute Kirim'),
         };
       case 'sirkulasi-galon':
         return {
-          title: t('sirkulasi_title', 'Sirkulasi Wadah & Aset'),
+          title: t('sirkulasi_title', 'Retur Barang & Aset Logistik'),
           desc: t('sirkulasi_desc', 'Audit Tabung Galon 19L, Krat Botol Kaca, Tabung Gas LPG, dan Palet Gudang & Truk'),
         };
       case 'kasir':
         return {
-          title: t('kasir_title', 'Kasir & Admin Depo'),
+          title: t('kasir_title', 'Sales Order & Kasir Hub B2B PRO'),
           desc: t('kasir_desc', 'Pencatatan Transaksi Tunai, Transfer Bank, QRIS, dan PPN Otomatis'),
         };
       case 'piutang':
@@ -244,12 +244,12 @@ export const Header: React.FC<HeaderProps> = ({
         };
       case 'whatsapp':
         return {
-          title: t('whatsapp_title', 'Integrasi WhatsApp Order & Tagihan'),
+          title: t('whatsapp_title', 'Pusat Notifikasi & Tagihan'),
           desc: t('whatsapp_desc', 'Template Notifikasi Tagihan Tempo & Konfirmasi Surat Jalan Otomatis'),
         };
       case 'hr':
         return {
-          title: t('hr_title', 'SDM & HR Operasional Depo'),
+          title: t('hr_title', 'Manajemen SDM & Payroll'),
           desc: t('hr_desc', 'Presensi Staf Depo, Supir & Kernet, serta Skema Komisi Salesman 25% & Kurir 75%'),
         };
       case 'admin-dokumen':
@@ -264,13 +264,13 @@ export const Header: React.FC<HeaderProps> = ({
         };
       case 'driver-mobile':
         return {
-          title: t('driver_title', 'Sales & Distribusi'),
+          title: t('driver_title', 'Monitoring Kanvaser & Order Toko'),
           desc: t('driver_desc', 'Navigasi Multi-Drop, Manajemen Toko Binaan, Log Kunjungan & KPI Distribusi'),
         };
       case 'water_fmcg':
         return {
-          title: t('water_fmcg_title', 'Distribusi Air & Sembako'),
-          desc: t('water_fmcg_desc', 'Depo Air RO & FMCG Dual-Type • Konservasi Tabung Galon & Aging Piutang Tempo'),
+          title: t('water_fmcg_title', 'Pusat Distribusi B2B (Multi-Drop Hub)'),
+          desc: t('water_fmcg_desc', 'Depo Air RO & FMCG Multi-Drop • Konservasi Tabung Galon & Aging Piutang Tempo'),
         };
       default:
         return {
@@ -315,7 +315,7 @@ export const Header: React.FC<HeaderProps> = ({
         )}
 
         {/* Judul Tunggal Bersih & Proporsional */}
-        <h2 className="text-xs sm:text-sm font-extrabold text-slate-100 [body.light-theme_&]:text-slate-900 tracking-tight truncate">
+        <h2 className="text-[11px] sm:text-xs md:text-sm font-extrabold text-slate-100 [body.light-theme_&]:text-slate-900 tracking-tight leading-snug">
           {pageInfo.title}
         </h2>
       </div>
@@ -423,7 +423,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             </span>
-            <span className="text-[11px] sm:text-[11.5px] font-medium tracking-tight text-slate-200 [body.light-theme_&]:text-slate-800 truncate max-w-[100px] sm:max-w-[145px]">
+            <span className="text-[11px] sm:text-[11.5px] font-medium tracking-tight text-slate-200 [body.light-theme_&]:text-slate-800 truncate max-w-[120px] sm:max-w-[185px] lg:max-w-[220px]">
               {featureProfile.name}
             </span>
           </div>

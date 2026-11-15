@@ -61,7 +61,7 @@ import {
   clearGasDummyOrders,
 } from '../../utils/cloudSync';
 import { resetReceiptCounters } from '../../utils/receiptCounter';
-import { RECENT_ORDERS, INITIAL_KASIR_TRANSACTIONS } from '../../data/mockData';
+import { useOmniFlow } from '../../context/OmniFlowContext';
 import { getManagerPin, setManagerPin } from '../ManagerPinModal';
 
 interface SuperAdminDashboardProps {
@@ -79,6 +79,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   onUpdateLogoUrl,
   onOpenFirstRunWizard,
 }) => {
+  const { state, dispatch } = useOmniFlow();
   const [activeTab, setActiveTab] = useState<
     'health' | 'doctor' | 'repair' | 'license'
   >('health');
@@ -444,42 +445,21 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         return;
       }
 
-      // Kumpulkan seluruh data transaksi dari berbagai penyimpanan lokal
+      // Kumpulkan seluruh data transaksi dari Single Source of Truth OmniFlowContext
       const combined: any[] = [];
       const seenIds = new Set<string>();
 
-      const addItems = (key: string) => {
-        try {
-          const raw = localStorage.getItem(key);
-          if (raw) {
-            const arr = JSON.parse(raw);
-            if (Array.isArray(arr)) {
-              arr.forEach((it) => {
-                const id = it?.id || it?.orderId;
-                if (id && !seenIds.has(id)) {
-                  seenIds.add(id);
-                  combined.push(it);
-                } else if (!id) {
-                  combined.push(it);
-                }
-              });
-            }
-          }
-        } catch {
-          // ignore
+      [...state.invoices, ...state.deliveryNotes].forEach((it: any) => {
+        const id = it?.id;
+        if (id && !seenIds.has(id)) {
+          seenIds.add(id);
+          combined.push(it);
+        } else if (!id) {
+          combined.push(it);
         }
-      };
+      });
 
-      addItems('kasir_transactions');
-      addItems('argus_kasir_transactions');
-      addItems('depo_orders');
-      addItems('argus_orders');
-      addItems('jacs_orders');
-
-      let txs = combined;
-      if (txs.length === 0) {
-        txs = [...RECENT_ORDERS, ...INITIAL_KASIR_TRANSACTIONS];
-      }
+      const txs = combined;
 
       setIsSyncingAll(true);
       setSyncFeedbackMessage(null);
@@ -601,40 +581,32 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       let notes: string[] = [];
 
       try {
-        // 1. Check orders
-        const rawOrders = localStorage.getItem('depo_orders');
-        if (rawOrders) {
-          const list = JSON.parse(rawOrders);
-          const clean = list.filter((o: any) => {
-            if (!o || !o.id) {
-              repairedCount++;
-              return false;
-            }
-            return true;
-          });
-          if (repairedCount > 0) {
-            localStorage.setItem('depo_orders', JSON.stringify(clean));
-            notes.push(`Menghapus ${repairedCount} order korup / tanpa ID.`);
+        // 1. Check deliveryNotes in centralized store
+        const cleanOrders = state.deliveryNotes.filter((o) => {
+          if (!o || !o.id) {
+            repairedCount++;
+            return false;
           }
+          return true;
+        });
+        if (cleanOrders.length !== state.deliveryNotes.length) {
+          dispatch({ type: 'SET_DELIVERY_NOTES', payload: cleanOrders });
+          notes.push(`Menghapus ${state.deliveryNotes.length - cleanOrders.length} order korup / tanpa ID.`);
         }
 
-        // 2. Check kasir transactions
-        const rawKasir = localStorage.getItem('kasir_transactions');
-        if (rawKasir) {
-          const list = JSON.parse(rawKasir);
-          const seenIds = new Set<string>();
-          const dedup = list.filter((t: any) => {
-            if (!t || !t.id || seenIds.has(t.id)) {
-              repairedCount++;
-              return false;
-            }
-            seenIds.add(t.id);
-            return true;
-          });
-          if (dedup.length !== list.length) {
-            localStorage.setItem('kasir_transactions', JSON.stringify(dedup));
-            notes.push(`Menghapus duplikasi ${list.length - dedup.length} transaksi kasir.`);
+        // 2. Check kasir invoices in centralized store
+        const seenIds = new Set<string>();
+        const dedupInvoices = state.invoices.filter((t) => {
+          if (!t || !t.id || seenIds.has(t.id)) {
+            repairedCount++;
+            return false;
           }
+          seenIds.add(t.id);
+          return true;
+        });
+        if (dedupInvoices.length !== state.invoices.length) {
+          dispatch({ type: 'SET_INVOICES', payload: dedupInvoices });
+          notes.push(`Menghapus duplikasi ${state.invoices.length - dedupInvoices.length} transaksi kasir.`);
         }
 
         calculateStorage();
@@ -716,7 +688,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     setResetPinError(null);
 
     try {
-      const keysToClear = [
+      const legacyKeysToRemove = [
         'kasir_transactions',
         'argus_kasir_transactions',
         'depo_orders',
@@ -732,100 +704,27 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         'kasir_cart',
         'jacs_pos_cart',
         'argus_store_submissions',
+        'argus_gallon_circulation',
+        'argus_products',
+        'argus_dispatch_assignments',
       ];
 
-      keysToClear.forEach((k) => {
+      legacyKeysToRemove.forEach((k) => {
         try {
-          localStorage.setItem(k, JSON.stringify([]));
           localStorage.removeItem(k);
         } catch {}
       });
 
-      // 1. Reset Transaksi Kasir & Piutang: Omzet Rp 0, 0 transaksi, 0 faktur tempo
-      localStorage.setItem('argus_orders', JSON.stringify([]));
-      localStorage.setItem('depo_orders', JSON.stringify([]));
-      localStorage.setItem('jacs_orders', JSON.stringify([]));
-      localStorage.setItem('argus_kasir_transactions', JSON.stringify([]));
-      localStorage.setItem('kasir_transactions', JSON.stringify([]));
-      localStorage.setItem('argus_receivables', JSON.stringify([]));
-      localStorage.setItem('piutang_data', JSON.stringify([]));
-      localStorage.setItem('rekap_shift', JSON.stringify([]));
-      localStorage.setItem('kasir_cart', JSON.stringify([]));
-      localStorage.setItem('argus_pos_cart', JSON.stringify([]));
-      localStorage.setItem('jacs_pos_cart', JSON.stringify([]));
-      localStorage.setItem('argus_inbound_drops', JSON.stringify([]));
-      localStorage.setItem('argus_purchase_orders', JSON.stringify([]));
-
-      // 2. Kosongkan / Nolkan Stok Fisik & Audit Wadah
-      // Tabung galon, dus, tabung gas, dan krat diset 0. Tabung dipinjamkan pangkalan/warga = 0
-      const emptyCirculation = [
-        { id: 'AST-G01', category: 'Aqua 19L Original', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 600 },
-        { id: 'AST-G02', category: 'Le Minerale 15L/19L', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 350 },
-        { id: 'AST-G03', category: 'Vit 19L Danone', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 200 },
-        { id: 'AST-G04', category: 'Cleo Smart Gallon 19L', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 150 },
-        { id: 'AST-G05', category: 'Air RO Depo Mitra 19L', assetType: 'TABUNG_GALON', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 275 },
-        { id: 'AST-K01', category: 'Krat Teh Botol Sosro 24 Btl', assetType: 'KRAT_BOTOL', unitName: 'Krat', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 160 },
-        { id: 'AST-K02', category: 'Krat Coca-Cola / Fanta / Sprite 24 Btl', assetType: 'KRAT_BOTOL', unitName: 'Krat', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 120 },
-        { id: 'AST-L01', category: 'Tabung Gas LPG 3kg Melon Bersubsidi', assetType: 'TABUNG_GAS', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 310 },
-        { id: 'AST-L02', category: 'Bright Gas 5.5kg & 12kg Non-Subsidi', assetType: 'TABUNG_GAS', unitName: 'Tabung', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 80 },
-        { id: 'AST-P01', category: 'Palet Plastik HDPE Gudang Depo (120x100)', assetType: 'PALET_KEMASAN', unitName: 'Palet', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 60 },
-        { id: 'AST-P02', category: 'Palet Kayu Standard Truk Logistik (120x100)', assetType: 'PALET_KEMASAN', unitName: 'Palet', filled: 0, empty: 0, atStores: 0, loanedHousehold: 0, soldOutright: 0, damaged: 0, capacity: 85 },
-      ];
-      localStorage.setItem('argus_gallon_circulation', JSON.stringify(emptyCirculation));
-
-      // Jika opsi pertahankan master SKU dengan stok 0 dipilih, nolkan stok produk
-      try {
-        const rawProducts = localStorage.getItem('argus_products');
-        if (rawProducts) {
-          const parsed = JSON.parse(rawProducts);
-          const zeroStockProducts = parsed.map((p: any) => ({ ...p, stock: 0 }));
-          localStorage.setItem('argus_products', JSON.stringify(zeroStockProducts));
-        }
-      } catch {}
-
-      // 3. Reset Antrean & Pengiriman: 0 pesanan, 0 armada berjalan (status semua armada idle / standby)
-      try {
-        localStorage.removeItem('argus_dispatch_assignments');
-      } catch {}
-
-      // 4. Bersihkan Log Aktivitas & Riwayat Karyawan: Set absensi menjadi 0 hadir / standby (Libur)
-      // 5. Bersihkan status pengajuan toko
-      const clearedSubmissions = [
-        {
-          id: 'REG-2026-001',
-          name: 'Toko Berkah Mandiri',
-          category: 'Toko Mitra',
-          ownerName: 'Bpk. H. Ridwan Kamil',
-          phone: '0812-9876-5432',
-          address: 'Jl. Otto Iskandardinata No. 45, Karanganyar, Subang',
-          landmark: 'Sebelah Apotek Kimia Farma, Pagar Hijau',
-          coordinates: { lat: -6.5652, lng: 107.7612 },
-          mapsUrl: 'https://maps.google.com/?q=-6.5652,107.7612',
-          priceTier: 'Toko',
-          submittedByDriverName: 'Pak Bambang Sukoco',
-          submittedAt: '27 Sep 2026 10.15 WITA',
-          status: 'DISETUJUI',
-          notes: 'Terverifikasi & disetujui untuk operasional depo Makassar.',
-        },
-      ];
-      localStorage.setItem('argus_store_submissions', JSON.stringify(clearedSubmissions));
+      dispatch({
+        type: 'RESET_OPERATIONAL_DATA',
+        payload: { preserveMasterSku: resetStockOption === 'preserve_master_zero_stock' },
+      });
 
       // Perbarui versi state penyimpanan agar browser merender tampilan yang benar-benar bersih (Fresh State)
       localStorage.setItem('jacshub_mock_version', `factory_clean_${Date.now()}`);
 
       // Reset counter nomor struk kasir agar kembali dimulai dari STR-2026-0001 / ORD-2026-0001
       resetReceiptCounters();
-
-      // Dispatch custom event global agar seluruh komponen (KasirView, App.tsx, Sirkulasi, dsb.) langsung mengosongkan state
-      if (typeof window !== 'undefined') {
-        const resetEvent = new CustomEvent('depo_data_reset', {
-          detail: {
-            preserveMasterSku: resetStockOption === 'preserve_master_zero_stock',
-          },
-        });
-        window.dispatchEvent(resetEvent);
-        window.dispatchEvent(new Event('storage'));
-      }
 
       calculateStorage();
       setIsResetConfirmModalOpen(false);
@@ -835,17 +734,6 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       const successMsg = 'Sistem berhasil dikosongkan total. Siap untuk input operasional riil.';
       showToast('✅ ' + successMsg);
       logMasterAdminAction('FACTORY_RESET', 'Factory Reset penuh dieksekusi: Seluruh transaksi kasir Rp 0, antrean 0, piutang Rp 0, armada standby, stok & audit wadah dinolkan.', 'critical');
-
-      // Refresh event sekunder untuk memastikan reactivity
-      setTimeout(() => {
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('depo_data_reset', {
-            detail: {
-              preserveMasterSku: resetStockOption === 'preserve_master_zero_stock',
-            },
-          }));
-        }
-      }, 250);
     } catch (err: any) {
       showToast('⚠️ Gagal membersihkan data: ' + err?.message);
     }

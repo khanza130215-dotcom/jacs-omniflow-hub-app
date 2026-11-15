@@ -19,39 +19,39 @@ export const PARENT_CATEGORY_CONFIG: {
   isConsumable: boolean;
 }[] = [
   {
-    id: 'AIR_MINUM',
-    label: '💧 Air Minum',
-    icon: 'fa-solid fa-droplet',
-    color: 'from-cyan-600 to-blue-600 text-cyan-300',
-    subCategories: ['Air Minum & Galon', 'Galon 19L', 'Kemasan Botol / Dus', 'Kemasan Gelas / Cup', 'Air RO Curah Depo'],
-    defaultUnit: 'Tabung / Galon',
+    id: 'FMCG_FOOD',
+    label: '🌾 Makanan & Sembako',
+    icon: 'fa-solid fa-bowl-rice',
+    color: 'from-amber-600 to-orange-600 text-amber-300',
+    subCategories: ['Makanan & Sembako', 'Beras & Karungan', 'Minyak Goreng', 'Mi Instan & Pasta', 'Gula & Bumbu', 'Kopi & Teh Kemasan'],
+    defaultUnit: 'Karton',
     isConsumable: true,
   },
   {
-    id: 'FMCG_FOOD',
-    label: '🌾 Sembako',
-    icon: 'fa-solid fa-bowl-rice',
-    color: 'from-amber-600 to-orange-600 text-amber-300',
-    subCategories: ['Sembako & Pangan', 'Beras & Karungan', 'Minyak Goreng', 'Telur Ayam', 'Gula Pasir & Pemanis', 'Mi Instan & Pasta', 'Kopi & Teh Kemasan'],
-    defaultUnit: 'Karton / Dus',
+    id: 'AIR_MINUM',
+    label: '🥤 Minuman / RTD',
+    icon: 'fa-solid fa-droplet',
+    color: 'from-cyan-600 to-blue-600 text-cyan-300',
+    subCategories: ['Minuman / RTD', 'Air Minum & Galon 19L', 'Kemasan Botol / Dus', 'Kemasan Gelas / Cup', 'Minuman Ringan / RTD'],
+    defaultUnit: 'Karton',
     isConsumable: true,
   },
   {
     id: 'FMCG_NON_FOOD',
-    label: '🧼 Homecare',
+    label: '🧼 Personal Care / Sabun',
     icon: 'fa-solid fa-pump-soap',
     color: 'from-emerald-600 to-teal-600 text-emerald-300',
-    subCategories: ['Homecare & Sabun', 'Sabun Cuci Piring', 'Deterjen & Pewangi', 'Pembersih Lantai', 'Sanitasi, Tisu & Segel'],
-    defaultUnit: 'Karton / Dus',
+    subCategories: ['Personal Care / Sabun', 'Sabun Cuci Piring & Deterjen', 'Perawatan Tubuh & Rambut', 'Pembersih Lantai', 'Sanitasi & Tisu'],
+    defaultUnit: 'Karton',
     isConsumable: true,
   },
   {
     id: 'NON_FMCG_LOGISTIK',
-    label: '📦 Non-FMCG',
+    label: '📦 Kemasan & Logistik',
     icon: 'fa-solid fa-boxes-stacked',
     color: 'from-purple-600 to-indigo-600 text-purple-300',
-    subCategories: ['Perlengkapan & Logistik', 'Dispenser Air Galon', 'Pompa Galon Elektrik', 'Rak Galon Besi', 'Tabung Gas LPG', 'Krat & Keranjang Botol', 'Perlengkapan & Filter Depo'],
-    defaultUnit: 'Pcs / Butir / Botol',
+    subCategories: ['Kemasan & Logistik', 'Palet Plastik / Kayu', 'Krat Botol & Peti', 'Tabung Gas LPG', 'Peralatan & Aksesoris Depo'],
+    defaultUnit: 'Unit',
     isConsumable: false,
   },
 ];
@@ -78,23 +78,31 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [barcode, setBarcode] = useState('');
   const [name, setName] = useState('');
   
+  // Standar Inventarisasi Distributor B2B
+  const [packaging, setPackaging] = useState<string>('Karton');
+  const [packagingMultiplier, setPackagingMultiplier] = useState<number>(24);
+  const [priceDistributor, setPriceDistributor] = useState<number>(35000);
+  const [stockWarehouse, setStockWarehouse] = useState<number>(50);
+  const [minStockAlert, setMinStockAlert] = useState<number>(10);
+
   // 1. Parent Category & Sub-Category (Bagian C)
-  const [parentCategory, setParentCategory] = useState<ParentCategoryType>('AIR_MINUM');
-  const [subCategory, setSubCategory] = useState('Air Minum & Galon');
+  const [parentCategory, setParentCategory] = useState<ParentCategoryType>('FMCG_FOOD');
+  const [subCategory, setSubCategory] = useState('Makanan & Sembako');
   const [customSubCategory, setCustomSubCategory] = useState('');
   const [packagingSize, setPackagingSize] = useState('');
 
   // 2. Base Unit / Satuan Pembelian (Bagian B)
-  const [baseUnit, setBaseUnit] = useState<string>('Tabung / Galon');
+  const [baseUnit, setBaseUnit] = useState<string>('Pcs / Butir / Botol');
   const [customBaseUnit, setCustomBaseUnit] = useState('');
 
-  // 3. Multi-UoM (Satuan Bertingkat: e.g. Dus/Karton vs Pcs)
-  const [hasMultiUom, setHasMultiUom] = useState(false);
-  const [higherUom, setHigherUom] = useState<MultiUomType>('Karton/Dus');
+  // 3. Multi-UoM (Satuan Bertingkat: e.g. Dus/Karton vs Pcs) & MOQ
+  const [hasMultiUom, setHasMultiUom] = useState(true);
+  const [higherUom, setHigherUom] = useState<MultiUomType>('Karton');
   const [conversionRatio, setConversionRatio] = useState<number>(24); // 1 Dus = 24 Pcs
   const [higherPriceRetail, setHigherPriceRetail] = useState<number>(0);
   const [higherPriceToko, setHigherPriceToko] = useState<number>(0);
   const [higherPricePangkalan, setHigherPricePangkalan] = useState<number>(0);
+  const [moq, setMoq] = useState<number>(1); // Minimal Order Grosir (MOQ)
 
   // 4. Batch No & Expired Date (Khusus Consumable)
   const [batchNumber, setBatchNumber] = useState('');
@@ -128,14 +136,19 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       if (initialProduct) {
-        setSkuCode(initialProduct.sku || initialProduct.id);
+        setSkuCode(initialProduct.sku_code || initialProduct.sku || initialProduct.id);
         setBarcode(initialProduct.barcode || initialProduct.sku || initialProduct.id);
         setName(initialProduct.name);
-        setParentCategory(initialProduct.parentCategory || 'AIR_MINUM');
-        setSubCategory(initialProduct.category || 'Air Minum & Galon');
+        setPackaging(initialProduct.packaging || (initialProduct.uomLevels?.[0]?.unit) || 'Karton');
+        setPackagingMultiplier(initialProduct.packaging_multiplier || initialProduct.uomLevels?.[0]?.conversionRatio || 24);
+        setPriceDistributor(initialProduct.price_distributor || initialProduct.priceToko || initialProduct.pricePangkalan || initialProduct.flatPrice || 0);
+        setStockWarehouse(initialProduct.stock_warehouse ?? initialProduct.stock ?? 50);
+        setMinStockAlert(initialProduct.min_stock_alert ?? initialProduct.minStock ?? 10);
+        setParentCategory(initialProduct.parentCategory || 'FMCG_FOOD');
+        setSubCategory(initialProduct.category || 'Makanan & Sembako');
         setCustomSubCategory('');
         setPackagingSize(initialProduct.packagingSize || '');
-        setBaseUnit(initialProduct.unit || 'Tabung / Galon');
+        setBaseUnit(initialProduct.unit || 'Pcs / Butir / Botol');
         setCustomBaseUnit('');
         setBrand(initialProduct.brand || '');
         setSupplier(initialProduct.supplier || '');
@@ -153,6 +166,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
         setWarningThresholdValue(initialProduct.warningThresholdValue || 30);
         setBatchNumber(initialProduct.batchNumber || '');
         setExpiredDate(initialProduct.expiredDate || '');
+        setMoq(initialProduct.moq || 1);
 
         if (initialProduct.uomLevels && initialProduct.uomLevels.length > 0) {
           setHasMultiUom(true);
@@ -164,7 +178,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
           setHigherPricePangkalan(higher.pricePangkalan);
         } else {
           setHasMultiUom(false);
-          setHigherUom('Karton/Dus');
+          setHigherUom('Karton');
           setConversionRatio(24);
           setHigherPriceRetail(0);
           setHigherPriceToko(0);
@@ -175,6 +189,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
         setSkuCode(generatedId);
         setBarcode(generatedId);
         setName('');
+        setMoq(1);
         setParentCategory('AIR_MINUM');
         setSubCategory('Air Minum & Galon');
         setCustomSubCategory('');
@@ -276,12 +291,18 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     const newProduct: ProductMasterItem = {
       id: skuCode.trim().toUpperCase(),
       sku: skuCode.trim().toUpperCase(),
+      sku_code: skuCode.trim().toUpperCase(),
       barcode: barcode.trim() ? barcode.trim() : skuCode.trim().toUpperCase(),
       name: name.trim(),
       category: resolvedCategory,
       parentCategory,
       brand: brand.trim() || '-',
       unit: resolvedUnit,
+      packaging: hasMultiUom ? higherUom : resolvedUnit,
+      packaging_multiplier: hasMultiUom ? (Number(conversionRatio) || 1) : 1,
+      price_distributor: Number(finalPangkalan) || Number(flatPrice) || 0,
+      stock_warehouse: Number(stock) || 0,
+      min_stock_alert: calculatedLimit || Number(minStock) || 0,
       packagingSize: packagingSize.trim() || undefined,
       stock: Number(stock) || 0,
       minStock: calculatedLimit || Number(minStock) || 0,
@@ -303,6 +324,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       batchNumber: batchNumber.trim() || undefined,
       expiredDate: expiredDate.trim() || undefined,
       isConsumable,
+      moq: Number(moq) || 1,
     };
 
     onSaveProduct(newProduct);
@@ -384,17 +406,17 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               />
             </div>
 
-            {/* SKU & Barcode Inputs */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            {/* SKU, Barcode / SKU Pabrik & Minimal Order Grosir (MOQ) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
               <div>
                 <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                  Kode SKU Internal (Unik) *
+                  Kode SKU Internal *
                 </label>
                 <div className="relative">
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: GLN-AQUA-19L, BTL-VIT-600"
+                    placeholder="Contoh: FMCG-MYK-001"
                     value={skuCode}
                     onChange={(e) => {
                       const val = e.target.value.toUpperCase();
@@ -425,15 +447,34 @@ export const ProductModal: React.FC<ProductModalProps> = ({
 
               <div>
                 <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                  Barcode Scanner / EAN-13 (Unik)
+                  Barcode / SKU Pabrik (EAN-13)
                 </label>
                 <input
                   type="text"
-                  placeholder="EAN-13 pabrik atau kode barcode scanner"
+                  placeholder="EAN-13 pabrik atau kode barcode"
                   value={barcode}
                   onChange={(e) => setBarcode(e.target.value)}
                   className="w-full px-2.5 py-1.5 font-mono font-bold rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-purple-300 text-cyan-300 [body.light-theme_&]:text-cyan-800 focus:outline-none focus:border-cyan-400 text-xs"
                 />
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                  Minimal Order Grosir (MOQ) *
+                </label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="1"
+                    value={moq || ''}
+                    onChange={(e) => setMoq(Math.max(1, parseInt(e.target.value) || 1))}
+                    className="w-full px-2.5 py-1.5 font-mono font-bold rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-amber-400 text-amber-300 [body.light-theme_&]:text-amber-800 focus:outline-none focus:border-amber-400 text-xs pr-16"
+                  />
+                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold pointer-events-none">
+                    {higherUom || packaging || 'Karton'}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -584,10 +625,18 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                       onChange={(e) => setHigherUom(e.target.value as MultiUomType)}
                       className="w-full px-2 py-1.5 rounded bg-slate-800 [body.light-theme_&]:bg-slate-50 border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-bold"
                     >
-                      <option value="Karton/Dus">Karton/Dus</option>
+                      <option value="Karton">Karton</option>
+                      <option value="Dus">Dus</option>
                       <option value="Bal">Bal</option>
-                      <option value="Renceng">Renceng</option>
+                      <option value="Slop">Slop</option>
+                      <option value="Rim">Rim</option>
+                      <option value="Kodi">Kodi</option>
+                      <option value="Lusin">Lusin</option>
+                      <option value="Box">Box</option>
                       <option value="Pack">Pack</option>
+                      <option value="Sak">Sak</option>
+                      <option value="Renceng">Renceng</option>
+                      <option value="Pcs">Pcs</option>
                     </select>
                   </div>
 

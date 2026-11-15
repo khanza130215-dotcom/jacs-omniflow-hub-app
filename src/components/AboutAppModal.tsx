@@ -34,8 +34,8 @@ export const AboutAppModal: React.FC<AboutAppModalProps> = ({
   };
 
   const handleResetToDefaultLogo = () => {
-    setInputUrl('/logo-jacs.svg');
-    onUpdateLogoUrl('/logo-jacs.svg');
+    setInputUrl('/assets/logo-jacs-enterprise.png');
+    onUpdateLogoUrl('/assets/logo-jacs-enterprise.png');
     setTestImgError(false);
     setSaveToast(true);
     setTimeout(() => setSaveToast(false), 2500);
@@ -318,7 +318,7 @@ export const AboutAppModal: React.FC<AboutAppModalProps> = ({
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:hover:bg-slate-200 text-slate-300 [body.light-theme_&]:text-slate-700 text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   <i className="fa-solid fa-rotate-left text-cyan-400"></i>
-                  <span>Gunakan Logo JacS Enterprise Bawaan (/logo-jacs.svg)</span>
+                  <span>Gunakan Logo JacS Enterprise Bawaan (/assets/logo-jacs-enterprise.png)</span>
                 </button>
 
                 <button

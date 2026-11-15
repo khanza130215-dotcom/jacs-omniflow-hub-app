@@ -550,6 +550,12 @@ class NexaWaterFmcgService {
         fmcgSummary: payload.fmcgDrops.map((f) => `${f.qty} ${f.sku}`).join(', ') || 'Nihil',
         filledGallonsOut: totalGallons19LOut,
         emptyGallonsRetrieved: payload.emptyGallonRetrieved,
+        proofPhotoUrl: payload.proofPhotoUrl,
+        recipientNameAndRole: payload.recipientNameAndRole,
+        goodsReceivedConfirmed: payload.goodsReceivedConfirmed,
+        bankTransferRef: payload.bankTransferRef,
+        transferProofUrl: payload.transferProofUrl,
+        hasPodProof: Boolean(payload.proofPhotoUrl || payload.transferProofUrl),
       };
 
       this.invoices.unshift(newInvoice);

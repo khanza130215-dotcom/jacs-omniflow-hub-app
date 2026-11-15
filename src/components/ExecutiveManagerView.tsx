@@ -11,7 +11,7 @@ import {
   InboundDropItem,
   PettyCashItem,
 } from '../types';
-import { INITIAL_PETTY_CASH } from '../data/mockData';
+import { useOmniFlow } from '../context/OmniFlowContext';
 import { GlowingChartsPanel } from './executive/GlowingChartsPanel';
 import { PettyCashPanel } from './executive/PettyCashPanel';
 import { FinancialReportPanel } from './executive/FinancialReportPanel';
@@ -46,9 +46,13 @@ import {
   Sparkles,
   Phone,
   ChevronDown,
+  Printer,
+  Key,
+  X,
+  MessageSquare,
 } from 'lucide-react';
 
-interface ExecutiveManagerViewProps {
+export interface ExecutiveManagerViewProps {
   orders?: OrderItem[];
   products?: ProductMasterItem[];
   gallonCirculation?: GallonStock[];
@@ -59,22 +63,35 @@ interface ExecutiveManagerViewProps {
   purchaseOrders?: PurchaseOrderItem[];
   inboundDrops?: InboundDropItem[];
   onUpdateGallonCirculation?: (newStock: GallonStock[]) => void;
+  onUpdatePurchaseOrders?: (newOrders: PurchaseOrderItem[]) => void;
   onLockSession: () => void;
 }
 
 export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
-  orders = [],
-  products = [],
-  gallonCirculation = [],
-  armadaList = [],
-  employees = [],
-  receivables = [],
-  kasirTransactions = [],
+  orders: propOrders,
+  products: propProducts,
+  gallonCirculation: propGallonCirculation,
+  armadaList: propArmadaList,
+  employees: propEmployees,
+  receivables: propReceivables,
+  kasirTransactions: propKasirTransactions,
   purchaseOrders: propPurchaseOrders,
-  inboundDrops = [],
+  inboundDrops: propInboundDrops,
   onUpdateGallonCirculation,
+  onUpdatePurchaseOrders,
   onLockSession,
 }) => {
+  const { state, dispatch } = useOmniFlow();
+  const orders = propOrders ?? state.deliveryNotes;
+  const products = propProducts ?? state.products;
+  const gallonCirculation = propGallonCirculation ?? state.gallonCirculation;
+  const armadaList = propArmadaList ?? state.armada;
+  const employees = propEmployees ?? state.employees;
+  const receivables = propReceivables ?? state.piutang;
+  const kasirTransactions = propKasirTransactions ?? state.invoices;
+  const purchaseOrders = propPurchaseOrders ?? state.purchaseOrders;
+  const inboundDrops = propInboundDrops ?? state.inboundDrops;
+
   type ManagerTab = 'ai_advisor' | 'charts' | 'petty_cash' | 'laporan' | 'asset' | 'performance' | 'procurement';
   const [activeTab, setActiveTab] = useState<ManagerTab>('ai_advisor');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -141,36 +158,17 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
     }
   }, [activeTab]);
 
-  // Petty Cash State
-  const [pettyCashList, setPettyCashList] = useState<PettyCashItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('argus_petty_cash');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return INITIAL_PETTY_CASH;
-  });
-
-  const [pettyCashPlafon, setPettyCashPlafon] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('argus_petty_cash_plafon');
-      if (saved) return Number(saved);
-    } catch {}
-    return 2500000;
-  });
+  // Petty Cash State from Centralized OmniFlow Store
+  const pettyCashList = state.pettyCashList;
+  const pettyCashPlafon = state.pettyCashPlafon;
 
   const handleUpdatePettyCash = (items: PettyCashItem[]) => {
-    setPettyCashList(items);
-    try {
-      localStorage.setItem('argus_petty_cash', JSON.stringify(items));
-    } catch {}
+    dispatch({ type: 'SET_PETTY_CASH_LIST', payload: items });
     showToast('✓ Buku Kas Kecil Berhasil Disinkronkan');
   };
 
   const handleUpdatePlafon = (newPlafon: number) => {
-    setPettyCashPlafon(newPlafon);
-    try {
-      localStorage.setItem('argus_petty_cash_plafon', newPlafon.toString());
-    } catch {}
+    dispatch({ type: 'SET_PETTY_CASH_PLAFON', payload: newPlafon });
     showToast('✓ Plafon Kas Kecil Berhasil Diubah');
   };
 
@@ -496,101 +494,281 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
     ];
   }, []);
 
-  // -------------------------------------------------------------
-  // TAB 4: PENGADAAN & PO PABRIK (DATA & VALIDATION)
-  // -------------------------------------------------------------
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderItem[]>(() => {
-    if (propPurchaseOrders && propPurchaseOrders.length > 0) return propPurchaseOrders;
-    try {
-      const saved = localStorage.getItem('argus_purchase_orders');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: 'PO-2026-001',
-        poNumber: 'PO/JACS/DANONE/2026/10/001',
-        date: '2026-10-02',
-        supplier: 'PT Tirta Investama (Aqua)',
-        items: [
-          {
-            productId: 'SKU-GLN-001',
-            productName: 'Aqua 19L Galon Asli',
-            currentStock: 350,
-            recommendedQty: 300,
-            orderQty: 300,
-            unit: 'Tabung',
-            unitPrice: 15500,
-            subtotal: 4650000,
-          },
-        ],
-        totalAmount: 4650000,
-        status: 'DIKONFIRMASI_PABRIK',
-        etaNote: 'Truk Tronton Masuk 08:30 WIB Besok',
-        notes: 'Penebusan PO Kuota Awal Bulan',
-      },
-      {
-        id: 'PO-2026-002',
-        poNumber: 'PO/JACS/MAYORA/2026/09/004',
-        date: '2026-09-29',
-        supplier: 'PT Mayora Tirta (Le Minerale)',
-        items: [
-          {
-            productId: 'SKU-GLN-002',
-            productName: 'Le Minerale 15L Galon',
-            currentStock: 180,
-            recommendedQty: 200,
-            orderQty: 200,
-            unit: 'Tabung',
-            unitPrice: 14000,
-            subtotal: 2800000,
-          },
-        ],
-        totalAmount: 2800000,
-        status: 'SELESAI',
-        etaNote: 'Selesai Dibongkar',
-        notes: 'Penebusan Stok Akhir Bulan',
-      },
-    ];
-  });
+  const updatePOs = (updated: PurchaseOrderItem[]) => {
+    if (onUpdatePurchaseOrders) {
+      onUpdatePurchaseOrders(updated);
+    } else {
+      dispatch({ type: 'SET_PURCHASE_ORDERS', payload: updated });
+    }
+  };
 
+  // State Otorisasi & Approval PO Pabrik
+  const [pinModalPo, setPinModalPo] = useState<PurchaseOrderItem | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  const [rejectModalPo, setRejectModalPo] = useState<PurchaseOrderItem | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  const [printModalPo, setPrintModalPo] = useState<PurchaseOrderItem | null>(null);
+
+  // Filter antrean PO yang menunggu approval manajer
+  const pendingApprovalPOs = useMemo(() => {
+    return purchaseOrders.filter((po) => po.status === 'Menunggu Approval Manager');
+  }, [purchaseOrders]);
+
+  const pendingApprovalCount = pendingApprovalPOs.length;
+
+  const handleOpenPinModal = (po: PurchaseOrderItem) => {
+    setPinModalPo(po);
+    setPinInput('');
+    setPinError(null);
+  };
+
+  const handleConfirmApproval = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pinModalPo) return;
+    if (pinInput.trim() !== '1234') {
+      setPinError('PIN Salah! Masukkan PIN Otorisasi Manajer yang valid (Default: 1234).');
+      return;
+    }
+
+    const nowFormatted = new Date().toLocaleString('id-ID', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }) + ' WIB';
+
+    const updated = purchaseOrders.map((p) =>
+      p.id === pinModalPo.id
+        ? {
+            ...p,
+            status: 'Disetujui (Menunggu Pengiriman Pabrik)' as const,
+            approvedBy: 'Executive Manager',
+            approvedAt: nowFormatted,
+          }
+        : p
+    );
+
+    updatePOs(updated);
+    showToast(`✓ PO #${pinModalPo.poNumber} Berhasil Disetujui! Status: Disetujui (Menunggu Pengiriman Pabrik)`);
+    setPinModalPo(null);
+    setPinInput('');
+    setPinError(null);
+  };
+
+  const handleOpenRejectModal = (po: PurchaseOrderItem) => {
+    setRejectModalPo(po);
+    setRejectReason('');
+  };
+
+  const handleConfirmReject = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectModalPo) return;
+
+    const updated = purchaseOrders.map((p) =>
+      p.id === rejectModalPo.id
+        ? {
+            ...p,
+            status: 'Ditolak' as const,
+            rejectionReason: rejectReason.trim() || 'Ditolak oleh Executive Manager',
+          }
+        : p
+    );
+
+    updatePOs(updated);
+    showToast(`✕ PO #${rejectModalPo.poNumber} Ditolak.`);
+    setRejectModalPo(null);
+    setRejectReason('');
+  };
+
+  const handleSendPoWA = (po: PurchaseOrderItem) => {
+    const supplierPhone = '6281122334455';
+    const itemsText = po.items
+      .map(
+        (it, idx) =>
+          `  ${idx + 1}. *${it.productName}*: ${it.orderQty} ${it.unit} @ Rp ${it.unitPrice.toLocaleString('id-ID')} (Sub: Rp ${it.subtotal.toLocaleString('id-ID')})`
+      )
+      .join('\n');
+
+    const message =
+      `*SURAT PESANAN RESTOCK RESMI (PURCHASE ORDER)*\n` +
+      `-------------------------------------------------\n` +
+      `*No. PO:* ${po.poNumber}\n` +
+      `*Tanggal:* ${po.date}\n` +
+      `*Kepada Yth. Prinsipal / Pabrik:* *${po.supplier}*\n` +
+      `*Depo Pemesan:* PT Argus Distribusi Logistik\n\n` +
+      `Dengan hormat, Manajemen Depo Argus menerbitkan Surat Pesanan Restock resmi:\n\n` +
+      `${itemsText}\n\n` +
+      `*Total Nilai PO:* Rp ${po.totalAmount.toLocaleString('id-ID')}\n` +
+      `*Status:* DISETUJUI EXECUTIVE MANAGER (Valid & Siap Diterima di Depo)\n` +
+      `*Catatan Gudang:* ${po.notes || 'Mohon konfirmasi nomor plat armada truk & jadwal bongkar muat'}\n` +
+      `-------------------------------------------------\n` +
+      `Mohon segera diproses dan kirimkan konfirmasi jadwal kedatangan (ETA). Terima kasih! 🙏📦💧`;
+
+    window.open(`https://wa.me/${supplierPhone}?text=${encodeURIComponent(message)}`, '_blank');
+  };
+
+  // State Form Terbitkan PO Cepat (Inline Form)
   const [poForm, setPoForm] = useState({
+    poNumber: `PO/JACS/${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}/${Math.floor(1000 + Math.random() * 9000)}`,
     supplier: 'PT Tirta Investama (Aqua)',
+    productId: 'SKU-NEW',
     productName: 'Aqua 19L Galon Asli',
     qty: 300,
     unitPrice: 15500,
     etaNote: 'Estimasi Kedatangan: Besok Pagi 08:00 WIB',
   });
 
+  // State Modal Otoritas PO Resmi Pabrik oleh Manager (Triggered via [Form PO ->])
+  const [isDirectPoModalOpen, setIsDirectPoModalOpen] = useState(false);
+  const [directPoForm, setDirectPoForm] = useState({
+    poNumber: '',
+    supplier: 'PT Tirta Investama (Aqua)',
+    productId: '',
+    productName: '',
+    unit: 'Dus',
+    qty: 100,
+    unitPrice: 15500,
+    estimatedCost: 1550000,
+    etaNote: 'Pengiriman armada truk pabrik: Besok Pagi 08:00 WIB',
+    notes: 'PO Resmi Diterbitkan oleh Executive Manager (Otoritas Penuh)',
+  });
+
+  const handleOpenDirectPoModal = (d: StockWarningDetail) => {
+    const year = new Date().getFullYear();
+    const month = String(new Date().getMonth() + 1).padStart(2, '0');
+    const randomCode = Math.floor(1000 + Math.random() * 9000);
+    const generatedPoNum = `PO/JACS/${year}${month}/${randomCode}`;
+
+    const unitHpp = Number(d.product.hpp || 15500);
+    const qty = d.restockRecommendedQty || 100;
+    const estCost = d.estimatedCostRp || (qty * unitHpp);
+
+    setDirectPoForm({
+      poNumber: generatedPoNum,
+      supplier: d.product.supplier || 'PT Tirta Investama (Aqua)',
+      productId: d.product.id,
+      productName: d.product.name,
+      unit: d.product.unit || 'Dus',
+      qty: qty,
+      unitPrice: unitHpp,
+      estimatedCost: estCost,
+      etaNote: `Prioritas Drop Truk Pabrik: Besok Pagi 08:00 WIB (Sisa Stok ${d.remainingPct}%)`,
+      notes: `PO Resmi Diterbitkan oleh Manager (Buffer 100% - Stok Sisa ${d.remainingPct}%)`,
+    });
+    setIsDirectPoModalOpen(true);
+  };
+
+  const handleSelectDirectSku = (prodId: string) => {
+    const prod = products?.find((p) => p.id === prodId);
+    if (!prod) return;
+    const unitHpp = Number(prod.hpp || 15500);
+    const newCost = directPoForm.qty * unitHpp;
+    setDirectPoForm((prev) => ({
+      ...prev,
+      productId: prod.id,
+      productName: prod.name,
+      unit: prod.unit || 'Dus',
+      supplier: prod.supplier || prev.supplier,
+      unitPrice: unitHpp,
+      estimatedCost: newCost,
+    }));
+  };
+
+  const handleChangeDirectQty = (qty: number) => {
+    const val = Math.max(1, qty);
+    const newCost = val * directPoForm.unitPrice;
+    setDirectPoForm((prev) => ({
+      ...prev,
+      qty: val,
+      estimatedCost: newCost,
+    }));
+  };
+
+  const handlePublishDirectPO = (e: React.FormEvent) => {
+    e.preventDefault();
+    const total = Number(directPoForm.estimatedCost) || (directPoForm.qty * directPoForm.unitPrice);
+    const selectedProd = products?.find((p) => p.id === directPoForm.productId);
+
+    const nowFormatted = new Date().toLocaleString('id-ID', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }) + ' WIB';
+
+    const newPO: PurchaseOrderItem = {
+      id: `PO-${Date.now().toString().slice(-4)}`,
+      poNumber: directPoForm.poNumber.trim() || `PO/JACS/${Date.now().toString().slice(-6)}`,
+      date: new Date().toISOString().slice(0, 10),
+      supplier: directPoForm.supplier.trim() || 'Principal Pabrik',
+      items: [
+        {
+          productId: directPoForm.productId || 'SKU-PO',
+          productName: directPoForm.productName,
+          currentStock: selectedProd?.stock || 0,
+          recommendedQty: directPoForm.qty,
+          orderQty: directPoForm.qty,
+          unit: directPoForm.unit || 'Dus',
+          unitPrice: directPoForm.qty > 0 ? Math.round(total / directPoForm.qty) : directPoForm.unitPrice,
+          subtotal: total,
+        },
+      ],
+      totalAmount: total,
+      status: 'PO Diterbitkan - Menunggu Kiriman Pabrik',
+      etaNote: directPoForm.etaNote,
+      notes: directPoForm.notes,
+      approvedBy: 'Executive Manager',
+      approvedAt: nowFormatted,
+    };
+
+    const updated = [newPO, ...purchaseOrders];
+    updatePOs(updated);
+    showToast(`✓ PO Resmi Pabrik #${newPO.poNumber} Berhasil Diterbitkan! Status: PO Diterbitkan - Menunggu Kiriman Pabrik`);
+    setIsDirectPoModalOpen(false);
+  };
+
   const handleCreatePO = (e: React.FormEvent) => {
     e.preventDefault();
     const total = poForm.qty * poForm.unitPrice;
+    const nowFormatted = new Date().toLocaleString('id-ID', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }) + ' WIB';
+
     const newPO: PurchaseOrderItem = {
       id: `PO-${Date.now().toString().slice(-4)}`,
-      poNumber: `PO/JACS/${Date.now().toString().slice(-6)}`,
+      poNumber: poForm.poNumber || `PO/JACS/${Date.now().toString().slice(-6)}`,
       date: new Date().toISOString().slice(0, 10),
       supplier: poForm.supplier,
       items: [
         {
-          productId: 'SKU-NEW',
+          productId: poForm.productId || 'SKU-NEW',
           productName: poForm.productName,
           currentStock: 250,
           recommendedQty: poForm.qty,
           orderQty: poForm.qty,
-          unit: 'Tabung',
+          unit: 'Dus',
           unitPrice: poForm.unitPrice,
           subtotal: total,
         },
       ],
       totalAmount: total,
-      status: 'DIKIRIM_KE_PABRIK',
+      status: 'PO Diterbitkan - Menunggu Kiriman Pabrik',
       etaNote: poForm.etaNote,
-      notes: 'Penerbitan Kontrak Pengadaan Eksekutif',
+      notes: 'Penerbitan Kontrak Pengadaan Eksekutif (Resmi Manager)',
+      approvedBy: 'Executive Manager',
+      approvedAt: nowFormatted,
     };
     const updated = [newPO, ...purchaseOrders];
-    setPurchaseOrders(updated);
-    try {
-      localStorage.setItem('argus_purchase_orders', JSON.stringify(updated));
-    } catch {}
+    updatePOs(updated);
     showToast(`✓ PO Pabrik #${newPO.poNumber} Berhasil Diterbitkan ke ${poForm.supplier}!`);
   };
 
@@ -601,21 +779,19 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
     const updated = purchaseOrders.map((p) =>
       p.id === poId ? { ...p, status: 'SELESAI' as const } : p
     );
-    setPurchaseOrders(updated);
-    try {
-      localStorage.setItem('argus_purchase_orders', JSON.stringify(updated));
-    } catch {}
+    updatePOs(updated);
 
-    // Update circulation if available
-    if (onUpdateGallonCirculation && gallonCirculation.length > 0) {
+    // Update circulation in centralized store
+    if (gallonCirculation.length > 0) {
       const addedQty = target.items.reduce((s, it) => s + it.orderQty, 0);
       const updatedCirc = gallonCirculation.map((g, idx) =>
         idx === 0 ? { ...g, filled: g.filled + addedQty, empty: Math.max(0, g.empty - addedQty) } : g
       );
-      onUpdateGallonCirculation(updatedCirc);
-      try {
-        localStorage.setItem('argus_gallon_circulation', JSON.stringify(updatedCirc));
-      } catch {}
+      if (onUpdateGallonCirculation) {
+        onUpdateGallonCirculation(updatedCirc);
+      } else {
+        dispatch({ type: 'SET_GALLON_CIRCULATION', payload: updatedCirc });
+      }
     }
 
     showToast(`🎉 Validasi Bongkar Muat Selesai! Stok barang dari ${target.supplier} resmi masuk ke gudang.`);
@@ -666,7 +842,9 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
 
   const handleApplyToPoForm = (d: StockWarningDetail) => {
     setPoForm({
+      poNumber: `PO/JACS/${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}/${Math.floor(1000 + Math.random() * 9000)}`,
       supplier: d.product.supplier || 'PT Tirta Investama (Aqua)',
+      productId: d.product.id,
       productName: d.product.name,
       qty: d.restockRecommendedQty,
       unitPrice: Number(d.product.hpp || 15000),
@@ -808,7 +986,12 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
           }`}
         >
           <Package className="w-3.5 h-3.5" />
-          <span>6. Pengadaan PO</span>
+          <span>6. Pengadaan & Approval PO</span>
+          {pendingApprovalCount > 0 && (
+            <span className="ml-1 px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-amber-400 text-slate-950 font-black animate-pulse shadow-xs">
+              {pendingApprovalCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -1287,6 +1470,126 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
               </div>
             </div>
 
+            {/* ANTREAN APPROVAL PO PABRIK (OTORISASI EXECUTIVE MANAGER) */}
+            <div className="glass-panel p-4 rounded-xl border border-amber-500/50 [body.light-theme_&]:bg-white [body.light-theme_&]:border-amber-300 shadow-lg space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5 [body.light-theme_&]:border-slate-200">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center justify-center font-bold">
+                    <Key className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs sm:text-sm font-black text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2">
+                      <span>Antrean Approval PO Pabrik (Otorisasi Manager)</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                        pendingApprovalCount > 0
+                          ? 'bg-amber-500 text-slate-950 animate-pulse'
+                          : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                      }`}>
+                        {pendingApprovalCount} Pengajuan Menunggu
+                      </span>
+                    </h3>
+                    <p className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
+                      Otorisasi pengajuan restock dari Kepala Gudang sebelum pesanan resmi diterbitkan ke Prinsipal Pabrik
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {pendingApprovalPOs.length === 0 ? (
+                <div className="p-4 rounded-xl bg-slate-950/40 border border-slate-800/80 text-center [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-200">
+                  <CheckCircle2 className="w-6 h-6 text-emerald-400 mx-auto mb-1.5 opacity-80" />
+                  <p className="text-xs font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                    Tidak ada antrean PO pabrik yang menunggu approval saat ini.
+                  </p>
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    Semua pengajuan restock gudang telah diproses atau disetujui.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {pendingApprovalPOs.map((po) => (
+                    <div
+                      key={po.id}
+                      className="p-3.5 rounded-xl bg-slate-950 border border-amber-500/50 shadow-[0_0_15px_rgba(245,158,11,0.15)] [body.light-theme_&]:bg-amber-50/50 [body.light-theme_&]:border-amber-300 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-black text-amber-300 [body.light-theme_&]:text-amber-800 bg-amber-500/15 px-2 py-0.5 rounded border border-amber-500/30">
+                            {po.poNumber}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1 animate-pulse">
+                            <Clock className="w-2.5 h-2.5" />
+                            <span>Menunggu Approval Manager</span>
+                          </span>
+                          <span className="text-[10.5px] text-slate-400 font-mono">
+                            📅 {po.date}
+                          </span>
+                        </div>
+
+                        <div className="text-white [body.light-theme_&]:text-slate-900 font-bold">
+                          Prinsipal/Pabrik: <strong className="text-cyan-400 [body.light-theme_&]:text-cyan-700">{po.supplier}</strong>
+                        </div>
+
+                        <div className="text-[11px] text-slate-300 [body.light-theme_&]:text-slate-700 font-mono space-y-0.5">
+                          {po.items.map((it, idx) => (
+                            <div key={idx} className="flex items-center gap-2">
+                              <span>• {it.productName}:</span>
+                              <strong className="text-white [body.light-theme_&]:text-slate-900">
+                                {it.orderQty} {it.unit}
+                              </strong>
+                              <span className="text-slate-500">
+                                @ Rp {it.unitPrice.toLocaleString('id-ID')} = Rp {it.subtotal.toLocaleString('id-ID')}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {po.notes && (
+                          <div className="text-[10.5px] text-slate-400 bg-slate-900/60 [body.light-theme_&]:bg-white p-2 rounded-lg border border-slate-800 [body.light-theme_&]:border-slate-200">
+                            <span className="font-bold text-slate-300 [body.light-theme_&]:text-slate-600">Catatan Gudang: </span>
+                            <span className="italic">{po.notes}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex md:flex-col items-end justify-between w-full md:w-auto gap-2.5 shrink-0 border-t md:border-t-0 pt-2 md:pt-0 border-slate-800">
+                        <div className="text-left md:text-right">
+                          <span className="text-[10px] text-slate-400 block uppercase font-bold tracking-wider">
+                            Estimasi Total Biaya:
+                          </span>
+                          <span className="text-base sm:text-lg font-mono font-black text-rose-400">
+                            Rp {po.totalAmount.toLocaleString('id-ID')}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenRejectModal(po)}
+                            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-950/60 hover:text-rose-300 hover:border-rose-500/50 text-slate-300 border border-slate-700 text-xs font-bold transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+                            title="Tolak pengajuan restock ini"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Tolak</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPinModal(po)}
+                            className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black shadow-[0_0_15px_rgba(16,185,129,0.4)] transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+                            title="Setujui PO Restock Pabrik dengan PIN Otorisasi (Default: 1234)"
+                          >
+                            <Key className="w-3.5 h-3.5 text-emerald-200" />
+                            <span>Setujui PO (PIN)</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* BILAH / TICKER PERINGATAN LOGISTIK STOK MENIPIS (<= 30%) KHUSUS EXECUTIVE MANAGER */}
             {marqueeInfo.totalLowStockCount > 0 && (
               <div
@@ -1453,11 +1756,12 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleApplyToPoForm(d)}
-                                className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10.5px] font-bold cursor-pointer transition-colors"
-                                title="Masukkan data SKU ke form formulir PO di bawah"
+                                onClick={() => handleOpenDirectPoModal(d)}
+                                className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-[11px] font-black cursor-pointer shadow-md transition-all flex items-center gap-1.5 active:scale-95"
+                                title="Buka Form PO untuk langsung menerbitkan PO Resmi Pabrik"
                               >
-                                📝 Isi Form PO
+                                <FileText className="w-3.5 h-3.5 text-rose-200" />
+                                <span>[Form PO -&gt;]</span>
                               </button>
                             </div>
                           </div>
@@ -1560,65 +1864,736 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
               </h3>
 
               <div className="space-y-2.5">
-                {purchaseOrders.map((po) => (
-                  <div
-                    key={po.id}
-                    className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <strong className="text-white [body.light-theme_&]:text-slate-900 font-black font-mono">{po.poNumber}</strong>
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold ${
-                          po.status === 'SELESAI'
-                            ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                            : 'bg-amber-500/20 text-amber-400 border border-amber-500/30 animate-pulse'
-                        }`}>
-                          {po.status === 'SELESAI' ? 'BARANG DITERIMA' : 'DIKONFIRMASI PABRIK'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-300 [body.light-theme_&]:text-slate-700">
-                        Prinsipal: <strong>{po.supplier}</strong> • Tanggal: {po.date}
-                      </p>
-                      <p className="text-[10.5px] text-cyan-400 font-mono">
-                        {po.items.map((it) => `${it.productName}: ${it.orderQty} ${it.unit} @ Rp ${it.unitPrice.toLocaleString('id-ID')}`).join(' | ')}
-                      </p>
-                      {po.etaNote && (
-                        <p className="text-[10px] text-slate-400 italic">🚚 {po.etaNote}</p>
-                      )}
-                    </div>
+                {purchaseOrders.map((po) => {
+                  const isPendingApproval = po.status === 'Menunggu Approval Manager';
+                  const isPoDiterbitkan = po.status === 'PO Diterbitkan - Menunggu Kiriman Pabrik';
+                  const isApprovedWaitArrival = po.status === 'Disetujui (Menunggu Pengiriman Pabrik)' || isPoDiterbitkan;
+                  const isPartial = po.status.startsWith('Diterima Sebagian');
+                  const isCompleted = po.status === 'SELESAI' || po.status === 'Selesai Penuh (Closed)';
+                  const isRejected = po.status === 'Ditolak';
 
-                    <div className="flex sm:flex-col items-end gap-2 w-full sm:w-auto">
-                      <div className="text-right">
-                        <span className="text-[10px] text-slate-400 block">Total Nilai Kontrak:</span>
-                        <span className="text-sm font-mono font-black text-rose-400">
-                          Rp {po.totalAmount.toLocaleString('id-ID')}
-                        </span>
+                  return (
+                    <div
+                      key={po.id}
+                      className={`p-3.5 rounded-xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs transition-all ${
+                        isPendingApproval
+                          ? 'bg-amber-950/20 border-amber-500/50 [body.light-theme_&]:bg-amber-50/70 [body.light-theme_&]:border-amber-300'
+                          : isApprovedWaitArrival
+                          ? 'bg-teal-950/20 border-teal-500/50 [body.light-theme_&]:bg-teal-50/70 [body.light-theme_&]:border-teal-300'
+                          : isPartial
+                          ? 'bg-cyan-950/20 border-cyan-500/50 [body.light-theme_&]:bg-cyan-50/70 [body.light-theme_&]:border-cyan-300'
+                          : isRejected
+                          ? 'bg-rose-950/20 border-rose-500/40 opacity-75 [body.light-theme_&]:bg-rose-50 [body.light-theme_&]:border-rose-200'
+                          : 'bg-slate-950/70 border-slate-800 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-200'
+                      }`}
+                    >
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong className="text-white [body.light-theme_&]:text-slate-900 font-black font-mono">{po.poNumber}</strong>
+                          
+                          {/* Badge Status */}
+                          {isPendingApproval && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1 animate-pulse">
+                              <Clock className="w-2.5 h-2.5" />
+                              <span>Menunggu Approval Manager</span>
+                            </span>
+                          )}
+                          {isPoDiterbitkan && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40 flex items-center gap-1 shadow-xs">
+                              <CheckCircle2 className="w-2.5 h-2.5 text-teal-400" />
+                              <span>PO Diterbitkan - Menunggu Kiriman Pabrik</span>
+                            </span>
+                          )}
+                          {isApprovedWaitArrival && !isPoDiterbitkan && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40 flex items-center gap-1">
+                              <CheckCircle2 className="w-2.5 h-2.5 text-teal-400" />
+                              <span>Disetujui (Menunggu Pengiriman Pabrik)</span>
+                            </span>
+                          )}
+                          {isPartial && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 flex items-center gap-1 animate-pulse">
+                              <Truck className="w-2.5 h-2.5 text-cyan-400" />
+                              <span>{po.status}</span>
+                            </span>
+                          )}
+                          {isCompleted && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                              <CheckCircle2 className="w-2.5 h-2.5" />
+                              <span>Selesai Penuh (Closed)</span>
+                            </span>
+                          )}
+                          {isRejected && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1">
+                              <X className="w-2.5 h-2.5 text-rose-400" />
+                              <span>Ditolak</span>
+                            </span>
+                          )}
+                          {!isPendingApproval && !isApprovedWaitArrival && !isPartial && !isCompleted && !isRejected && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                              {po.status}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-[11px] text-slate-300 [body.light-theme_&]:text-slate-700">
+                          Prinsipal: <strong>{po.supplier}</strong> • Tanggal: {po.date}
+                          {po.approvedBy && (
+                            <span className="text-emerald-400 font-mono ml-2">
+                              (Disetujui: {po.approvedBy} - {po.approvedAt || 'Sah'})
+                            </span>
+                          )}
+                        </p>
+
+                        <p className="text-[10.5px] text-cyan-400 font-mono">
+                          {po.items.map((it) => `${it.productName}: ${it.orderQty} ${it.unit} @ Rp ${it.unitPrice.toLocaleString('id-ID')}`).join(' | ')}
+                        </p>
+
+                        {po.notes && (
+                          <p className="text-[10px] text-slate-400 italic">📝 Catatan: {po.notes}</p>
+                        )}
+                        {po.rejectionReason && (
+                          <p className="text-[10px] text-rose-400 font-bold">✕ Alasan Tolak: {po.rejectionReason}</p>
+                        )}
+                        {po.etaNote && (
+                          <p className="text-[10px] text-slate-400 italic">🚚 {po.etaNote}</p>
+                        )}
                       </div>
 
-                      {po.status !== 'SELESAI' ? (
-                        <button
-                          type="button"
-                          onClick={() => handleValidateArrival(po.id)}
-                          className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
-                          title="Validasi kedatangan barang pabrik dan tambah stok gudang"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Validasi Barang Tiba</span>
-                        </button>
-                      ) : (
-                        <span className="text-[10px] font-bold text-emerald-400 flex items-center gap-1 font-mono">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Stok Masuk Gudang</span>
-                        </span>
-                      )}
+                      <div className="flex flex-col items-start md:items-end gap-2 w-full md:w-auto shrink-0 border-t md:border-t-0 pt-2 md:pt-0 border-slate-800">
+                        <div className="text-left md:text-right">
+                          <span className="text-[10px] text-slate-400 block">Total Nilai Kontrak:</span>
+                          <span className="text-sm font-mono font-black text-rose-400">
+                            Rp {po.totalAmount.toLocaleString('id-ID')}
+                          </span>
+                        </div>
+
+                        {/* Action Buttons */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {/* JIKA MENUNGGU APPROVAL */}
+                          {isPendingApproval && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenRejectModal(po)}
+                                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 hover:text-rose-300 text-slate-300 border border-slate-700 text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                Tolak
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPinModal(po)}
+                                className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-[11px] shadow-sm cursor-pointer flex items-center gap-1.5 active:scale-95"
+                              >
+                                <Key className="w-3 h-3 text-emerald-200" />
+                                <span>Setujui PO (PIN)</span>
+                              </button>
+                            </>
+                          )}
+
+                          {/* JIKA DISETUJUI ATAU SELESAI: Tombol Cetak Dokumen PO */}
+                          {(isApprovedWaitArrival || isCompleted) && (
+                            <button
+                              type="button"
+                              onClick={() => setPrintModalPo(po)}
+                              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] shadow-sm cursor-pointer flex items-center gap-1 active:scale-95 transition-all"
+                              title="Buka & Cetak Surat Pesanan PO Resmi"
+                            >
+                              <Printer className="w-3 h-3" />
+                              <span>🖨️ Cetak Surat Pesanan PO</span>
+                            </button>
+                          )}
+
+                          {/* JIKA DISETUJUI: Tombol Kirim WA ke Pabrik */}
+                          {isApprovedWaitArrival && (
+                            <button
+                              type="button"
+                              onClick={() => handleSendPoWA(po)}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow-sm cursor-pointer flex items-center gap-1 active:scale-95 transition-all"
+                              title="Kirim pesan rincian PO via WhatsApp ke Pabrik"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>💬 Kirim Pesan WA ke Pabrik</span>
+                            </button>
+                          )}
+
+                          {/* Validasi Barang Tiba jika belum SELESAI dan bukan DITOLAK */}
+                          {!isCompleted && !isRejected && (
+                            <button
+                              type="button"
+                              onClick={() => handleValidateArrival(po.id)}
+                              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-black text-[11px] shadow-sm transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+                              title="Validasi kedatangan barang pabrik dan tambah stok gudang"
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>Validasi Barang Tiba</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
         )}
-      </div>
+
+      {/* ========================================================
+          MODAL 1: OTORISASI SETUJUI PO DENGAN PIN (Default: 1234)
+          ======================================================== */}
+      {pinModalPo && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
+          <div className="bg-slate-900 border border-emerald-500/50 rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2 text-emerald-400">
+                <Key className="w-5 h-5" />
+                <h3 className="text-sm font-black text-white">
+                  Otorisasi Approval PO Restock Pabrik
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPinModalPo(null)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Ringkasan PO */}
+            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-400">Nomor PO:</span>
+                <span className="font-mono font-bold text-amber-400">{pinModalPo.poNumber}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-400">Prinsipal Tujuan:</span>
+                <span className="font-bold text-white">{pinModalPo.supplier}</span>
+              </div>
+              <div className="flex justify-between items-start">
+                <span className="text-slate-400">Rincian Barang:</span>
+                <div className="text-right font-mono text-cyan-300">
+                  {pinModalPo.items.map((it, idx) => (
+                    <div key={idx}>
+                      {it.productName} ({it.orderQty} {it.unit})
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="flex justify-between items-center pt-2 border-t border-slate-800/80">
+                <span className="text-slate-300 font-bold">Total Nilai PO:</span>
+                <span className="font-mono text-sm font-black text-rose-400">
+                  Rp {pinModalPo.totalAmount.toLocaleString('id-ID')}
+                </span>
+              </div>
+            </div>
+
+            {/* Form Input PIN */}
+            <form onSubmit={handleConfirmApproval} className="space-y-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                  Masukkan PIN Otorisasi Manajer:
+                </label>
+                <div className="relative">
+                  <input
+                    type="password"
+                    maxLength={6}
+                    autoFocus
+                    required
+                    value={pinInput}
+                    onChange={(e) => {
+                      setPinInput(e.target.value);
+                      setPinError(null);
+                    }}
+                    placeholder="Ketik 4-digit PIN (1234)"
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-center tracking-widest text-lg font-bold focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div className="flex items-center justify-between mt-1.5 text-[10.5px]">
+                  <span className="text-slate-400">Default PIN Otorisasi: <strong>1234</strong></span>
+                  <button
+                    type="button"
+                    onClick={() => setPinInput('1234')}
+                    className="text-emerald-400 hover:underline cursor-pointer font-bold"
+                  >
+                    Gunakan 1234
+                  </button>
+                </div>
+                {pinError && (
+                  <p className="text-xs text-rose-400 font-bold mt-1.5 flex items-center gap-1">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>{pinError}</span>
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPinModalPo(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black shadow-[0_0_15px_rgba(16,185,129,0.4)] cursor-pointer flex items-center gap-1.5 active:scale-95"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Setujui PO Resmi</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          MODAL 2: TOLAK PENGAJUAN PO
+          ======================================================== */}
+      {rejectModalPo && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
+          <div className="bg-slate-900 border border-rose-500/50 rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2 text-rose-400">
+                <X className="w-5 h-5" />
+                <h3 className="text-sm font-black text-white">
+                  Tolak Pengajuan PO Pabrik
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectModalPo(null)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300">
+              Apakah Anda yakin ingin menolak pengajuan <strong>{rejectModalPo.poNumber}</strong> ({rejectModalPo.supplier}) sebesar <strong>Rp {rejectModalPo.totalAmount.toLocaleString('id-ID')}</strong>?
+            </p>
+
+            <form onSubmit={handleConfirmReject} className="space-y-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                  Alasan Penolakan (Opsional / Info ke Gudang):
+                </label>
+                <textarea
+                  rows={2}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="Contoh: Kapasitas gudang penuh / Anggaran dialihkan ke pemeliharaan armada..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:border-rose-400 resize-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRejectModalPo(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-black shadow-[0_0_15px_rgba(244,63,94,0.4)] cursor-pointer flex items-center gap-1.5 active:scale-95"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Konfirmasi Tolak</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          MODAL 3: CETAK SURAT PESANAN PO RESMI
+          ======================================================== */}
+      {printModalPo && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-fadeIn overflow-y-auto">
+          <div className="bg-white text-slate-900 rounded-2xl max-w-2xl w-full shadow-2xl p-6 sm:p-8 space-y-6 my-auto print:m-0 print:p-0 print:shadow-none">
+            {/* Action Bar (Hidden on print) */}
+            <div className="flex items-center justify-between border-b pb-3 print:hidden">
+              <span className="text-xs font-black uppercase text-indigo-700 tracking-wider flex items-center gap-1.5">
+                <Printer className="w-4 h-4" />
+                <span>Dokumen Resmi Surat Pesanan (PO Pabrik)</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSendPoWA(printModalPo)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Kirim WA ke Pabrik</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak / Simpan PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintModalPo(null)}
+                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Printable Document Body */}
+            <div id="printable-po-document" className="space-y-5 text-xs text-slate-800">
+              {/* Header Letterhead */}
+              <div className="border-b-2 border-slate-900 pb-3 flex justify-between items-start">
+                <div>
+                  <h1 className="text-lg font-black tracking-wider text-slate-900 uppercase">
+                    PT ARGUS DISTRIBUSI LOGISTIK
+                  </h1>
+                  <p className="text-[11px] text-slate-600">
+                    Depo Pusat Distribusi AMDK & Consumer Goods Subang Raya
+                  </p>
+                  <p className="text-[10px] text-slate-500">
+                    Jl. Raya Logistik Subang No. 88 • Telp: (0260) 412345 • Email: procurement@argusdistribusi.co.id
+                  </p>
+                </div>
+                <div className="text-right">
+                  <div className="px-2.5 py-1 rounded bg-slate-900 text-white font-black text-xs uppercase tracking-widest inline-block">
+                    PURCHASE ORDER
+                  </div>
+                  <p className="text-[11px] font-mono font-bold mt-1 text-slate-900">
+                    No: {printModalPo.poNumber}
+                  </p>
+                </div>
+              </div>
+
+              {/* Order Info Grid */}
+              <div className="grid grid-cols-2 gap-4 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-500 block">Ditujukan Kepada Prinsipal:</span>
+                  <strong className="text-sm font-black text-slate-900 block">{printModalPo.supplier}</strong>
+                  <span className="text-[11px] text-slate-600">Divisi Penjualan & Distribusi AMDK</span>
+                </div>
+                <div className="text-right space-y-0.5">
+                  <div>
+                    <span className="text-slate-500">Tanggal Terbit: </span>
+                    <strong className="font-mono text-slate-900">{printModalPo.date}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Status PO: </span>
+                    <strong className="text-emerald-700 font-bold">
+                      {printModalPo.status}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Lokasi Penerimaan: </span>
+                    <strong className="text-slate-900">Gudang Utama Depo Argus</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Table Barang */}
+              <div>
+                <table className="w-full border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-800 text-white text-[11px]">
+                      <th className="p-2 text-center w-8">No</th>
+                      <th className="p-2 text-left">Deskripsi Produk / SKU</th>
+                      <th className="p-2 text-center w-24">Jumlah Order</th>
+                      <th className="p-2 text-right w-28">Harga HPP (Rp)</th>
+                      <th className="p-2 text-right w-32">Subtotal (Rp)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {printModalPo.items.map((it, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50">
+                        <td className="p-2 text-center font-mono">{idx + 1}</td>
+                        <td className="p-2">
+                          <strong className="text-slate-900 block">{it.productName}</strong>
+                          <span className="text-[10px] text-slate-500 font-mono">Kode SKU: {it.productId}</span>
+                        </td>
+                        <td className="p-2 text-center font-mono font-bold">
+                          {it.orderQty} {it.unit}
+                        </td>
+                        <td className="p-2 text-right font-mono">
+                          Rp {it.unitPrice.toLocaleString('id-ID')}
+                        </td>
+                        <td className="p-2 text-right font-mono font-bold text-slate-900">
+                          Rp {it.subtotal.toLocaleString('id-ID')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-900 font-bold bg-slate-50 text-xs">
+                      <td colSpan={4} className="p-2 text-right uppercase">
+                        Total Estimasi Nilai Kontrak PO:
+                      </td>
+                      <td className="p-2 text-right font-mono text-sm font-black text-slate-900">
+                        Rp {printModalPo.totalAmount.toLocaleString('id-ID')}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {/* Catatan Khusus */}
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs space-y-1">
+                <span className="font-bold text-amber-900 block">Catatan Logistik & Ketentuan Pengiriman:</span>
+                <p className="text-[11px] text-amber-800">
+                  {printModalPo.notes || 'Tabung galon kosong / koli tukar guling telah siap di loading dock depo. Mohon bawa Surat Jalan resmi dari pabrik saat pengiriman.'}
+                </p>
+                {printModalPo.etaNote && (
+                  <p className="text-[11px] text-amber-900 font-mono font-bold">
+                    Target ETA: {printModalPo.etaNote}
+                  </p>
+                )}
+              </div>
+
+              {/* Tanda Tangan */}
+              <div className="grid grid-cols-2 gap-8 pt-4 border-t border-slate-200 text-center text-xs">
+                <div>
+                  <span className="text-slate-500 block mb-12">Diajukan Oleh (Kepala Gudang):</span>
+                  <div className="font-bold text-slate-900 border-t border-dashed border-slate-400 pt-1 w-44 mx-auto">
+                    ( Bagian Gudang & Stok )
+                  </div>
+                </div>
+                <div>
+                  <span className="text-slate-500 block mb-2">Disetujui Oleh (Executive Manager):</span>
+                  <div className="p-2 bg-emerald-50 border border-emerald-300 rounded-lg inline-block text-[10px] text-emerald-800 font-mono mb-2">
+                    ✓ TERVERIFIKASI PIN DIGITAL<br />
+                    {printModalPo.approvedAt || 'Otorisasi Resmi'}
+                  </div>
+                  <div className="font-bold text-slate-900 border-t border-dashed border-slate-400 pt-1 w-44 mx-auto">
+                    ( {printModalPo.approvedBy || 'Executive Manager'} )
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+        {/* Modal Penerbitan PO Resmi Pabrik (Otoritas Manager) */}
+      {isDirectPoModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="w-full max-w-xl bg-slate-900 border-2 border-rose-500/80 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-100">
+            {/* Modal Header */}
+            <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/50 flex items-center justify-center shadow-[0_0_12px_rgba(244,63,94,0.35)]">
+                  <FileText className="w-5 h-5 font-black" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-white tracking-tight flex items-center gap-2">
+                    <span>Penerbitan PO Resmi Pabrik</span>
+                  </h3>
+                  <p className="text-[10.5px] text-slate-400">
+                    Otoritas langsung Executive Manager • Status: PO Diterbitkan
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                  ✓ Otoritas Sah Manager
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsDirectPoModalOpen(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Form Body */}
+            <form onSubmit={handlePublishDirectPO} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              {/* Notice Banner */}
+              <div className="p-3 rounded-xl bg-teal-950/30 border border-teal-500/40 text-[11px] text-teal-300 flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="font-bold text-teal-200">Alur Satu Pintu PO Pabrik:</strong>
+                  <p className="text-[10.5px] text-teal-300/90 mt-0.5">
+                    PO ini akan langsung berstatus <strong className="text-white">"PO Diterbitkan - Menunggu Kiriman Pabrik"</strong> dan otomatis tersinkronisasi ke modul <strong>Kepala Gudang</strong> pada tab <em>Rencana Barang Masuk (Inbound Manifest)</em> untuk siap diterima saat truk tiba.
+                  </p>
+                </div>
+              </div>
+
+              {/* 1. No. Referensi PO & Supplier */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-200 flex items-center justify-between">
+                    <span>No. Referensi PO *</span>
+                    <span className="text-[10px] text-rose-400 font-mono">Resmi</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={directPoForm.poNumber}
+                    onChange={(e) => setDirectPoForm({ ...directPoForm, poNumber: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono font-bold text-xs focus:outline-none focus:border-rose-400"
+                    placeholder="PO/JACS/202610/XXXX"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-200 flex items-center justify-between">
+                    <span>Supplier / Prinsipal Pabrik *</span>
+                    <span className="text-[10px] text-slate-400">Tujuan Order</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={directPoForm.supplier}
+                    onChange={(e) => setDirectPoForm({ ...directPoForm, supplier: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold text-xs focus:outline-none focus:border-rose-400"
+                    placeholder="Contoh: PT Tirta Investama (Aqua)"
+                  />
+                </div>
+              </div>
+
+              {/* 2. SKU Terpilih */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-200 flex items-center justify-between">
+                  <span>SKU Terpilih *</span>
+                  <span className="text-[10px] text-slate-400">Pilih dari Master Katalog</span>
+                </label>
+                <select
+                  value={directPoForm.productId}
+                  onChange={(e) => handleSelectDirectSku(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold text-xs focus:outline-none focus:border-rose-400 cursor-pointer"
+                >
+                  {products?.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      [{p.sku || p.id}] {p.name} — Sisa Stok: {p.stock} {p.unit} (HPP: Rp {(p.hpp || 15000).toLocaleString('id-ID')})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 3. Qty Order & Estimasi Biaya */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-200 flex items-center justify-between">
+                    <span>Qty Order *</span>
+                    <span className="text-[10px] text-cyan-400 font-mono">
+                      Satuan: {directPoForm.unit}
+                    </span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={directPoForm.qty}
+                      onChange={(e) => handleChangeDirectQty(parseInt(e.target.value) || 0)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono font-black text-sm focus:outline-none focus:border-rose-400"
+                    />
+                    <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-bold">
+                      {directPoForm.unit}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-200 flex items-center justify-between">
+                    <span>Estimasi Biaya Total (Rp) *</span>
+                    <span className="text-[10px] text-slate-400 font-normal">Kalkulasi Kontrak</span>
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2 text-xs text-slate-400 font-bold">Rp</span>
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={directPoForm.estimatedCost}
+                      onChange={(e) => setDirectPoForm({ ...directPoForm, estimatedCost: parseInt(e.target.value) || 0 })}
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-rose-300 font-mono font-black text-sm focus:outline-none focus:border-rose-400"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Info Kalkulasi HPP */}
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between text-[11px]">
+                <span className="text-slate-400">
+                  Estimasi HPP Satuan Tebus Pabrik:
+                </span>
+                <span className="font-mono font-bold text-cyan-300">
+                  Rp {directPoForm.qty > 0 ? Math.round(directPoForm.estimatedCost / directPoForm.qty).toLocaleString('id-ID') : 0} / {directPoForm.unit}
+                </span>
+              </div>
+
+              {/* 4. Estimasi Jadwal Truk & Catatan */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-200">
+                  Estimasi Jadwal Truk Pabrik (ETA) &amp; Instruksi Bongkar:
+                </label>
+                <input
+                  type="text"
+                  value={directPoForm.etaNote}
+                  onChange={(e) => setDirectPoForm({ ...directPoForm, etaNote: e.target.value })}
+                  placeholder="Contoh: Truk Wingbox Danone Masuk Pagi Jam 08:30 WIB"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-200 text-xs focus:outline-none focus:border-rose-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-200">
+                  Catatan Dokumen PO:
+                </label>
+                <textarea
+                  rows={2}
+                  value={directPoForm.notes}
+                  onChange={(e) => setDirectPoForm({ ...directPoForm, notes: e.target.value })}
+                  placeholder="Catatan resmi untuk principal pabrik dan staf gudang..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-200 text-xs focus:outline-none focus:border-rose-400 resize-none"
+                />
+              </div>
+
+              {/* Footer Summary & Action Buttons */}
+              <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px]">
+                <div className="text-left">
+                  <span className="text-slate-400 text-[10px] block">Status Penerbitan Langsung:</span>
+                  <span className="text-teal-300 font-mono font-bold">PO Diterbitkan - Menunggu Kiriman Pabrik</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-slate-400 text-[10px] block">Total Nilai PO:</span>
+                  <span className="font-mono text-base font-black text-rose-300">
+                    Rp {directPoForm.estimatedCost.toLocaleString('id-ID')}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsDirectPoModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-rose-600 via-pink-600 to-rose-500 hover:from-rose-500 hover:to-pink-500 text-white font-black text-xs shadow-[0_0_15px_rgba(244,63,94,0.4)] transition-all cursor-pointer flex items-center gap-2 active:scale-95"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Terbitkan PO Resmi Pabrik</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
     </div>
   );
 };

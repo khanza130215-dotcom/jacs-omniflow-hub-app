@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { MASTER_PRODUCTS, DRIVER_SETORAN, RECEIVABLES, CUSTOMER_MASTER, ARMADA_LIST, GALLON_CIRCULATION } from '../data/mockData';
-import { PosCartItem, DriverSetoranItem, ReceivableItem, OrderItem, CustomerMasterItem, ArmadaItem, ProductMasterItem, StoreRegistrationSubmission, KasirTransaction } from '../types';
+import { useOmniFlow } from '../context/OmniFlowContext';
+import { PosCartItem, ReceivableItem, OrderItem, CustomerMasterItem, ArmadaItem, ProductMasterItem, StoreRegistrationSubmission, KasirTransaction } from '../types';
 import { CustomerModal } from './CustomerModal';
 import { ProductModal } from './ProductModal';
 import { SpotOrderApprovalModal } from './SpotOrderApprovalModal';
@@ -52,8 +52,18 @@ interface KasirViewProps {
     cashReceived?: number;
     changeAmount?: number;
     deliveryType: 'pickup' | 'armada';
+    loadedOrderId?: string;
     newOrder?: OrderItem;
     newReceivable?: ReceivableItem;
+    notes?: string;
+    orderNotes?: string;
+    assetMutation?: {
+      badStockQty?: number;
+      assetKemasanQty?: number;
+      selisihAsetQty?: number;
+      notes?: string;
+    };
+    returnSummary?: string;
   }) => void;
   onCompleteTransaction?: (data: any) => void;
   handleCheckout?: () => void;
@@ -65,32 +75,44 @@ export const KasirView: React.FC<KasirViewProps> = ({
   onNavigateWhatsApp,
   prefillOrder,
   onClearPrefill,
-  orders = [],
-  customers = CUSTOMER_MASTER,
+  orders: propOrders,
+  customers: propCustomers,
   products: propProducts,
   onAddProduct,
   onAddCustomer,
   onAddOrder,
   onAddReceivable,
-  armadaList = ARMADA_LIST,
-  allowMultiDrop = false,
+  armadaList: propArmadaList,
+  allowMultiDrop: propAllowMultiDrop,
   onToggleMultiDrop,
-  storeSubmissions = [],
+  storeSubmissions: propStoreSubmissions,
   onApproveStoreSubmission,
   onRejectStoreSubmission,
   onApproveDriverOrder,
   onScheduleNextDrop,
-  kasirTransactions = [],
+  kasirTransactions: propKasirTransactions,
   onCompleteKasirTransaction,
   onCompleteTransaction,
   onShowToast,
   onLockSession,
 }) => {
+  const { state, dispatch } = useOmniFlow();
+  const orders = propOrders && propOrders.length > 0 ? propOrders : state.deliveryNotes;
+  const customers = propCustomers && propCustomers.length > 0 ? propCustomers : state.customers;
+  const productsList = propProducts && propProducts.length > 0 ? propProducts : state.products;
+  const armadaList = propArmadaList && propArmadaList.length > 0 ? propArmadaList : state.armada;
+  const allowMultiDrop = propAllowMultiDrop !== undefined ? propAllowMultiDrop : state.allowMultiDrop;
+  const storeSubmissions = propStoreSubmissions && propStoreSubmissions.length > 0 ? propStoreSubmissions : state.storeSubmissions;
+  const kasirTransactions = propKasirTransactions ?? state.invoices;
+  const gallonCirculation = state.gallonCirculation;
+  const driverSetorans = state.driverSetoran;
+  const receivables = state.piutang;
   const [activeTab, setActiveTab] = useState<'pos' | 'setoran' | 'riwayat'>('pos');
   const [gasSyncToast, setGasSyncToast] = useState<string | null>(null);
   const [isSavingToSheets, setIsSavingToSheets] = useState<boolean>(false);
   const [loadedOrderId, setLoadedOrderId] = useState<string | null>(null);
   const [showB2cPullModal, setShowB2cPullModal] = useState(false);
+  const [showPoTokoModal, setShowPoTokoModal] = useState(false);
   const [showStoreSubmissionsModal, setShowStoreSubmissionsModal] = useState(false);
   const [showSpotApprovalModal, setShowSpotApprovalModal] = useState(false);
   const [preselectedSpotOrderId, setPreselectedSpotOrderId] = useState<string | null>(null);
@@ -112,12 +134,35 @@ export const KasirView: React.FC<KasirViewProps> = ({
     (o) => o.deliveryStatus === 'MENUNGGU_APPROVAL_ADMIN'
   ).length;
 
-  // Products List State & Add SKU Modal
-  const [productsList, setProductsList] = useState<ProductMasterItem[]>(propProducts || MASTER_PRODUCTS);
+  // Daftar PO Toko Terverifikasi (Kepala Toko) yang menunggu validasi pembayaran & potong stok resmi di Kasir
+  // Tetap muncul meskipun Kepala Gudang sudah menerbitkan Surat Jalan (sjIssued) selama belum diselesaikan Kasir (!isKasirSettled)
+  const poTokoVerifiedOrders = orders.filter(
+    (o) =>
+      !o.isKasirSettled &&
+      (o.deliveryStatus === 'PO Toko Terverifikasi' ||
+        o.status === 'PO Toko Terverifikasi' ||
+        Boolean(o.allocatedQtyApplied) ||
+        Boolean(o.orderNotes?.includes('[PO Toko Terverifikasi]')))
+  );
+
+  // Add SKU Modal & Scan State
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [isCatalogModalOpen, setIsCatalogModalOpen] = useState(false);
   const [barcodeInput, setBarcodeInput] = useState('');
-  const [scanUomMode, setScanUomMode] = useState<'eceran' | 'karton'>('eceran');
+  const [scanUomMode, setScanUomMode] = useState<'karton' | 'eceran'>('karton');
+  const [orderNotes, setOrderNotes] = useState<string>('');
+  // Mutasi Retur Barang & Aset Logistik (Kemasan Putar / Bad Stock)
+  const [b2bMutation, setB2bMutation] = useState<{
+    badStockQty: number; // Field 1: Retur Bad Stock / Barang Rusak (Dus/Koli)
+    assetKemasanQty: number; // Field 2: Aset Kemasan Kembali (Palet / Krat / Galon)
+    selisihAsetQty: number; // Field 3: Titipan / Selisih Aset Toko
+    notes?: string;
+  }>({
+    badStockQty: 0,
+    assetKemasanQty: 0,
+    selisihAsetQty: 0,
+    notes: '',
+  });
   const [emptyReturns, setEmptyReturns] = useState<{
     galon19L: number;
     kratBotol: number;
@@ -170,12 +215,6 @@ export const KasirView: React.FC<KasirViewProps> = ({
     setPrintDocType('surat_jalan');
     setShowPrintModal(true);
   };
-
-  useEffect(() => {
-    if (propProducts) {
-      setProductsList(propProducts);
-    }
-  }, [propProducts]);
 
   // Offline Engine State: status jaringan dan jumlah transaksi tertunda
   const [isOnline, setIsOnline] = useState<boolean>(() => {
@@ -283,19 +322,9 @@ export const KasirView: React.FC<KasirViewProps> = ({
       if (!matchName && !matchId && !matchCat) return false;
     }
     if (catalogCategory === 'Semua') return true;
-    if (catalogCategory === '💧 Air & Minuman') return prod.parentCategory === 'AIR_MINUM' || prod.category.includes('Galon') || prod.category.includes('Botol') || prod.category.includes('Cup');
-    if (catalogCategory === '🌾 FMCG Sembako') return prod.parentCategory === 'FMCG_FOOD' || prod.category.includes('Beras') || prod.category.includes('Minyak') || prod.category.includes('Telur');
-    if (catalogCategory === '🧼 FMCG Homecare') return prod.parentCategory === 'FMCG_NON_FOOD' || prod.category.includes('Sabun') || prod.category.includes('Deterjen');
-    if (catalogCategory === '📦 Non-FMCG Logistik') return prod.parentCategory === 'NON_FMCG_LOGISTIK' || prod.category.includes('Dispenser') || prod.category.includes('Pompa') || prod.category.includes('Rak');
-    const cat = prod.category.toLowerCase();
-    if (catalogCategory === 'Galon 19L') return cat.includes('galon');
-    if (catalogCategory === 'Kemasan Botol / Dus') return cat.includes('botol') || cat.includes('dus') || cat.includes('karton');
-    if (catalogCategory === 'Kemasan Gelas / Cup') return cat.includes('cup') || cat.includes('gelas');
-    if (catalogCategory === 'Aksesoris & Peralatan') return cat.includes('aksesoris') || cat.includes('alat') || cat.includes('peralatan') || cat.includes('pompa') || cat.includes('rak');
-    if (catalogCategory === 'Sanitasi & Tisu') return cat.includes('sanitasi') || cat.includes('tisu') || cat.includes('segel');
-    if (catalogCategory === 'Lainnya') {
-      return !cat.includes('galon') && !cat.includes('botol') && !cat.includes('cup') && !cat.includes('dus') && !cat.includes('alat') && !cat.includes('sanitasi');
-    }
+    if (prod.category === catalogCategory) return true;
+    if (catalogCategory === 'Food & Beverages' && (prod.category.includes('Food') || prod.parentCategory === 'AIR_MINUM' || prod.parentCategory === 'FMCG_FOOD')) return true;
+    if (catalogCategory === 'Non-Food & Personal Care' && (prod.category.includes('Non-Food') || prod.parentCategory === 'FMCG_NON_FOOD')) return true;
     return prod.category === catalogCategory;
   });
 
@@ -645,7 +674,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
     }, 3500);
   };
 
-  // Handle prefill order when passed from OrderView or App
+  // Handle prefill order when passed from OrderView or App or PO Toko Queue
   const loadOrderIntoCart = (ord: OrderItem) => {
     setCustomerName(ord.customerName);
     setCustomerPhone(ord.phone || '');
@@ -676,6 +705,15 @@ export const KasirView: React.FC<KasirViewProps> = ({
     }
     if (ord.deliveryStatus === 'MENUNGGU_DRIVER' || ord.deliveryStatus === 'Dalam Pengiriman' || ord.driver) {
       setDeliveryType('armada');
+    } else {
+      setDeliveryType('depo');
+    }
+
+    // Validasi & Sinkronisasi Metode Pembayaran (Tunai / Bayar Tempo)
+    if (ord.paymentMethod === 'Tempo' || ord.paymentStatus === 'Tempo / Hutang') {
+      setPaymentMethod('Bayar Tempo');
+    } else {
+      setPaymentMethod('Tunai');
     }
 
     const scheme: 'Refill Tukar' | 'Beli Putus (+Rp 45.000)' | 'Pinjam Deposit (+Rp 35.000)' =
@@ -685,33 +723,57 @@ export const KasirView: React.FC<KasirViewProps> = ({
         ? 'Pinjam Deposit (+Rp 35.000)'
         : 'Refill Tukar';
 
-    const basePrice = ord.priceTier === 'Pangkalan' ? 18500 : ord.priceTier === 'Toko' ? 19500 : 21000;
-    const finalPrice =
-      scheme === 'Beli Putus (+Rp 45.000)'
-        ? basePrice + 45000
-        : scheme === 'Pinjam Deposit (+Rp 35.000)'
-        ? basePrice + 35000
-        : basePrice;
+    if (ord.orderItems && ord.orderItems.length > 0) {
+      const newCart: PosCartItem[] = ord.orderItems.map((oi, index) => {
+        const prod = productsList.find(
+          (p) => p.id === oi.productId || p.name.toLowerCase() === oi.productName.toLowerCase()
+        );
+        const isGalonRefill = prod?.category?.toLowerCase().includes('galon') || oi.productName.toLowerCase().includes('galon');
+        return {
+          id: `cart-order-${ord.id}-${index}`,
+          productId: oi.productId || prod?.id || `PRD-CUSTOM-${index}`,
+          name: oi.productName,
+          category: prod?.category || 'Minuman & FMCG',
+          unit: oi.unit || prod?.mainUnit || 'Dus',
+          unitPrice: oi.price,
+          qty: oi.qty,
+          subtotal: oi.subtotal || oi.price * oi.qty,
+          isGalonRefill,
+          gallonScheme: scheme,
+          emptyGallonsReturned: isGalonRefill ? oi.qty : 0,
+        };
+      });
+      setCart(newCart);
+    } else {
+      const basePrice = ord.priceTier === 'Pangkalan' ? 18500 : ord.priceTier === 'Toko' ? 19500 : 21000;
+      const finalPrice =
+        scheme === 'Beli Putus (+Rp 45.000)'
+          ? basePrice + 45000
+          : scheme === 'Pinjam Deposit (+Rp 35.000)'
+          ? basePrice + 35000
+          : basePrice;
 
-    const newCart: PosCartItem[] = [
-      {
-        id: `cart-order-${ord.id}`,
-        productId: 'PRD-01',
-        name: `Aqua 19L (${ord.customerType || 'B2C Warga'})`,
-        category: 'Galon 19L',
-        unit: 'Tabung',
-        unitPrice: finalPrice,
-        qty: ord.totalGalon || 1,
-        subtotal: (ord.totalGalon || 1) * finalPrice,
-        isGalonRefill: true,
-        gallonScheme: scheme,
-        emptyGallonsReturned: ord.emptyGallonsReturned !== undefined ? ord.emptyGallonsReturned : ord.totalGalon,
-      },
-    ];
+      const newCart: PosCartItem[] = [
+        {
+          id: `cart-order-${ord.id}`,
+          productId: 'PRD-01',
+          name: `Aqua 19L (${ord.customerType || 'B2C Warga'})`,
+          category: 'Galon 19L',
+          unit: 'Tabung',
+          unitPrice: finalPrice,
+          qty: ord.totalGalon || 1,
+          subtotal: (ord.totalGalon || 1) * finalPrice,
+          isGalonRefill: true,
+          gallonScheme: scheme,
+          emptyGallonsReturned: ord.emptyGallonsReturned !== undefined ? ord.emptyGallonsReturned : ord.totalGalon,
+        },
+      ];
+      setCart(newCart);
+    }
 
-    setCart(newCart);
     setCashReceived(Math.max(50000, Math.ceil(ord.totalAmount / 50000) * 50000));
     setShowB2cPullModal(false);
+    setShowPoTokoModal(false);
   };
 
   useEffect(() => {
@@ -720,9 +782,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
     }
   }, [prefillOrder]);
 
-  // Setoran & Pelunasan State
-  const [driverSetorans, setDriverSetorans] = useState<DriverSetoranItem[]>(DRIVER_SETORAN);
-  const [receivables, setReceivables] = useState<ReceivableItem[]>(RECEIVABLES);
+  // Pencarian Faktur Setoran & Pelunasan
   const [searchInvoice, setSearchInvoice] = useState('');
 
   // Helper to calculate subtotal with shortage fee logic
@@ -757,22 +817,49 @@ export const KasirView: React.FC<KasirViewProps> = ({
   const changeAmount = paymentMethod === 'Bayar Tempo' ? 0 : cashReceived - grandTotal;
   const isCashSufficient = paymentMethod === 'Bayar Tempo' ? true : cashReceived >= grandTotal;
 
-  const handleAddToCart = (product: ProductMasterItem, targetUom?: string) => {
+  const handleAddToCart = (product: ProductMasterItem, targetUom?: string, forceKartonMode?: boolean) => {
+    const mainPackaging = product.packaging || (product.uomLevels && product.uomLevels.length > 0 ? product.uomLevels[0].unit : 'Karton');
+    const smallUnit = (product.unit && product.unit !== 'Karton/Dus' && product.unit !== 'Dus' && product.unit !== 'Karton')
+      ? (product.selectedUom || product.unit)
+      : 'Pcs';
+    const multiplier = (product.packaging_multiplier && product.packaging_multiplier > 0)
+      ? product.packaging_multiplier
+      : ((product.uomLevels && product.uomLevels[0]?.conversionRatio) || 1);
+
     const hasHigherLevel = product.uomLevels && product.uomLevels.length > 0;
     const higherLevel = hasHigherLevel ? product.uomLevels![0] : null;
-    const isHigherUom = Boolean(targetUom && higherLevel && targetUom === higherLevel.unit);
-    const activeUom = isHigherUom ? higherLevel!.unit : (product.selectedUom || product.unit);
 
-    let applicablePrice = getProductUnitPriceForCustomer(product, selectedCustomer);
-    if (isHigherUom && higherLevel) {
-      if (selectedCustomer?.priceTier === 'Pangkalan' && higherLevel.pricePangkalan > 0) {
-        applicablePrice = higherLevel.pricePangkalan;
-      } else if (selectedCustomer?.priceTier === 'Toko' && higherLevel.priceToko > 0) {
-        applicablePrice = higherLevel.priceToko;
-      } else if (higherLevel.priceRetail > 0) {
-        applicablePrice = higherLevel.priceRetail;
+    const isHigherUom = forceKartonMode !== undefined
+      ? forceKartonMode
+      : targetUom !== undefined
+      ? Boolean(targetUom === mainPackaging || targetUom === 'Karton' || targetUom === 'Dus' || (higherLevel && targetUom === higherLevel.unit))
+      : (scanUomMode === 'karton');
+
+    const activeUom = isHigherUom ? mainPackaging : smallUnit;
+
+    let applicablePrice: number;
+    if (product.price_distributor && product.price_distributor > 0) {
+      if (isHigherUom) {
+        applicablePrice = product.price_distributor;
       } else {
-        applicablePrice = applicablePrice * higherLevel.conversionRatio;
+        applicablePrice = Math.round(product.price_distributor / (multiplier > 0 ? multiplier : 1));
+      }
+    } else {
+      let basePrice = getProductUnitPriceForCustomer(product, selectedCustomer);
+      if (isHigherUom && higherLevel) {
+        if (selectedCustomer?.priceTier === 'Pangkalan' && higherLevel.pricePangkalan > 0) {
+          applicablePrice = higherLevel.pricePangkalan;
+        } else if (selectedCustomer?.priceTier === 'Toko' && higherLevel.priceToko > 0) {
+          applicablePrice = higherLevel.priceToko;
+        } else if (higherLevel.priceRetail > 0) {
+          applicablePrice = higherLevel.priceRetail;
+        } else {
+          applicablePrice = basePrice * higherLevel.conversionRatio;
+        }
+      } else if (isHigherUom) {
+        applicablePrice = basePrice * multiplier;
+      } else {
+        applicablePrice = basePrice;
       }
     }
 
@@ -810,7 +897,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
           parentCategory: product.parentCategory,
           unit: activeUom,
           selectedUom: activeUom as any,
-          uomMultiplier: isHigherUom ? higherLevel!.conversionRatio : 1,
+          uomMultiplier: isHigherUom ? multiplier : 1,
           unitPrice: applicablePrice,
           qty: 1,
           subtotal: applicablePrice,
@@ -842,23 +929,42 @@ export const KasirView: React.FC<KasirViewProps> = ({
         const prod = productsList.find((p) => p.id === item.productId);
         if (!prod) return item;
 
+        const mainPackaging = prod.packaging || (prod.uomLevels && prod.uomLevels.length > 0 ? prod.uomLevels[0].unit : 'Karton');
+        const multiplier = (prod.packaging_multiplier && prod.packaging_multiplier > 0)
+          ? prod.packaging_multiplier
+          : ((prod.uomLevels && prod.uomLevels[0]?.conversionRatio) || 1);
         const hasHigherLevel = prod.uomLevels && prod.uomLevels.length > 0;
         const higherLevel = hasHigherLevel ? prod.uomLevels![0] : null;
-        const isHigher = Boolean(higherLevel && newUom === higherLevel.unit);
+        const isHigher = Boolean(
+          newUom === mainPackaging ||
+          newUom === 'Karton' ||
+          newUom === 'Dus' ||
+          (higherLevel && newUom === higherLevel.unit)
+        );
 
-        let newUnitPrice = getProductUnitPriceForCustomer(prod, selectedCustomer);
-        let multiplier = 1;
-
-        if (isHigher && higherLevel) {
-          multiplier = higherLevel.conversionRatio;
-          if (selectedCustomer?.priceTier === 'Pangkalan' && higherLevel.pricePangkalan > 0) {
-            newUnitPrice = higherLevel.pricePangkalan;
-          } else if (selectedCustomer?.priceTier === 'Toko' && higherLevel.priceToko > 0) {
-            newUnitPrice = higherLevel.priceToko;
-          } else if (higherLevel.priceRetail > 0) {
-            newUnitPrice = higherLevel.priceRetail;
+        let newUnitPrice: number;
+        if (prod.price_distributor && prod.price_distributor > 0) {
+          if (isHigher) {
+            newUnitPrice = prod.price_distributor;
           } else {
-            newUnitPrice = newUnitPrice * higherLevel.conversionRatio;
+            newUnitPrice = Math.round(prod.price_distributor / (multiplier > 0 ? multiplier : 1));
+          }
+        } else {
+          let basePrice = getProductUnitPriceForCustomer(prod, selectedCustomer);
+          if (isHigher && higherLevel) {
+            if (selectedCustomer?.priceTier === 'Pangkalan' && higherLevel.pricePangkalan > 0) {
+              newUnitPrice = higherLevel.pricePangkalan;
+            } else if (selectedCustomer?.priceTier === 'Toko' && higherLevel.priceToko > 0) {
+              newUnitPrice = higherLevel.priceToko;
+            } else if (higherLevel.priceRetail > 0) {
+              newUnitPrice = higherLevel.priceRetail;
+            } else {
+              newUnitPrice = basePrice * higherLevel.conversionRatio;
+            }
+          } else if (isHigher) {
+            newUnitPrice = basePrice * multiplier;
+          } else {
+            newUnitPrice = basePrice;
           }
         }
 
@@ -874,7 +980,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
           ...item,
           unit: newUom,
           selectedUom: newUom as any,
-          uomMultiplier: multiplier,
+          uomMultiplier: isHigher ? multiplier : 1,
           unitPrice: newUnitPrice,
           subtotal: itemSub,
           shortageFee: fee,
@@ -887,7 +993,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
     if (onAddProduct) {
       onAddProduct(newProduct);
     } else {
-      setProductsList((prev) => [newProduct, ...prev]);
+      dispatch({ type: 'ADD_PRODUCT', payload: newProduct });
     }
     // Automatically load newly added SKU to cart
     handleAddToCart(newProduct);
@@ -900,20 +1006,22 @@ export const KasirView: React.FC<KasirViewProps> = ({
     const q = qRaw.toLowerCase();
     const qClean = q.replace(/[^a-z0-9]/g, '');
 
-    // 1. Exact match on SKU, Barcode, or Product ID
+    // 1. Exact match on SKU, Barcode, SKU Code, or Product ID
     let matched = productsList.find(
       (p) =>
         (p.sku && (p.sku.toLowerCase() === q || p.sku.toLowerCase().replace(/[^a-z0-9]/g, '') === qClean)) ||
+        (p.sku_code && (p.sku_code.toLowerCase() === q || p.sku_code.toLowerCase().replace(/[^a-z0-9]/g, '') === qClean)) ||
         (p.barcode && (p.barcode.toLowerCase() === q || p.barcode.toLowerCase().replace(/[^a-z0-9]/g, '') === qClean)) ||
         p.id.toLowerCase() === q ||
         p.id.toLowerCase().replace(/[^a-z0-9]/g, '') === qClean
     );
 
-    // 2. Starts with SKU, Barcode, or Product ID
+    // 2. Starts with SKU, SKU Code, Barcode, or Product ID
     if (!matched) {
       matched = productsList.find(
         (p) =>
           (p.sku && p.sku.toLowerCase().startsWith(q)) ||
+          (p.sku_code && p.sku_code.toLowerCase().startsWith(q)) ||
           (p.barcode && p.barcode.toLowerCase().startsWith(q)) ||
           p.id.toLowerCase().startsWith(q)
       );
@@ -924,9 +1032,9 @@ export const KasirView: React.FC<KasirViewProps> = ({
       matched = productsList.find((p) => p.name.toLowerCase().includes(q));
     }
 
-    // 4. Check if matched against Sirkulasi Wadah & Tabung Aset (GALLON_CIRCULATION)
+    // 4. Check if matched against Sirkulasi Wadah & Tabung Aset (gallonCirculation)
     if (!matched) {
-      const circMatch = GALLON_CIRCULATION.find(
+      const circMatch = gallonCirculation.find(
         (c) =>
           (c.sku && (c.sku.toLowerCase() === q || c.sku.toLowerCase().replace(/[^a-z0-9]/g, '') === qClean)) ||
           (c.barcode && (c.barcode.toLowerCase() === q || c.barcode.toLowerCase().replace(/[^a-z0-9]/g, '') === qClean)) ||
@@ -990,10 +1098,13 @@ export const KasirView: React.FC<KasirViewProps> = ({
     }
 
     if (matched) {
-      const targetUom = scanUomMode === 'karton'
-        ? (matched.uomLevels && matched.uomLevels.length > 0 ? matched.uomLevels[0].unit : 'Dus')
-        : (matched.selectedUom || matched.unit);
-      handleAddToCart(matched, targetUom);
+      const isKartonMode = scanUomMode === 'karton';
+      const mainPackaging = matched.packaging || (matched.uomLevels && matched.uomLevels.length > 0 ? matched.uomLevels[0].unit : 'Karton');
+      const smallUnit = (matched.unit && matched.unit !== 'Karton/Dus' && matched.unit !== 'Dus' && matched.unit !== 'Karton')
+        ? (matched.selectedUom || matched.unit)
+        : 'Pcs';
+      const targetUom = isKartonMode ? mainPackaging : smallUnit;
+      handleAddToCart(matched, targetUom, isKartonMode);
       const warn = calculateStockWarning(matched);
       setBarcodeInput('');
       setTimeout(() => {
@@ -1005,19 +1116,23 @@ export const KasirView: React.FC<KasirViewProps> = ({
           setRecentScanWarning((prev: StockWarningDetail | null) => (prev?.product.id === matched!.id ? null : prev));
         }, 7000);
       }
+      const physicalStock = matched.stock_warehouse ?? matched.stock;
+      const allocatedQty = matched.allocatedStock || 0;
+      const availableQty = matched.availableStock ?? Math.max(0, physicalStock - allocatedQty);
+      const warehouseStockDisplay = availableQty.toLocaleString('id-ID');
       if (warn.status === 'critical') {
         setBarcodeFeedback({
-          text: `🚨 ${matched.name} ditambahkan! PERINGATAN: STOK KRITIS (Sisa: ${warn.currentStock} ${matched.unit} • <=10%)!`,
+          text: `🚨 ${matched.name} ditambahkan (${targetUom})! STOK KRITIS (Siap Jual: ${warehouseStockDisplay} | Fisik: ${physicalStock} | Alloc: ${allocatedQty})!`,
           type: 'error',
         });
       } else if (warn.status === 'warning') {
         setBarcodeFeedback({
-          text: `⚠️ ${matched.name} ditambahkan! STOK MENIPIS (<30%)! Sisa: ${warn.currentStock} ${matched.unit}`,
+          text: `⚠️ ${matched.name} ditambahkan (${targetUom})! STOK MENIPIS (Siap Jual: ${warehouseStockDisplay} | Fisik: ${physicalStock})`,
           type: 'error',
         });
       } else {
         setBarcodeFeedback({
-          text: `✅ ${matched.name} berhasil ditambahkan ke keranjang`,
+          text: `✅ ${matched.name} (${targetUom}) ditambahkan (Siap Jual: ${warehouseStockDisplay} ${mainPackaging} | Fisik: ${physicalStock})`,
           type: 'success',
         });
       }
@@ -1032,17 +1147,20 @@ export const KasirView: React.FC<KasirViewProps> = ({
   };
 
   const handleUpdateQty = (cartId: string, delta: number) => {
-    // Cek jika penambahan kuantitas mendekati atau melebihi sisa stok fisik
+    // Cek jika penambahan kuantitas mendekati atau melebihi sisa stok siap jual / fisik
     const targetItem = cart.find((i) => i.id === cartId);
     if (targetItem && delta > 0) {
       const prod = productsList.find(
         (p) => p.id === targetItem.productId || p.name.toLowerCase() === targetItem.name.toLowerCase()
       );
-      if (prod && targetItem.qty + delta > prod.stock) {
-        const warningMsg = `⚠️ Peringatan: Qty pesanan (${targetItem.qty + delta}) melebihi sisa stok fisik depo (${prod.stock} ${prod.unit})!`;
-        setGasSyncToast(warningMsg);
-        if (onShowToast) onShowToast(warningMsg);
-        setTimeout(() => setGasSyncToast(null), 3500);
+      if (prod) {
+        const availableQty = prod.availableStock ?? Math.max(0, prod.stock - (prod.allocatedStock || 0));
+        if (!loadedOrderId && targetItem.qty + delta > availableQty) {
+          const warningMsg = `⚠️ Peringatan: Qty (${targetItem.qty + delta}) melebihi Siap Jual (${availableQty} ${prod.unit}, Fisik: ${prod.stock}, Allocated: ${prod.allocatedStock || 0})!`;
+          setGasSyncToast(warningMsg);
+          if (onShowToast) onShowToast(warningMsg);
+          setTimeout(() => setGasSyncToast(null), 3500);
+        }
       }
     }
 
@@ -1091,7 +1209,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
     setCart((prev) =>
       prev.map((item) => {
         if (item.id !== cartId) return item;
-        const baseProduct = MASTER_PRODUCTS.find((p) => p.id === item.productId);
+        const baseProduct = productsList.find((p) => p.id === item.productId);
         const basePrice = baseProduct ? baseProduct.priceRetail : 21000;
         let adjustedPrice = basePrice;
         let returned = item.emptyGallonsReturned;
@@ -1192,6 +1310,19 @@ export const KasirView: React.FC<KasirViewProps> = ({
   const handleClearCart = () => {
     setCart([]);
     setDiscountValue(0);
+    setOrderNotes('');
+    setB2bMutation({
+      badStockQty: 0,
+      assetKemasanQty: 0,
+      selisihAsetQty: 0,
+      notes: '',
+    });
+    setEmptyReturns({
+      galon19L: 0,
+      kratBotol: 0,
+      tabungGas: 0,
+      palet: 0,
+    });
   };
 
   const handleQuickCash = (amount: number) => {
@@ -1380,6 +1511,21 @@ export const KasirView: React.FC<KasirViewProps> = ({
         time: `${new Date().getHours().toString().padStart(2, '0')}:${new Date().getMinutes().toString().padStart(2, '0')} WIB`,
         hasCreditWarning: paymentMethod === 'Bayar Tempo',
         creditWarningNote: paymentMethod === 'Bayar Tempo' ? 'Nota Tempo Baru Toko (Jatuh tempo 7 hari)' : undefined,
+        notes: orderNotes.trim() || undefined,
+        orderNotes: orderNotes.trim() || undefined,
+        assetMutation: (b2bMutation.badStockQty > 0 || b2bMutation.assetKemasanQty > 0 || b2bMutation.selisihAsetQty !== 0)
+          ? {
+              badStockQty: b2bMutation.badStockQty,
+              assetKemasanQty: b2bMutation.assetKemasanQty,
+              selisihAsetQty: b2bMutation.selisihAsetQty,
+              notes: b2bMutation.notes?.trim() || undefined,
+            }
+          : undefined,
+        returnSummary: [
+          b2bMutation.badStockQty > 0 ? `Retur BS: ${b2bMutation.badStockQty} Dus/Koli` : '',
+          b2bMutation.assetKemasanQty > 0 ? `Aset Kembali: ${b2bMutation.assetKemasanQty} Unit` : '',
+          b2bMutation.selisihAsetQty !== 0 ? `Selisih Aset: ${b2bMutation.selisihAsetQty > 0 ? '+' : ''}${b2bMutation.selisihAsetQty} Unit` : '',
+        ].filter(Boolean).join(' • ') || undefined,
       };
 
       if (!onCompleteKasirTransaction && onAddOrder) {
@@ -1387,8 +1533,15 @@ export const KasirView: React.FC<KasirViewProps> = ({
       }
     }
 
-    if (selectedCustomer && emptyReturns.galon19L > 0) {
-      selectedCustomer.emptyGallonDebt = Math.max(0, (selectedCustomer.emptyGallonDebt || 0) - emptyReturns.galon19L);
+    if (selectedCustomer && (emptyReturns.galon19L > 0 || b2bMutation.assetKemasanQty > 0)) {
+      const deduction = b2bMutation.assetKemasanQty > 0 ? b2bMutation.assetKemasanQty : emptyReturns.galon19L;
+      dispatch({
+        type: 'UPDATE_CUSTOMER',
+        payload: {
+          ...selectedCustomer,
+          emptyGallonDebt: Math.max(0, (selectedCustomer.emptyGallonDebt || 0) - deduction),
+        },
+      });
     }
 
     const finalCustName = selectedCustomer ? selectedCustomer.name : (customerName.trim() || 'Pelanggan Langsung (Walk-In)');
@@ -1398,6 +1551,21 @@ export const KasirView: React.FC<KasirViewProps> = ({
     const finalCashVal = paymentMethod === 'Tunai' ? cashReceived : grandTotal;
     const finalChangeVal = paymentMethod === 'Tunai' ? Math.max(0, changeAmount) : 0;
     const finalDiscountLabel = calculatedDiscount > 0 ? (discountMode === 'percent' ? `${discountValue}%` : 'Nominal') : undefined;
+
+    const mutationSummary = [
+      b2bMutation.badStockQty > 0 ? `Retur BS: ${b2bMutation.badStockQty} Dus/Koli` : '',
+      b2bMutation.assetKemasanQty > 0 ? `Aset Kembali: ${b2bMutation.assetKemasanQty} Unit` : '',
+      b2bMutation.selisihAsetQty !== 0 ? `Selisih Aset: ${b2bMutation.selisihAsetQty > 0 ? '+' : ''}${b2bMutation.selisihAsetQty} Unit` : '',
+    ].filter(Boolean).join(' • ') || undefined;
+
+    const activeAssetMutation = (b2bMutation.badStockQty > 0 || b2bMutation.assetKemasanQty > 0 || b2bMutation.selisihAsetQty !== 0)
+      ? {
+          badStockQty: b2bMutation.badStockQty,
+          assetKemasanQty: b2bMutation.assetKemasanQty,
+          selisihAsetQty: b2bMutation.selisihAsetQty,
+          notes: b2bMutation.notes?.trim() || undefined,
+        }
+      : undefined;
 
     // Buat data struk & transaksi lengkap baru
     const newTransaction: KasirTransaction = {
@@ -1420,6 +1588,10 @@ export const KasirView: React.FC<KasirViewProps> = ({
       timestamp: Date.now(),
       deliveryType: deliveryType === 'armada' ? 'armada' : 'pickup',
       cartItems: [...cart],
+      notes: orderNotes.trim() || undefined,
+      orderNotes: orderNotes.trim() || undefined,
+      assetMutation: activeAssetMutation,
+      returnSummary: mutationSummary,
     };
 
     // 1. Tampilkan indikator loading putar "Menyimpan ke Google Sheets..."
@@ -1544,47 +1716,40 @@ export const KasirView: React.FC<KasirViewProps> = ({
       }, 4500);
     }
 
-    // Langsung potong stok produk pada tampilan kasir lokal secara instan
-    setProductsList((prev) =>
-      prev.map((prod) => {
-        const cartItem = cart.find(
-          (c) => c.productId === prod.id || c.name.trim().toLowerCase() === prod.name.trim().toLowerCase()
-        );
-        if (cartItem) {
-          return {
-            ...prod,
-            stock: Math.max(0, prod.stock - cartItem.qty),
-          };
-        }
-        return prod;
-      })
-    );
-
     setIsSavingToSheets(false);
     // Tampilkan struk pembayaran/thermal receipt (58mm/80mm) tetap berjalan normal
     setShowThermalReceipt(true);
 
-    // 3. Simpan ke riwayat transaksi lokal SETELAH sinkronisasi ke GAS selesai ditunggu
+    // 3. Simpan ke riwayat transaksi & potong stok fisik resmi secara atomic via OmniFlowContext
+    const trxPayload = {
+      trxId,
+      customerName: finalCustName,
+      customerType: finalCustType,
+      customerPhone: finalPhone,
+      deliveryAddress: finalAddress,
+      cart: [...cart],
+      paymentMethod,
+      grandTotal,
+      subtotal,
+      discountAmount: calculatedDiscount,
+      discountLabel: finalDiscountLabel,
+      ppnAmount: isPpnActive ? ppnAmount : 0,
+      cashReceived: finalCashVal,
+      changeAmount: finalChangeVal,
+      deliveryType: (deliveryType === 'armada' ? 'armada' : 'pickup') as 'pickup' | 'armada',
+      newOrder,
+      newReceivable,
+      notes: orderNotes.trim() || undefined,
+      orderNotes: orderNotes.trim() || undefined,
+      assetMutation: activeAssetMutation,
+      returnSummary: mutationSummary,
+      loadedOrderId: loadedOrderId || undefined,
+    };
+
     if (onCompleteKasirTransaction) {
-      onCompleteKasirTransaction({
-        trxId,
-        customerName: finalCustName,
-        customerType: finalCustType,
-        customerPhone: finalPhone,
-        deliveryAddress: finalAddress,
-        cart: [...cart],
-        paymentMethod,
-        grandTotal,
-        subtotal,
-        discountAmount: calculatedDiscount,
-        discountLabel: finalDiscountLabel,
-        ppnAmount: isPpnActive ? ppnAmount : 0,
-        cashReceived: finalCashVal,
-        changeAmount: finalChangeVal,
-        deliveryType: deliveryType === 'armada' ? 'armada' : 'pickup',
-        newOrder,
-        newReceivable,
-      });
+      onCompleteKasirTransaction(trxPayload);
+    } else {
+      dispatch({ type: 'COMPLETE_KASIR_TRANSACTION', payload: trxPayload });
     }
 
     setViewingReceiptTx(newTransaction);
@@ -1599,6 +1764,19 @@ export const KasirView: React.FC<KasirViewProps> = ({
     setBarcodeInput('');
     setBarcodeFeedback(null);
     setCatalogSearch('');
+    setOrderNotes('');
+    setB2bMutation({
+      badStockQty: 0,
+      assetKemasanQty: 0,
+      selisihAsetQty: 0,
+      notes: '',
+    });
+    setEmptyReturns({
+      galon19L: 0,
+      kratBotol: 0,
+      tabungGas: 0,
+      palet: 0,
+    });
 
     // 2. Reset input uang bayar kembali ke 0 / kosong, serta reset diskon dan PPN.
     setCashReceived(0);
@@ -1673,16 +1851,30 @@ export const KasirView: React.FC<KasirViewProps> = ({
 
     const custName = tx ? tx.customerName : (customerName || selectedCustomer?.name || 'Pelanggan Langsung (Walk-In)');
 
+    const orderNoteText = tx?.orderNotes || tx?.notes || orderNotes;
+    const orderNoteSection = orderNoteText ? `Catatan: *${encodeURIComponent(orderNoteText)}*%0A` : '';
+
+    const retSummary = tx?.returnSummary || (
+      [
+        b2bMutation.badStockQty > 0 ? `Retur BS: ${b2bMutation.badStockQty} Dus/Koli` : '',
+        b2bMutation.assetKemasanQty > 0 ? `Aset Kembali: ${b2bMutation.assetKemasanQty} Unit` : '',
+        b2bMutation.selisihAsetQty !== 0 ? `Selisih Aset: ${b2bMutation.selisihAsetQty > 0 ? '+' : ''}${b2bMutation.selisihAsetQty} Unit` : '',
+      ].filter(Boolean).join(' • ')
+    );
+    const mutationSection = retSummary ? `Mutasi Retur & Aset: *${encodeURIComponent(retSummary)}*%0A` : '';
+
     const message = `*STRUK RESMI DEPO AIR MINERAL*%0A` +
       `No. Transaksi: *${trxId}*%0A` +
       `Tanggal: ${new Date().toLocaleDateString('id-ID')} ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB%0A` +
       `Pelanggan: ${custName}%0A` +
+      `${orderNoteSection}` +
       `${deliveryInfo}%0A` +
       `----------------------------------------%0A` +
       `${itemsSummary}%0A` +
       `----------------------------------------%0A` +
       `*TOTAL TAGIHAN: Rp ${totAmount.toLocaleString('id-ID')}*%0A` +
       `${paymentInfo}%0A` +
+      (mutationSection ? `----------------------------------------%0A${mutationSection}` : '') +
       `----------------------------------------%0A` +
       `Terima kasih telah berlangganan di JacS DepoHub!%0ALayanan Antar & Info: 0812-9988-7711`;
 
@@ -1690,17 +1882,16 @@ export const KasirView: React.FC<KasirViewProps> = ({
   };
 
   const handleValidateDriverSetoran = (driverId: string) => {
-    setDriverSetorans((prev) =>
-      prev.map((d) =>
-        d.driverId === driverId
-          ? { ...d, status: 'Lengkap', receivedCash: d.targetCash, handoverTime: `${new Date().getHours().toString().padStart(2, '0')}:${new Date().getMinutes().toString().padStart(2, '0')} WIB` }
-          : d
-      )
-    );
+    dispatch({ type: 'VALIDATE_DRIVER_SETORAN', payload: { driverId } });
   };
 
   const handlePayInvoice = (invoiceId: string) => {
-    setReceivables((prev) => prev.filter((r) => r.id !== invoiceId));
+    const target = receivables.find((r) => r.id === invoiceId);
+    if (!target) return;
+    dispatch({
+      type: 'PAY_PIUTANG',
+      payload: { id: invoiceId, amountPaid: target.amount, note: 'Pelunasan Faktur Kasir' },
+    });
     alert(`Faktur piutang ${invoiceId} berhasil dilunasi & kas masuk tercatat di kasir!`);
   };
 
@@ -1763,9 +1954,9 @@ export const KasirView: React.FC<KasirViewProps> = ({
           </div>
           <div>
             <h2 className="text-xs sm:text-sm font-extrabold text-white [body.light-theme_&]:text-slate-900 flex items-center gap-1.5 leading-none">
-              Kasir & Admin
+              Sales Order & Kasir
               <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 [body.light-theme_&]:bg-cyan-100 [body.light-theme_&]:text-cyan-800 [body.light-theme_&]:border-cyan-400 shadow-[0_0_10px_rgba(6,182,212,0.35)]">
-                PRO POS
+                Hub B2B PRO
               </span>
 
               {/* Dynamic Online / Offline Status Badge */}
@@ -1855,19 +2046,32 @@ export const KasirView: React.FC<KasirViewProps> = ({
             )}
           </button>
 
-          {/* Tarik Order B2C Button */}
+          {/* Tombol Antrean PO Toko Terverifikasi */}
+          <button
+            type="button"
+            onClick={() => setShowPoTokoModal(true)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border ${
+              poTokoVerifiedOrders.length > 0
+                ? 'bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 text-white border-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.45)] animate-pulse'
+                : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+            }`}
+            title="Daftar PO Toko Terverifikasi dari Kepala Toko siap validasi pembayaran (Tunai/Tempo) & potong stok resmi"
+          >
+            <i className="fa-solid fa-file-invoice text-xs"></i>
+            <span>Daftar PO Toko Terverifikasi</span>
+            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono font-black bg-slate-950 text-cyan-300 border border-cyan-400">
+              {poTokoVerifiedOrders.length}
+            </span>
+          </button>
+
+          {/* Tarik Order Toko (B2B) Button */}
           <button
             onClick={() => setShowB2cPullModal(true)}
             className="px-2.5 py-1.5 rounded-lg text-xs font-black text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.35)] flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
-            title="Tarik pesanan eceran warga B2C yang baru diinput ke kasir"
+            title="Tarik pesanan toko B2B atau pesanan aktif yang baru diinput ke kasir"
           >
             <i className="fa-solid fa-cloud-arrow-down text-slate-950 text-xs"></i>
-            <span>Tarik Pesanan B2C</span>
-            {orders.filter((o) => o.customerType === 'Rumah Tangga').length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-slate-950 text-emerald-400 font-mono font-bold">
-                {orders.filter((o) => o.customerType === 'Rumah Tangga').length}
-              </span>
-            )}
+            <span>Tarik Semua Pesanan ({orders.filter((o) => o.deliveryStatus !== 'SELESAI').length})</span>
           </button>
 
           {onLockSession && (
@@ -1957,29 +2161,49 @@ export const KasirView: React.FC<KasirViewProps> = ({
         </div>
       </div>
 
-      {/* Banner when B2C Order is Loaded */}
-      {loadedOrderId && (
-        <div className="p-1.5 px-3 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center justify-between text-xs text-emerald-300 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-300 shrink-0">
-          <div className="flex items-center gap-2">
-            <i className="fa-solid fa-circle-check text-emerald-400 text-sm"></i>
-            <span className="font-extrabold">
-              Pesanan #{loadedOrderId} ({customerName}) dimuat ke Kasir POS.
-            </span>
-            <span className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600">
-              Lakukan pembayaran tunai / QRIS dan cetak struk thermal kasir.
-            </span>
+      {/* Banner when Order is Loaded */}
+      {loadedOrderId && (() => {
+        const matchingOrder = orders.find((o) => o.id === loadedOrderId);
+        const isPoToko = Boolean(
+          matchingOrder?.allocatedQtyApplied ||
+            matchingOrder?.deliveryStatus === 'PO Toko Terverifikasi' ||
+            matchingOrder?.status === 'PO Toko Terverifikasi' ||
+            matchingOrder?.orderNotes?.includes('[PO Toko Terverifikasi]')
+        );
+
+        return (
+          <div className={`p-2 px-3 border rounded-xl flex items-center justify-between text-xs shrink-0 ${
+            isPoToko
+              ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.2)]'
+              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-300'
+          }`}>
+            <div className="flex items-center gap-2 flex-wrap">
+              <i className={`fa-solid ${isPoToko ? 'fa-file-invoice-dollar text-cyan-400' : 'fa-circle-check text-emerald-400'} text-sm`}></i>
+              <span className="font-extrabold">
+                {isPoToko
+                  ? `📦 PO Toko Terverifikasi #${loadedOrderId} (${customerName}) dimuat ke Kasir.`
+                  : `Pesanan #${loadedOrderId} (${customerName}) dimuat ke Kasir POS.`}
+              </span>
+              <span className="text-[10px] text-slate-300">
+                {isPoToko ? (
+                  <>Status stok: <b className="text-amber-300 font-mono">Allocated / Ter-booking</b>. Validasi pembayaran (<b className="text-white">{paymentMethod}</b>) lalu klik <strong>[Selesaikan Transaksi &amp; Cetak Faktur]</strong> untuk potong stok resmi real-time.</>
+                ) : (
+                  <>Lakukan pembayaran tunai / tempo / QRIS dan cetak struk thermal kasir.</>
+                )}
+              </span>
+            </div>
+            <button
+              onClick={() => {
+                setLoadedOrderId(null);
+                if (onClearPrefill) onClearPrefill();
+              }}
+              className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer shrink-0 ml-2"
+            >
+              Lepas / Batal
+            </button>
           </div>
-          <button
-            onClick={() => {
-              setLoadedOrderId(null);
-              if (onClearPrefill) onClearPrefill();
-            }}
-            className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800 cursor-pointer"
-          >
-            Selesai / Lepas
-          </button>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 1: KASIR POS LANGSUNG - FULL WIDTH DEDICATED POS REGISTER */}
       {activeTab === 'pos' && (
@@ -2005,7 +2229,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
                     }`}
                   >
                     <i className="fa-solid fa-store text-[10px]"></i>
-                    <span>🏬 Ambil Depo</span>
+                    <span>🏬 Ambil Gudang</span>
                   </button>
 
                   <button
@@ -2157,9 +2381,9 @@ export const KasirView: React.FC<KasirViewProps> = ({
                     </span>
                   </div>
                 ) : (
-                  <div className="hidden sm:flex items-center gap-1.5 text-[10.5px] bg-slate-100 dark:bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-bold shrink-0">
-                    <span className="w-2 h-2 rounded-full bg-cyan-500 inline-block"></span>
-                    <span>Walk-In Customer (Ambil Depo)</span>
+                  <div className="flex items-center gap-1.5 text-[10.5px] bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold shrink-0 shadow-xs">
+                    <span className="w-2 h-2 rounded-full bg-cyan-500 inline-block shadow-xs"></span>
+                    <span>Mitra Toko / Pembeli Langsung (Ambil Gudang)</span>
                   </div>
                 )}
               </div>
@@ -2202,31 +2426,31 @@ export const KasirView: React.FC<KasirViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Form Barcode Scanner Input dengan Mode Satuan Bertingkat (Eceran vs Karton/Dus) */}
               <form onSubmit={handleBarcodeScanSubmit} className="flex-1 min-w-[280px] flex items-center gap-2">
-                {/* Selector Mode Satuan: Eceran vs Karton/Dus */}
-                <div className="flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-300 dark:border-slate-700 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setScanUomMode('eceran')}
-                    className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer transition-all ${
-                      scanUomMode === 'eceran'
-                        ? 'bg-cyan-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-cyan-600'
-                    }`}
-                    title="Scan / ketik SKU dalam satuan Eceran (Pcs / Tabung)"
-                  >
-                    🛍️ Ecer
-                  </button>
+                {/* Selector Mode Satuan: Kemasan Utama / Karton vs Eceran / Pcs */}
+                <div className="flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-300 dark:border-slate-700 shrink-0 shadow-xs">
                   <button
                     type="button"
                     onClick={() => setScanUomMode('karton')}
-                    className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer transition-all ${
+                    className={`px-2.5 py-1 rounded text-[10px] sm:text-[10.5px] font-bold cursor-pointer transition-all flex items-center gap-1 ${
                       scanUomMode === 'karton'
-                        ? 'bg-purple-600 text-white shadow-xs'
+                        ? 'bg-purple-600 text-white shadow-xs ring-1 ring-purple-400/50'
                         : 'text-slate-600 dark:text-slate-400 hover:text-purple-600'
                     }`}
-                    title="Scan / ketik SKU langsung dalam satuan Grosir (Dus / Karton / Bal)"
+                    title="[Default] Mode Kemasan Utama / Karton (Menggunakan price_distributor)"
                   >
-                    📦 Dus/Ktn
+                    <span>📦 Kemasan Utama / Karton</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScanUomMode('eceran')}
+                    className={`px-2.5 py-1 rounded text-[10px] sm:text-[10.5px] font-bold cursor-pointer transition-all flex items-center gap-1 ${
+                      scanUomMode === 'eceran'
+                        ? 'bg-cyan-600 text-white shadow-xs ring-1 ring-cyan-400/50'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-cyan-600'
+                    }`}
+                    title="Mode Eceran / Pcs (Harga otomatis dihitung: price_distributor / packaging_multiplier)"
+                  >
+                    <span>🔹 Eceran / Pcs</span>
                   </button>
                 </div>
 
@@ -2237,11 +2461,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
                   <input
                     ref={barcodeInputRef}
                     type="text"
-                    placeholder={
-                      scanUomMode === 'karton'
-                        ? "[ Mode Karton/Dus ] Scan Barcode / Ketik SKU untuk tambah Dus..."
-                        : "[ Mode Eceran ] Scan Barcode / Ketik SKU untuk tambah Ecer..."
-                    }
+                    placeholder="Scan Barcode / Ketik SKU untuk tambah pesanan..."
                     value={barcodeInput}
                     onChange={(e) => setBarcodeInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -2451,31 +2671,51 @@ export const KasirView: React.FC<KasirViewProps> = ({
                             {item.name}
                           </div>
 
+                          {/* Info Sisa Stok Gudang Aktual (stock_warehouse) B2B */}
+                          {matchedProd && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60 font-semibold">
+                                <i className="fa-solid fa-warehouse text-[9px] text-emerald-600 dark:text-emerald-400"></i>
+                                <span>Sisa Stok Gudang:</span>
+                                <strong className="font-mono font-bold">
+                                  {(matchedProd.stock_warehouse ?? matchedProd.stock).toLocaleString('id-ID')} {matchedProd.packaging || matchedProd.unit || 'Karton'}
+                                </strong>
+                              </span>
+                              {matchedProd.packaging_multiplier && matchedProd.packaging_multiplier > 1 && (
+                                <span className="text-[9.5px] text-slate-500 dark:text-slate-400 font-mono">
+                                  (1 {matchedProd.packaging || 'Karton'} = {matchedProd.packaging_multiplier} {matchedProd.unit !== 'Karton/Dus' && matchedProd.unit !== 'Dus' && matchedProd.unit !== 'Karton' ? matchedProd.unit : 'Pcs'})
+                                </span>
+                              )}
+                            </div>
+                          )}
+
                           {/* Multi-UoM Selector & Switcher */}
-                          {matchedProd?.uomLevels && matchedProd.uomLevels.length > 0 && (
+                          {matchedProd && ((matchedProd.uomLevels && matchedProd.uomLevels.length > 0) || (matchedProd.packaging_multiplier && matchedProd.packaging_multiplier > 1)) && (
                             <div className="flex items-center gap-1 mt-1">
                               <span className="text-[9.5px] text-slate-500 font-semibold">Satuan:</span>
                               <button
                                 type="button"
-                                onClick={() => handleSwitchCartItemUom(item.id, matchedProd.unit)}
+                                onClick={() => handleSwitchCartItemUom(item.id, matchedProd.packaging || matchedProd.uomLevels?.[0]?.unit || 'Karton')}
                                 className={`px-1.5 py-0.5 rounded text-[9px] font-bold border cursor-pointer transition-all ${
-                                  item.unit === matchedProd.unit
+                                  item.unit === (matchedProd.packaging || matchedProd.uomLevels?.[0]?.unit || 'Karton')
                                     ? 'bg-purple-600 text-white border-purple-500 shadow-xs'
                                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700'
                                 }`}
+                                title="Kemasan Utama (Karton/Dus)"
                               >
-                                {matchedProd.unit} (Ecer)
+                                📦 {matchedProd.packaging || matchedProd.uomLevels?.[0]?.unit || 'Karton'}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleSwitchCartItemUom(item.id, matchedProd.uomLevels![0].unit)}
+                                onClick={() => handleSwitchCartItemUom(item.id, (matchedProd.unit !== 'Karton/Dus' && matchedProd.unit !== 'Dus' && matchedProd.unit !== 'Karton') ? matchedProd.unit : 'Pcs')}
                                 className={`px-1.5 py-0.5 rounded text-[9px] font-bold border cursor-pointer transition-all ${
-                                  item.unit === matchedProd.uomLevels![0].unit
-                                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
+                                  item.unit === ((matchedProd.unit !== 'Karton/Dus' && matchedProd.unit !== 'Dus' && matchedProd.unit !== 'Karton') ? matchedProd.unit : 'Pcs')
+                                    ? 'bg-cyan-600 text-white border-cyan-500 shadow-xs'
                                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700'
                                 }`}
+                                title="Eceran (Pcs)"
                               >
-                                {matchedProd.uomLevels![0].unit} (isi {matchedProd.uomLevels![0].conversionRatio})
+                                🔹 {(matchedProd.unit !== 'Karton/Dus' && matchedProd.unit !== 'Dus' && matchedProd.unit !== 'Karton') ? matchedProd.unit : 'Pcs'}
                               </button>
                             </div>
                           )}
@@ -2594,130 +2834,160 @@ export const KasirView: React.FC<KasirViewProps> = ({
 
           {/* Bagian 3: Kunci Panel Pembayaran di Bawah Tabel */}
           <div className="flex-shrink-0 border-t-2 border-slate-300 dark:border-slate-700 pt-2 mt-auto space-y-1.5">
-            {/* COLLAPSIBLE MUTASI WADAH KOSONG & ASET KEMASAN */}
+            {/* COLLAPSIBLE MUTASI RETUR BARANG RUSAK & ASET DISTRIBUSI (BAD STOCK / PALET / KEMASAN LOGISTIK) */}
             <div className="rounded-xl border border-amber-400/40 bg-amber-500/5 dark:bg-amber-950/20 overflow-hidden text-xs">
               <button
                 type="button"
                 onClick={() => setShowContainerReturnSection(!showContainerReturnSection)}
                 className="w-full p-2 px-3 flex items-center justify-between text-left hover:bg-amber-500/10 cursor-pointer transition-all"
               >
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm">🔄</span>
                   <span className="font-extrabold text-amber-900 dark:text-amber-300 uppercase tracking-wide text-[11px]">
-                    Sirkulasi Wadah &amp; Aset Kemasan (Retur / Tukar Wadah Kosong)
+                    RETUR BARANG RUSAK &amp; ASET DISTRIBUSI (BAD STOCK / PALET / KEMASAN LOGISTIK)
                   </span>
-                  {(emptyReturns.galon19L > 0 || emptyReturns.kratBotol > 0 || emptyReturns.tabungGas > 0 || emptyReturns.palet > 0) && (
-                    <span className="px-2 py-0.2 rounded-full text-[9.5px] font-mono font-bold bg-amber-500 text-slate-950">
-                      Aktif: {emptyReturns.galon19L} Gln, {emptyReturns.kratBotol} Krat, {emptyReturns.tabungGas} Gas
+                  {(b2bMutation.badStockQty > 0 || b2bMutation.assetKemasanQty > 0 || b2bMutation.selisihAsetQty !== 0) && (
+                    <span className="px-2 py-0.2 rounded-full text-[9.5px] font-mono font-bold bg-amber-500 text-slate-950 shadow-xs">
+                      Aktif: {b2bMutation.badStockQty > 0 ? `${b2bMutation.badStockQty} BS ` : ''}
+                      {b2bMutation.assetKemasanQty > 0 ? `${b2bMutation.assetKemasanQty} Aset ` : ''}
+                      {b2bMutation.selisihAsetQty !== 0 ? `${b2bMutation.selisihAsetQty > 0 ? '+' : ''}${b2bMutation.selisihAsetQty} Selisih` : ''}
                     </span>
                   )}
                 </div>
-                <span className="text-[10px] text-amber-700 dark:text-amber-400 font-bold">
-                  {showContainerReturnSection ? '▲ Tutup' : '▼ Buka Form Mutasi'}
+                <span className="text-[10px] text-amber-700 dark:text-amber-400 font-bold shrink-0">
+                  {showContainerReturnSection ? '▲ Tutup Form Mutasi' : '▼ Buka Form Mutasi'}
                 </span>
               </button>
 
               {showContainerReturnSection && (
-                <div className="p-2.5 pt-1 border-t border-amber-400/20 space-y-2 bg-white/60 dark:bg-slate-900/60">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {/* Galon 19L Kosong Diterima */}
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 space-y-1">
-                      <div className="text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
-                        💧 Galon 19L Kosong
+                <div className="p-3 pt-2 border-t border-amber-400/20 space-y-2.5 bg-white/70 dark:bg-slate-900/70">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {/* Field 1: Retur Bad Stock / Barang Rusak (Dus/Koli) */}
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 space-y-1.5 shadow-2xs hover:border-rose-400/60 transition-all">
+                      <div>
+                        <div className="text-[10.5px] font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1">
+                          <span>📦</span>
+                          <span>Retur Bad Stock / Barang Rusak (Dus/Koli)</span>
+                        </div>
+                        <p className="text-[9px] text-slate-500 dark:text-slate-400">
+                          Mencatat barang BS yang ditarik dari toko
+                        </p>
                       </div>
-                      <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center justify-between gap-1.5 pt-0.5">
                         <button
                           type="button"
-                          onClick={() => setEmptyReturns((prev) => ({ ...prev, galon19L: Math.max(0, prev.galon19L - 1) }))}
-                          className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold"
+                          onClick={() => setB2bMutation((prev) => ({ ...prev, badStockQty: Math.max(0, prev.badStockQty - 1) }))}
+                          className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-sm flex items-center justify-center cursor-pointer transition-colors"
                         >
                           -
                         </button>
-                        <span className="font-mono font-black text-cyan-600 dark:text-cyan-400 text-xs">
-                          {emptyReturns.galon19L} Tbg
-                        </span>
+                        <div className="flex-1 flex items-center justify-center bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-lg py-1 px-2">
+                          <input
+                            type="number"
+                            min="0"
+                            value={b2bMutation.badStockQty || ''}
+                            placeholder="0"
+                            onChange={(e) => setB2bMutation((prev) => ({ ...prev, badStockQty: Math.max(0, parseInt(e.target.value) || 0) }))}
+                            className="w-12 text-center font-mono font-black text-rose-700 dark:text-rose-400 text-sm bg-transparent focus:outline-none"
+                          />
+                          <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 ml-1">Dus/Koli</span>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => setEmptyReturns((prev) => ({ ...prev, galon19L: prev.galon19L + 1 }))}
-                          className="w-6 h-6 rounded bg-cyan-600 text-white font-bold"
+                          onClick={() => setB2bMutation((prev) => ({ ...prev, badStockQty: prev.badStockQty + 1 }))}
+                          className="w-7 h-7 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm flex items-center justify-center cursor-pointer transition-colors shadow-xs"
                         >
                           +
                         </button>
                       </div>
                     </div>
 
-                    {/* Krat Botol Kosong Diterima */}
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 space-y-1">
-                      <div className="text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
-                        🍾 Krat/Peti Botol Kaca
+                    {/* Field 2: Aset Kemasan Kembali (Palet / Krat / Galon) */}
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 space-y-1.5 shadow-2xs hover:border-cyan-400/60 transition-all">
+                      <div>
+                        <div className="text-[10.5px] font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1">
+                          <span>🔄</span>
+                          <span>Aset Kemasan Kembali (Palet / Krat / Galon)</span>
+                        </div>
+                        <p className="text-[9px] text-slate-500 dark:text-slate-400">
+                          Pencatatan aset titipan diserahkan toko
+                        </p>
                       </div>
-                      <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center justify-between gap-1.5 pt-0.5">
                         <button
                           type="button"
-                          onClick={() => setEmptyReturns((prev) => ({ ...prev, kratBotol: Math.max(0, prev.kratBotol - 1) }))}
-                          className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold"
+                          onClick={() => setB2bMutation((prev) => {
+                            const next = Math.max(0, prev.assetKemasanQty - 1);
+                            setEmptyReturns((e) => ({ ...e, galon19L: next }));
+                            return { ...prev, assetKemasanQty: next };
+                          })}
+                          className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-sm flex items-center justify-center cursor-pointer transition-colors"
                         >
                           -
                         </button>
-                        <span className="font-mono font-black text-amber-600 dark:text-amber-400 text-xs">
-                          {emptyReturns.kratBotol} Krat
-                        </span>
+                        <div className="flex-1 flex items-center justify-center bg-cyan-50 dark:bg-cyan-950/30 border border-cyan-200 dark:border-cyan-900/40 rounded-lg py-1 px-2">
+                          <input
+                            type="number"
+                            min="0"
+                            value={b2bMutation.assetKemasanQty || ''}
+                            placeholder="0"
+                            onChange={(e) => {
+                              const val = Math.max(0, parseInt(e.target.value) || 0);
+                              setB2bMutation((prev) => ({ ...prev, assetKemasanQty: val }));
+                              setEmptyReturns((prev) => ({ ...prev, galon19L: val }));
+                            }}
+                            className="w-12 text-center font-mono font-black text-cyan-700 dark:text-cyan-400 text-sm bg-transparent focus:outline-none"
+                          />
+                          <span className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400 ml-1">Unit</span>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => setEmptyReturns((prev) => ({ ...prev, kratBotol: prev.kratBotol + 1 }))}
-                          className="w-6 h-6 rounded bg-amber-600 text-white font-bold"
+                          onClick={() => setB2bMutation((prev) => {
+                            const next = prev.assetKemasanQty + 1;
+                            setEmptyReturns((e) => ({ ...e, galon19L: next }));
+                            return { ...prev, assetKemasanQty: next };
+                          })}
+                          className="w-7 h-7 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-sm flex items-center justify-center cursor-pointer transition-colors shadow-xs"
                         >
                           +
                         </button>
                       </div>
                     </div>
 
-                    {/* Tabung Gas LPG Kosong */}
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 space-y-1">
-                      <div className="text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
-                        🧯 Tabung Gas LPG
+                    {/* Field 3: Titipan / Selisih Aset Toko (opsional) */}
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 space-y-1.5 shadow-2xs hover:border-amber-400/60 transition-all">
+                      <div>
+                        <div className="text-[10.5px] font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1">
+                          <span>⚖️</span>
+                          <span>Titipan / Selisih Aset Toko</span>
+                          <span className="text-[9px] font-normal text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/60 px-1 rounded">opsional</span>
+                        </div>
+                        <p className="text-[9px] text-slate-500 dark:text-slate-400">
+                          Pencatatan selisih / saldo titipan toko
+                        </p>
                       </div>
-                      <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center justify-between gap-1.5 pt-0.5">
                         <button
                           type="button"
-                          onClick={() => setEmptyReturns((prev) => ({ ...prev, tabungGas: Math.max(0, prev.tabungGas - 1) }))}
-                          className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold"
+                          onClick={() => setB2bMutation((prev) => ({ ...prev, selisihAsetQty: prev.selisihAsetQty - 1 }))}
+                          className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-sm flex items-center justify-center cursor-pointer transition-colors"
                         >
                           -
                         </button>
-                        <span className="font-mono font-black text-rose-600 dark:text-rose-400 text-xs">
-                          {emptyReturns.tabungGas} Tbg
-                        </span>
+                        <div className="flex-1 flex items-center justify-center bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-lg py-1 px-2">
+                          <input
+                            type="number"
+                            value={b2bMutation.selisihAsetQty === 0 ? '' : b2bMutation.selisihAsetQty}
+                            placeholder="0"
+                            onChange={(e) => setB2bMutation((prev) => ({ ...prev, selisihAsetQty: parseInt(e.target.value) || 0 }))}
+                            className="w-12 text-center font-mono font-black text-amber-700 dark:text-amber-400 text-sm bg-transparent focus:outline-none"
+                          />
+                          <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 ml-1">Unit</span>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => setEmptyReturns((prev) => ({ ...prev, tabungGas: prev.tabungGas + 1 }))}
-                          className="w-6 h-6 rounded bg-rose-600 text-white font-bold"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Palet Kayu / Plastik */}
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 space-y-1">
-                      <div className="text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate">
-                        🪵 Palet Logistik
-                      </div>
-                      <div className="flex items-center justify-between gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setEmptyReturns((prev) => ({ ...prev, palet: Math.max(0, prev.palet - 1) }))}
-                          className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold"
-                        >
-                          -
-                        </button>
-                        <span className="font-mono font-black text-purple-600 dark:text-purple-400 text-xs">
-                          {emptyReturns.palet} Plt
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setEmptyReturns((prev) => ({ ...prev, palet: prev.palet + 1 }))}
-                          className="w-6 h-6 rounded bg-purple-600 text-white font-bold"
+                          onClick={() => setB2bMutation((prev) => ({ ...prev, selisihAsetQty: prev.selisihAsetQty + 1 }))}
+                          className="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm flex items-center justify-center cursor-pointer transition-colors shadow-xs"
                         >
                           +
                         </button>
@@ -2725,311 +2995,215 @@ export const KasirView: React.FC<KasirViewProps> = ({
                     </div>
                   </div>
 
-                  {selectedCustomer && (
-                    <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[10.5px] text-amber-900 dark:text-amber-300 flex items-center justify-between">
-                      <span>Hutang Tabung Galon Terdaftar di Toko: <strong>{selectedCustomer.emptyGallonDebt || 0} Tabung</strong></span>
-                      <span>Sisa Setelah Diterima: <strong>{Math.max(0, (selectedCustomer.emptyGallonDebt || 0) - emptyReturns.galon19L)} Tabung</strong></span>
+                  {/* Keterangan Tambahan Mutasi Retur & Status Toko */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200 dark:border-slate-800 text-[10.5px]">
+                    <div className="flex-1 min-w-[220px] flex items-center gap-1.5">
+                      <span className="text-slate-500 dark:text-slate-400 text-[10px] shrink-0">Catatan Retur (Opsional):</span>
+                      <input
+                        type="text"
+                        value={b2bMutation.notes || ''}
+                        onChange={(e) => setB2bMutation((prev) => ({ ...prev, notes: e.target.value }))}
+                        placeholder="Rincian kondisi barang / nomor faktur penarikan..."
+                        className="flex-1 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded px-2 py-0.5 text-[10px] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500"
+                      />
                     </div>
-                  )}
+                    {selectedCustomer && (
+                      <div className="text-[10px] text-amber-800 dark:text-amber-300 font-medium">
+                        Saldo Aset Titipan di Toko {selectedCustomer.name}: <strong>{selectedCustomer.emptyGallonDebt || 0} Unit</strong>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
+          </div>
 
-            {/* Baris Ringkasan: TOTAL BELANJA, PPN, Diskon */}
-            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shadow-xs">
-              <div className="flex items-baseline gap-2">
-                <span className="text-xs text-slate-600 dark:text-slate-400 uppercase font-black tracking-wide">
-                  TOTAL BELANJA:
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-mono leading-none">
-                  Rp {grandTotal.toLocaleString('id-ID')}
-                </span>
-                {isPpnActive && (
-                  <span className="text-[10px] font-mono text-cyan-700 dark:text-cyan-400 font-bold">
-                    (PPN {effectivePpnRate}%)
-                  </span>
-                )}
-              </div>
-
-              {/* Controls PPN & Diskon */}
-              <div className="flex items-center gap-2">
-                {/* PPN Switcher */}
-                <div className="flex items-center gap-1.5 bg-white dark:bg-slate-950 p-1 px-2 rounded-lg border border-slate-300 dark:border-slate-800">
-                  <label className="flex items-center gap-1.5 cursor-pointer text-[10.5px] font-bold text-slate-800 dark:text-slate-300 select-none">
-                    <input
-                      type="checkbox"
-                      checked={isPpnActive}
-                      onChange={(e) => setIsPpnActive(e.target.checked)}
-                      className="rounded accent-cyan-600 w-3.5 h-3.5 cursor-pointer"
-                    />
-                    <span>PPN</span>
-                  </label>
-                  {isPpnActive && (
-                    <div className="flex items-center gap-1 pl-1.5 border-l border-slate-300 dark:border-slate-700">
-                      <button
-                        type="button"
-                        onClick={() => setPpnMode('11')}
-                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold cursor-pointer transition-all ${
-                          ppnMode === '11'
-                            ? 'bg-cyan-600 text-white'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        11%
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPpnMode('12')}
-                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold cursor-pointer transition-all ${
-                          ppnMode === '12'
-                            ? 'bg-cyan-600 text-white'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        12%
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Diskon Switcher */}
-                <div className="flex items-center gap-1.5 bg-white dark:bg-slate-950 p-1 px-2 rounded-lg border border-slate-300 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-600 dark:text-slate-400 font-bold">Disc:</span>
+            {/* Bagian 3: Kunci Panel Pembayaran 2 Kolom Ringkas (Zero-Scroll Desktop/Tablet) */}
+            <div className="flex-shrink-0 border-t-2 border-slate-300 dark:border-slate-700 pt-1.5 mt-auto grid grid-cols-1 lg:grid-cols-2 gap-2">
+              {/* Kolom 1: Metode Pembayaran, Input Tunai/Tempo & Catatan Order */}
+              <div className="space-y-1.5 flex flex-col justify-between">
+                {/* Baris Metode Pembayaran: [Cash] [Transfer] [QRIS] [Tempo] */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 w-full">
                   <button
                     type="button"
-                    onClick={() => setDiscountMode(discountMode === 'rp' ? 'percent' : 'rp')}
-                    className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-slate-100 dark:bg-slate-800 text-cyan-700 dark:text-cyan-400 border border-slate-300 dark:border-slate-700"
+                    onClick={() => {
+                      setPaymentMethod('Tunai');
+                      if (cashReceived === 0) setCashReceived(grandTotal);
+                    }}
+                    className={`h-7 px-1.5 rounded-lg text-[11px] font-extrabold border-2 transition-all cursor-pointer flex items-center justify-center gap-1 active:scale-95 shadow-xs ${
+                      paymentMethod === 'Tunai'
+                        ? 'bg-cyan-600 text-white border-cyan-600 ring-2 ring-cyan-400/30 shadow-md'
+                        : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-cyan-500'
+                    }`}
                   >
-                    {discountMode === 'rp' ? 'Rp' : '%'}
+                    <i className="fa-solid fa-money-bill-wave text-[10px]"></i>
+                    <span>Cash</span>
                   </button>
-                  <input
-                    type="number"
-                    min="0"
-                    max={discountMode === 'percent' ? 100 : subtotal}
-                    step={discountMode === 'percent' ? 1 : 1000}
-                    value={discountValue || ''}
-                    placeholder="0"
-                    onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
-                    className="w-16 px-1.5 py-0.5 text-[11px] text-right font-mono rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-cyan-300 focus:outline-none focus:border-cyan-500 font-bold"
-                  />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod('Transfer Bank');
+                      setCashReceived(grandTotal);
+                    }}
+                    className={`h-7 px-1.5 rounded-lg text-[11px] font-extrabold border-2 transition-all cursor-pointer flex items-center justify-center gap-1 active:scale-95 shadow-xs ${
+                      paymentMethod === 'Transfer Bank'
+                        ? 'bg-sky-600 text-white border-sky-600 ring-2 ring-sky-400/30 shadow-md'
+                        : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-sky-500'
+                    }`}
+                  >
+                    <i className="fa-solid fa-building-columns text-[10px]"></i>
+                    <span>Transfer</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod('QRIS Depo');
+                      setCashReceived(grandTotal);
+                      setShowQrisModal(true);
+                    }}
+                    className={`h-7 px-1.5 rounded-lg text-[11px] font-extrabold border-2 transition-all cursor-pointer flex items-center justify-center gap-1 active:scale-95 shadow-xs ${
+                      paymentMethod === 'QRIS Depo'
+                        ? 'bg-emerald-600 text-white border-emerald-600 ring-2 ring-emerald-400/30 shadow-md'
+                        : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-emerald-500'
+                    }`}
+                  >
+                    <i className="fa-solid fa-qrcode text-[10px]"></i>
+                    <span>QRIS</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!selectedCustomer}
+                    onClick={() => {
+                      if (!selectedCustomer) return;
+                      setPaymentMethod('Bayar Tempo');
+                      setCashReceived(0);
+                    }}
+                    className={`h-7 px-1.5 rounded-lg text-[11px] font-extrabold border-2 transition-all flex items-center justify-center gap-1 active:scale-95 shadow-xs ${
+                      !selectedCustomer
+                        ? 'opacity-40 bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 cursor-not-allowed'
+                        : paymentMethod === 'Bayar Tempo'
+                        ? 'bg-amber-500 text-slate-950 font-black border-amber-500 ring-2 ring-amber-400/40 shadow-md cursor-pointer'
+                        : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-amber-700 dark:text-amber-300 hover:border-amber-500 cursor-pointer'
+                    }`}
+                  >
+                    <i className="fa-solid fa-file-invoice text-[10px]"></i>
+                    <span>Tempo</span>
+                  </button>
                 </div>
-              </div>
-            </div>
 
-            {/* Baris Metode Pembayaran: [Cash] [Transfer] [QRIS] [Tempo] */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
-              <button
-                type="button"
-                onClick={() => {
-                  setPaymentMethod('Tunai');
-                  if (cashReceived === 0) setCashReceived(grandTotal);
-                }}
-                className={`h-8 px-2 rounded-lg text-xs font-extrabold border-2 transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 shadow-xs ${
-                  paymentMethod === 'Tunai'
-                    ? 'bg-cyan-600 text-white border-cyan-600 ring-2 ring-cyan-400/30 shadow-md'
-                    : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-cyan-500'
-                }`}
-              >
-                <i className="fa-solid fa-money-bill-wave text-xs"></i>
-                <span>💵 Cash / Tunai</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPaymentMethod('Transfer Bank');
-                  setCashReceived(grandTotal);
-                }}
-                className={`h-8 px-2 rounded-lg text-xs font-extrabold border-2 transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 shadow-xs ${
-                  paymentMethod === 'Transfer Bank'
-                    ? 'bg-sky-600 text-white border-sky-600 ring-2 ring-sky-400/30 shadow-md'
-                    : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-sky-500'
-                }`}
-              >
-                <i className="fa-solid fa-building-columns text-xs"></i>
-                <span>💳 Transfer Bank</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPaymentMethod('QRIS Depo');
-                  setCashReceived(grandTotal);
-                  setShowQrisModal(true);
-                }}
-                className={`h-8 px-2 rounded-lg text-xs font-extrabold border-2 transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 shadow-xs ${
-                  paymentMethod === 'QRIS Depo'
-                    ? 'bg-emerald-600 text-white border-emerald-600 ring-2 ring-emerald-400/30 shadow-md'
-                    : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-emerald-500'
-                }`}
-              >
-                <i className="fa-solid fa-qrcode text-xs"></i>
-                <span>📱 QRIS</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!selectedCustomer}
-                onClick={() => {
-                  if (!selectedCustomer) return;
-                  setPaymentMethod('Bayar Tempo');
-                  setCashReceived(0);
-                }}
-                title={!selectedCustomer ? 'Pilih pelanggan terdaftar terlebih dahulu untuk Bayar Tempo' : 'Catat sebagai piutang toko'}
-                className={`h-8 px-2 rounded-lg text-xs font-extrabold border-2 transition-all flex items-center justify-center gap-1.5 active:scale-95 shadow-xs ${
-                  !selectedCustomer
-                    ? 'opacity-40 bg-slate-100 dark:bg-slate-800 text-slate-400 border-2 border-slate-200 dark:border-slate-700 cursor-not-allowed'
-                    : paymentMethod === 'Bayar Tempo'
-                    ? 'bg-amber-500 text-slate-950 font-black border-amber-500 ring-2 ring-amber-400/40 shadow-md cursor-pointer'
-                    : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-amber-700 dark:text-amber-300 hover:border-amber-500 cursor-pointer'
-                }`}
-              >
-                <i className="fa-solid fa-file-invoice text-xs"></i>
-                <span>📝 Tempo</span>
-              </button>
-            </div>
-
-            {/* Baris Pembayaran Tunai & Kembalian */}
-            {paymentMethod === 'Tunai' ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-950/70 p-2 rounded-xl border border-slate-300 dark:border-slate-800 text-xs">
-                {/* Input Uang Bayar */}
-                <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
-                  <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase shrink-0">
-                    Uang Bayar:
-                  </span>
-                  <div className="relative flex-1 flex items-center bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 shadow-inner">
-                    <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400 mr-1.5">
-                      Rp
+                {/* Baris Pembayaran Tunai & Kembalian / Info */}
+                {paymentMethod === 'Tunai' ? (
+                  <div className="flex items-center justify-between gap-1.5 bg-slate-50 dark:bg-slate-950/70 p-1.5 rounded-xl border border-slate-300 dark:border-slate-800 text-xs">
+                    <div className="flex items-center gap-1 flex-1">
+                      <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase shrink-0">
+                        Bayar:
+                      </span>
+                      <input
+                        type="number"
+                        step="1000"
+                        value={cashReceived || ''}
+                        placeholder="0"
+                        onChange={(e) => setCashReceived(Number(e.target.value) || 0)}
+                        className="w-full text-xs font-mono font-bold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded px-2 py-0.5 focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0 text-[10.5px]">
+                      <span className="font-bold text-slate-700 dark:text-slate-300">Kembali:</span>
+                      <span className={`font-mono font-black ${isCashSufficient ? 'text-emerald-500' : 'text-rose-500'}`}>
+                        {isCashSufficient ? `Rp ${changeAmount.toLocaleString('id-ID')}` : `Kurang Rp ${Math.abs(changeAmount).toLocaleString('id-ID')}`}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-1.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-300 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">
+                      Metode: <strong>{paymentMethod}</strong>
                     </span>
-                    <input
-                      type="number"
-                      step="1000"
-                      value={cashReceived || ''}
-                      placeholder="0"
-                      onChange={(e) => setCashReceived(Number(e.target.value) || 0)}
-                      className="w-full text-xs font-mono font-bold text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none"
-                    />
+                    <span className="font-mono font-black text-cyan-600 dark:text-cyan-400">
+                      Rp {grandTotal.toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                )}
+
+                {/* Catatan Order */}
+                <input
+                  type="text"
+                  value={orderNotes}
+                  onChange={(e) => setOrderNotes(e.target.value)}
+                  placeholder="Catatan order (opsional)..."
+                  className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded px-2 py-1 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none"
+                />
+              </div>
+
+              {/* Kolom 2: Ringkasan Total, PPN, Diskon & Aksi Selesaikan */}
+              <div className="space-y-1.5 flex flex-col justify-between bg-slate-50 dark:bg-slate-950/50 p-2 rounded-xl border border-slate-300 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-[11px] text-slate-600 dark:text-slate-400 uppercase font-black">
+                      TOTAL:
+                    </span>
+                    <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white font-mono leading-none">
+                      Rp {grandTotal.toLocaleString('id-ID')}
+                    </span>
+                  </div>
+
+                  {/* Diskon & PPN Ringkas */}
+                  <div className="flex items-center gap-1.5 text-[10.5px]">
+                    <div className="flex items-center gap-1 bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700">
+                      <label className="flex items-center gap-1 cursor-pointer font-bold">
+                        <input
+                          type="checkbox"
+                          checked={isPpnActive}
+                          onChange={(e) => setIsPpnActive(e.target.checked)}
+                          className="w-3 h-3 accent-cyan-600"
+                        />
+                        <span>PPN</span>
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-1 bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700">
+                      <span>Disc:</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={discountValue || ''}
+                        placeholder="0"
+                        onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
+                        className="w-12 text-right font-mono text-xs bg-transparent focus:outline-none font-bold"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Tombol Cepat Nominal */}
-                <div className="flex items-center gap-1 shrink-0">
+                {/* Tombol Aksi Akhir */}
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handleQuickCash(grandTotal)}
-                    className="px-2 py-1 rounded text-[10.5px] font-bold bg-cyan-100 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-300 border border-cyan-400/50 hover:bg-cyan-200 cursor-pointer"
-                  >
-                    Uang Pas
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddQuickCash(20000)}
-                    className="px-2 py-1 rounded text-[10.5px] font-mono font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:border-cyan-400 cursor-pointer"
-                  >
-                    +20rb
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddQuickCash(50000)}
-                    className="px-2 py-1 rounded text-[10.5px] font-mono font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:border-cyan-400 cursor-pointer"
-                  >
-                    +50rb
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddQuickCash(100000)}
-                    className="px-2 py-1 rounded text-[10.5px] font-mono font-bold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:border-cyan-400 cursor-pointer"
-                  >
-                    +100rb
-                  </button>
-                </div>
-
-                {/* Kembalian */}
-                <div className="flex items-center gap-1.5 pl-2 border-l border-slate-300 dark:border-slate-700 shrink-0">
-                  <span className="text-[11px] font-black uppercase text-slate-700 dark:text-slate-300">
-                    Kembalian:
-                  </span>
-                  <span
-                    className={`font-mono font-black text-sm ${
-                      isCashSufficient
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-rose-600 dark:text-rose-400'
+                    onClick={handleCompleteTransaction}
+                    disabled={cart.length === 0}
+                    className={`h-8 px-2 rounded-lg text-white font-extrabold text-[11px] shadow-md transition-all flex items-center justify-center gap-1 ${
+                      cart.length === 0
+                        ? 'bg-slate-400 dark:bg-slate-700 cursor-not-allowed opacity-60'
+                        : 'bg-gradient-to-r from-cyan-600 to-sky-600 hover:from-cyan-500 hover:to-sky-500 cursor-pointer active:scale-95'
                     }`}
                   >
-                    {isCashSufficient
-                      ? `Rp ${changeAmount.toLocaleString('id-ID')}`
-                      : `Kurang Rp ${Math.abs(changeAmount).toLocaleString('id-ID')}`}
-                  </span>
+                    <i className="fa-solid fa-file-invoice text-xs"></i>
+                    <span>[Selesaikan &amp; Cetak]</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendWhatsAppReceipt}
+                    className="h-8 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] shadow-md transition-all cursor-pointer flex items-center justify-center gap-1 active:scale-95"
+                  >
+                    <i className="fa-brands fa-whatsapp text-xs font-bold"></i>
+                    <span>📱 WA Receipt</span>
+                  </button>
                 </div>
               </div>
-            ) : paymentMethod === 'Transfer Bank' ? (
-              <div className="p-2 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-300 dark:border-sky-500/40 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <i className="fa-solid fa-building-columns text-sky-600 text-sm"></i>
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    BCA 8090-1234-5678 (DEPO AIR MINERAL / JacS DepoHub) • Total: <strong>Rp {grandTotal.toLocaleString('id-ID')}</strong>
-                  </span>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300">
-                  Non-Tunai Lunas
-                </span>
-              </div>
-            ) : paymentMethod === 'QRIS Depo' ? (
-              <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-500/40 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <i className="fa-solid fa-qrcode text-emerald-600 text-sm"></i>
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    QRIS Depo (Semua E-Wallet & Bank) • Total: <strong>Rp {grandTotal.toLocaleString('id-ID')}</strong>
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowQrisModal(true)}
-                  className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10.5px] cursor-pointer"
-                >
-                  Tampilkan QR
-                </button>
-              </div>
-            ) : (
-              <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-500/40 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <i className="fa-solid fa-file-invoice text-amber-600 text-sm"></i>
-                  <span className="font-bold text-amber-900 dark:text-amber-300">
-                    Nota Bon Tempo Toko {selectedCustomer?.name} • Jatuh Tempo 7 Hari
-                  </span>
-                </div>
-                <span className="font-mono font-black text-amber-900 dark:text-amber-300">
-                  Rp {grandTotal.toLocaleString('id-ID')}
-                </span>
-              </div>
-            )}
-
-            {/* Baris Tombol Aksi Akhir */}
-            <div className="grid grid-cols-2 gap-2 pt-0.5">
-              <button
-                type="button"
-                onClick={handleCompleteTransaction}
-                disabled={cart.length === 0}
-                className={`h-9 px-4 rounded-xl text-white font-extrabold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 ${
-                  cart.length === 0
-                    ? 'bg-slate-400 dark:bg-slate-700 cursor-not-allowed opacity-60'
-                    : 'bg-gradient-to-r from-cyan-600 to-sky-600 hover:from-cyan-500 hover:to-sky-500 cursor-pointer active:scale-95'
-                }`}
-              >
-                <i className="fa-solid fa-check-circle text-sm"></i>
-                <span>🛒 Selesaikan Transaksi</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSendWhatsAppReceipt}
-                className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
-              >
-                <i className="fa-brands fa-whatsapp text-sm font-bold"></i>
-                <span>📱 Struk WhatsApp</span>
-              </button>
             </div>
           </div>
-        </div>
       )}
 
       {/* TAB 2: PELUNASAN NOTA & SETORAN ARMADA */}
@@ -3396,6 +3570,18 @@ export const KasirView: React.FC<KasirViewProps> = ({
                               <td className="p-2.5">
                                 <div className="font-bold text-white [body.light-theme_&]:text-slate-900">{tx.customerName}</div>
                                 <div className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600">{tx.customerType || 'Pelanggan POS'}</div>
+                                {(tx.orderNotes || tx.notes) && (
+                                  <div className="text-[9px] text-amber-400 [body.light-theme_&]:text-amber-700 font-medium italic flex items-center gap-1 mt-0.5" title={tx.orderNotes || tx.notes}>
+                                    <i className="fa-solid fa-note-sticky text-[8px]"></i>
+                                    <span className="truncate max-w-[150px]">{tx.orderNotes || tx.notes}</span>
+                                  </div>
+                                )}
+                                {tx.returnSummary && (
+                                  <div className="text-[8.5px] text-cyan-400 [body.light-theme_&]:text-cyan-800 font-bold flex items-center gap-1 mt-0.5" title={tx.returnSummary}>
+                                    <i className="fa-solid fa-boxes-packing text-[8px]"></i>
+                                    <span className="truncate max-w-[170px]">{tx.returnSummary}</span>
+                                  </div>
+                                )}
                               </td>
                               <td className="p-2.5 text-[11px] text-slate-300 [body.light-theme_&]:text-slate-700 max-w-[220px] truncate" title={tx.items}>
                                 {tx.items}
@@ -3519,6 +3705,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 setBarcodeInput('');
                 setBarcodeFeedback(null);
                 setCatalogSearch('');
+                setOrderNotes('');
                 if (onClearPrefill) onClearPrefill();
               }}
               className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 text-sm font-bold w-6 h-6 flex items-center justify-center rounded-full hover:bg-slate-100 cursor-pointer"
@@ -3554,14 +3741,20 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 <span>Tipe Order:</span>
                 <span className="font-bold">
                   {viewingReceiptTx
-                    ? (viewingReceiptTx.deliveryType === 'armada' ? 'Kirim (Open Dispatch)' : 'Ambil Depo')
-                    : (deliveryType === 'armada' ? 'Kirim (Open Dispatch)' : 'Ambil Depo')}
+                    ? (viewingReceiptTx.deliveryType === 'armada' ? 'Kirim (Open Dispatch)' : 'Ambil Gudang')
+                    : (deliveryType === 'armada' ? 'Kirim (Open Dispatch)' : 'Ambil Gudang')}
                 </span>
               </div>
               {(viewingReceiptTx?.deliveryAddress || (!viewingReceiptTx && deliveryType === 'armada' && (deliveryAddress || selectedCustomer?.address))) && (
                 <div className="flex justify-between text-[9px] text-slate-600">
                   <span>Alamat:</span>
                   <span className="truncate max-w-[190px]">{viewingReceiptTx?.deliveryAddress || deliveryAddress || selectedCustomer?.address}</span>
+                </div>
+              )}
+              {(viewingReceiptTx?.orderNotes || viewingReceiptTx?.notes || orderNotes) && (
+                <div className="flex justify-between text-[9.5px] text-amber-800 font-medium pt-0.5 border-t border-dashed border-slate-300">
+                  <span>Catatan:</span>
+                  <span className="font-semibold text-slate-900 truncate max-w-[190px]">{viewingReceiptTx?.orderNotes || viewingReceiptTx?.notes || orderNotes}</span>
                 </div>
               )}
             </div>
@@ -3665,6 +3858,52 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 </>
               )}
             </div>
+
+            {/* Informasi Mutasi Retur BS & Aset Kemasan (jika ada nilai > 0) */}
+            {(() => {
+              const mutation = viewingReceiptTx?.assetMutation || (b2bMutation.badStockQty > 0 || b2bMutation.assetKemasanQty > 0 || b2bMutation.selisihAsetQty !== 0 ? b2bMutation : null);
+              const summary = viewingReceiptTx?.returnSummary || (
+                [
+                  b2bMutation.badStockQty > 0 ? `Retur BS: ${b2bMutation.badStockQty} Dus/Koli` : '',
+                  b2bMutation.assetKemasanQty > 0 ? `Aset Kembali: ${b2bMutation.assetKemasanQty} Unit` : '',
+                  b2bMutation.selisihAsetQty !== 0 ? `Selisih Aset: ${b2bMutation.selisihAsetQty > 0 ? '+' : ''}${b2bMutation.selisihAsetQty} Unit` : '',
+                ].filter(Boolean).join(' • ')
+              );
+              const hasAny = (mutation && (Number(mutation.badStockQty) > 0 || Number(mutation.assetKemasanQty) > 0 || Number(mutation.selisihAsetQty) !== 0)) || Boolean(summary);
+              if (!hasAny) return null;
+
+              return (
+                <div className="border-b border-dashed border-slate-400 pb-2 pt-1.5 space-y-1 text-[10px]">
+                  <div className="font-extrabold text-amber-900 flex items-center justify-between">
+                    <span>MUTASI RETUR &amp; ASET:</span>
+                    <span className="text-[8.5px] font-bold uppercase bg-amber-100 text-amber-900 px-1.5 py-0.2 rounded">B2B Logistik</span>
+                  </div>
+                  {mutation?.badStockQty && mutation.badStockQty > 0 ? (
+                    <div className="flex justify-between text-rose-800">
+                      <span>• Retur Bad Stock (BS):</span>
+                      <span className="font-bold font-mono">{mutation.badStockQty} Dus/Koli</span>
+                    </div>
+                  ) : null}
+                  {mutation?.assetKemasanQty && mutation.assetKemasanQty > 0 ? (
+                    <div className="flex justify-between text-cyan-900">
+                      <span>• Aset Kemasan Kembali:</span>
+                      <span className="font-bold font-mono">{mutation.assetKemasanQty} Unit</span>
+                    </div>
+                  ) : null}
+                  {mutation?.selisihAsetQty && mutation.selisihAsetQty !== 0 ? (
+                    <div className="flex justify-between text-amber-900">
+                      <span>• Selisih / Titipan Aset:</span>
+                      <span className="font-bold font-mono">{mutation.selisihAsetQty > 0 ? `+${mutation.selisihAsetQty}` : mutation.selisihAsetQty} Unit</span>
+                    </div>
+                  ) : null}
+                  {mutation?.notes ? (
+                    <div className="text-[9px] text-slate-600 italic">
+                      Ket: {mutation.notes}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })()}
 
             {/* Footer */}
             <div className="text-center text-[9px] text-slate-500 space-y-0.5">
@@ -3784,11 +4023,11 @@ export const KasirView: React.FC<KasirViewProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-sky-200 pb-2.5">
               <div>
                 <h4 className="font-extrabold text-sm text-white [body.light-theme_&]:text-slate-900 flex items-center gap-1.5">
-                  <i className="fa-solid fa-house-chimney text-emerald-400"></i>
-                  Tarik Pesanan Rumah Tangga (B2C) ke Kasir
+                  <i className="fa-solid fa-store text-emerald-400"></i>
+                  Tarik Pesanan Toko (B2B) ke Kasir
                 </h4>
                 <p className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-500">
-                  Pilih pesanan warga untuk langsung memproses pembayaran tunai/QRIS & cetak struk kasir
+                  Pilih pesanan toko mitra atau pesanan aktif untuk langsung memproses pembayaran tunai/QRIS/tempo & cetak struk kasir
                 </p>
               </div>
               <button
@@ -3800,13 +4039,13 @@ export const KasirView: React.FC<KasirViewProps> = ({
             </div>
 
             <div className="max-h-72 overflow-y-auto space-y-2 divide-y divide-slate-800/60 [body.light-theme_&]:divide-sky-100">
-              {orders.filter((o) => o.customerType === 'Rumah Tangga').length === 0 ? (
+              {orders.filter((o) => o.deliveryStatus !== 'SELESAI').length === 0 ? (
                 <div className="py-6 text-center text-slate-400 text-xs">
-                  Belum ada pesanan B2C yang tercatat. Input pesanan via tombol '+ Order Rumah Tangga (B2C)'.
+                  Belum ada pesanan aktif yang tercatat.
                 </div>
               ) : (
                 orders
-                  .filter((o) => o.customerType === 'Rumah Tangga')
+                  .filter((o) => o.deliveryStatus !== 'SELESAI')
                   .map((ord) => (
                     <div
                       key={ord.id}
@@ -3816,9 +4055,12 @@ export const KasirView: React.FC<KasirViewProps> = ({
                         <div className="font-extrabold text-white [body.light-theme_&]:text-slate-900 text-xs flex items-center gap-1.5">
                           <span>{ord.customerName}</span>
                           <span className="font-mono text-[10px] text-emerald-400 [body.light-theme_&]:text-emerald-700">({ord.id})</span>
+                          <span className="text-[9px] px-1.5 py-0.2 rounded font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                            {ord.customerType}
+                          </span>
                         </div>
                         <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-500 mt-0.5">
-                          {ord.residentialDetail || 'Perumahan Warga'} • {ord.totalGalon} Galon [{ord.gallonScheme || 'Tukar Galon'}]
+                          {ord.residentialDetail || 'Toko Mitra'} • {ord.totalGalon || 0} Galon / Muatan [{ord.gallonScheme || 'Tukar Galon'}]
                         </div>
                         <div className="font-mono font-bold text-cyan-400 [body.light-theme_&]:text-sky-700 text-xs mt-0.5">
                           Rp {ord.totalAmount.toLocaleString('id-ID')}
@@ -3835,6 +4077,137 @@ export const KasirView: React.FC<KasirViewProps> = ({
                     </div>
                   ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DAFTAR PO TOKO TERVERIFIKASI (KONTROL BARANG KELUAR & VALIDASI KASIR) */}
+      {showPoTokoModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+          <div className="w-full max-w-2xl bg-slate-900 border-2 border-cyan-500/50 rounded-2xl shadow-2xl p-5 space-y-3 flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-400 flex items-center justify-center text-sm shadow-[0_0_12px_rgba(6,182,212,0.35)]">
+                  <i className="fa-solid fa-file-invoice text-sm"></i>
+                </div>
+                <div>
+                  <h4 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <span>Daftar PO Toko Terverifikasi</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 font-bold">
+                      {poTokoVerifiedOrders.length} Antrean
+                    </span>
+                  </h4>
+                  <p className="text-[10px] text-slate-400">
+                    Pesanan toko keluar dari Kepala Toko. Validasi pembayaran (Tunai / Tempo) &amp; selesaikan transaksi untuk potong stok resmi real-time.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPoTokoModal(false)}
+                className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer transition-all"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 custom-scrollbar min-h-0">
+              {poTokoVerifiedOrders.length === 0 ? (
+                <div className="py-12 text-center text-slate-400 space-y-2">
+                  <div className="text-3xl">📦</div>
+                  <div className="text-xs font-bold text-slate-300">
+                    Tidak ada antrean PO Toko Terverifikasi saat ini
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    Pesanan baru yang diterbitkan Kepala Toko akan otomatis tersinkronisasi ke sini.
+                  </div>
+                </div>
+              ) : (
+                poTokoVerifiedOrders.map((ord) => {
+                  const isTempo = ord.paymentMethod === 'Tempo' || ord.paymentStatus === 'Tempo / Hutang';
+
+                  return (
+                    <div
+                      key={ord.id}
+                      className="p-3.5 rounded-xl border border-cyan-500/40 bg-slate-950/70 hover:border-cyan-400 transition-all space-y-2.5 shadow-sm"
+                    >
+                      <div className="flex items-start justify-between gap-2 flex-wrap">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-white text-xs sm:text-sm">
+                              {ord.customerName}
+                            </span>
+                            <span className="font-mono text-[10px] text-cyan-400 bg-slate-900 px-1.5 py-0.5 rounded border border-cyan-500/30 font-bold">
+                              #{ord.id}
+                            </span>
+                            <span className="text-[9.5px] px-2 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                              Allocated (Ter-booking)
+                            </span>
+                            {ord.sjIssued && (
+                              <span className="text-[9.5px] px-2 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                🚚 SJ Gudang Terbit
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            📍 {ord.deliveryAddress || ord.residentialDetail || 'Toko Mitra'} • Supir: {ord.driver || 'Pak Bambang Sukoco'}
+                          </div>
+                        </div>
+
+                        <div className="text-right">
+                          <div className="font-mono font-black text-cyan-300 text-sm">
+                            Rp {ord.totalAmount.toLocaleString('id-ID')}
+                          </div>
+                          <span
+                            className={`inline-block text-[9.5px] font-bold px-2 py-0.2 rounded-full mt-0.5 border ${
+                              isTempo
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                                : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
+                            }`}
+                          >
+                            Metode: {isTempo ? 'Tempo / Hutang' : 'Tunai / Cash'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Items Rincian */}
+                      <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-xs">
+                        <span className="text-[10px] text-slate-400 block font-mono">Daftar Muatan SKU:</span>
+                        <div className="font-medium text-slate-200 mt-0.5">
+                          {ord.items || `${ord.totalKoli || ord.totalGalon || 0} Dus/Koli`}
+                        </div>
+                      </div>
+
+                      {/* Action */}
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-800">
+                        <span className="text-[10px] text-slate-400">
+                          Jam PO: <b className="text-slate-200 font-mono">{ord.time}</b>
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => loadOrderIntoCart(ord)}
+                          className="px-3.5 py-1.5 rounded-xl text-xs font-black text-slate-950 bg-gradient-to-r from-cyan-400 via-sky-300 to-teal-300 hover:from-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.4)] cursor-pointer flex items-center gap-1.5 active:scale-95 transition-all"
+                        >
+                          <i className="fa-solid fa-cart-arrow-down text-xs"></i>
+                          <span>Muat ke Kasir &amp; Validasi Faktur →</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="pt-2 border-t border-slate-800 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowPoTokoModal(false)}
+                className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all cursor-pointer"
+              >
+                Tutup
+              </button>
             </div>
           </div>
         </div>
@@ -4308,7 +4681,15 @@ export const KasirView: React.FC<KasirViewProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-thin">
-                {['Semua', '💧 Air & Minuman', '🌾 FMCG Sembako', '🧼 FMCG Homecare', '📦 Non-FMCG Logistik', 'Galon 19L', 'Kemasan Botol / Dus', 'Kemasan Gelas / Cup'].map((cat) => (
+                {[
+                  'Semua',
+                  'Food & Beverages',
+                  'Non-Food & Personal Care',
+                  'Rokok / Tobacco',
+                  'Elektronik & Gadget',
+                  'Alat Tulis & Kantor (ATK)',
+                  'Fashion & Tekstil',
+                ].map((cat) => (
                   <button
                     key={cat}
                     type="button"
@@ -4385,29 +4766,46 @@ export const KasirView: React.FC<KasirViewProps> = ({
                         <div className="text-xs font-bold text-slate-900 dark:text-slate-100 group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors line-clamp-2 mt-0.5">
                           {prod.name}
                         </div>
-                        <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex items-center justify-between">
-                          <span>SKU: {prod.id}</span>
-                          {prod.expiredDate && (
-                            <span className="text-[9px] text-amber-500 font-bold">Exp: {prod.expiredDate}</span>
-                          )}
+                        <div className="text-[10px] font-mono text-slate-400 mt-1 flex items-center justify-between gap-1 flex-wrap">
+                          <span>SKU: {prod.sku_code || prod.sku || prod.id}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[9px] border border-amber-500/30">
+                            📦 {prod.packaging || (prod.uomLevels?.[0]?.unit) || 'Karton'}
+                          </span>
                         </div>
                       </div>
 
                       <div className="pt-2 mt-2 border-t border-slate-200 dark:border-slate-700/80 w-full space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-black font-mono text-purple-600 dark:text-purple-400">
-                            Rp {displayPrice.toLocaleString('id-ID')}
-                          </span>
-                          <span className={`text-[10.5px] font-mono font-bold ${
-                            isCriticalStock
-                              ? 'text-rose-600 dark:text-rose-400 underline font-black animate-pulse'
-                              : isWarningStock
-                              ? 'text-amber-600 dark:text-amber-400 font-black'
-                              : 'text-slate-500 dark:text-slate-400'
-                          }`}>
-                            Stok: {prod.stock} {prod.unit}
-                          </span>
-                        </div>
+                        {(() => {
+                          const physicalQty = prod.stock_warehouse ?? prod.stock;
+                          const allocatedQty = prod.allocatedStock || 0;
+                          const availableQty = prod.availableStock ?? Math.max(0, physicalQty - allocatedQty);
+                          return (
+                            <>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-xs font-black font-mono text-purple-600 dark:text-purple-400">
+                                  Rp {displayPrice.toLocaleString('id-ID')}
+                                </span>
+                                <span
+                                  className={`text-[10.5px] font-mono font-bold ${
+                                    isCriticalStock
+                                      ? 'text-rose-600 dark:text-rose-400 underline font-black animate-pulse'
+                                      : isWarningStock
+                                      ? 'text-amber-600 dark:text-amber-400 font-black'
+                                      : 'text-cyan-600 dark:text-cyan-300'
+                                  }`}
+                                >
+                                  Siap Jual: {availableQty} {prod.packaging || prod.unit || 'Karton'}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[9.5px] font-mono text-slate-500 dark:text-slate-400">
+                                <span>Fisik: {physicalQty}</span>
+                                <span className={allocatedQty > 0 ? 'text-amber-500 dark:text-amber-300 font-bold' : ''}>
+                                  Allocated: {allocatedQty}
+                                </span>
+                              </div>
+                            </>
+                          );
+                        })()}
 
                         {/* Tombol Tambah ke Kasir (Dual-UoM atau Single) */}
                         {hasMultiUom ? (
@@ -4622,11 +5020,14 @@ export const KasirView: React.FC<KasirViewProps> = ({
                     )}
                   </div>
                   <div className="text-right">
-                    <div><span className="text-slate-500">Tipe Layanan:</span> <strong>{deliveryType === 'armada' ? '🚚 Kirim Armada' : '🏬 Ambil Depo'}</strong></div>
+                    <div><span className="text-slate-500">Tipe Layanan:</span> <strong>{deliveryType === 'armada' ? '🚚 Kirim Armada' : '🏬 Ambil Gudang'}</strong></div>
                     {deliveryType === 'armada' && (deliveryAddress || selectedCustomer?.address) && (
                       <div><span className="text-slate-500">Tujuan:</span> <span>{deliveryAddress || selectedCustomer?.address}</span></div>
                     )}
                     <div><span className="text-slate-500">Metode Bayar:</span> <strong className="text-slate-950">{paymentMethod}</strong></div>
+                    {orderNotes && (
+                      <div><span className="text-slate-500">Catatan:</span> <strong className="text-amber-800 font-semibold">{orderNotes}</strong></div>
+                    )}
                   </div>
                 </div>
 
@@ -4682,6 +5083,44 @@ export const KasirView: React.FC<KasirViewProps> = ({
                     ))}
                   </tbody>
                 </table>
+
+                {/* Informasi Mutasi Retur BS & Aset Kemasan (jika ada nilai > 0) */}
+                {(() => {
+                  const hasMutation = b2bMutation.badStockQty > 0 || b2bMutation.assetKemasanQty > 0 || b2bMutation.selisihAsetQty !== 0;
+                  if (!hasMutation) return null;
+                  return (
+                    <div className="mb-3 p-2 rounded-lg border border-amber-300 bg-amber-50 text-[9.5px] text-slate-800">
+                      <div className="font-extrabold text-amber-900 flex items-center justify-between mb-1">
+                        <span>🔄 MUTASI RETUR BARANG RUSAK &amp; ASET DISTRIBUSI:</span>
+                        <span className="text-[8.5px] font-mono font-bold text-amber-800 uppercase bg-amber-200/80 px-1.5 py-0.2 rounded">
+                          BAD STOCK / PALET / KEMASAN LOGISTIK
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                        {b2bMutation.badStockQty > 0 && (
+                          <div className="font-semibold text-rose-800">
+                            • Retur Bad Stock: <strong>{b2bMutation.badStockQty} Dus/Koli</strong>
+                          </div>
+                        )}
+                        {b2bMutation.assetKemasanQty > 0 && (
+                          <div className="font-semibold text-cyan-900">
+                            • Aset Kemasan Kembali: <strong>{b2bMutation.assetKemasanQty} Unit</strong>
+                          </div>
+                        )}
+                        {b2bMutation.selisihAsetQty !== 0 && (
+                          <div className="font-semibold text-amber-900">
+                            • Titipan / Selisih Aset: <strong>{b2bMutation.selisihAsetQty > 0 ? `+${b2bMutation.selisihAsetQty}` : b2bMutation.selisihAsetQty} Unit</strong>
+                          </div>
+                        )}
+                      </div>
+                      {b2bMutation.notes && (
+                        <div className="text-[9px] text-slate-600 italic mt-1 pt-1 border-t border-amber-200">
+                          Catatan Retur: {b2bMutation.notes}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Calculation Totals (for Invoice) */}
                 {printDocType === 'invoice' && (

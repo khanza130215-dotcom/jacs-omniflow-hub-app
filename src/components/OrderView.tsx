@@ -435,6 +435,11 @@ export const OrderView: React.FC<OrderViewProps> = ({
                               <i className="fa-solid fa-bolt text-[7px]"></i> Spot Kanvas
                             </span>
                           )}
+                          {(ord.photoProof || ord.hasPodProof) && (
+                            <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800 border border-emerald-500/40 text-[8px] font-bold flex items-center gap-0.5">
+                              ✅ POD Terlampir
+                            </span>
+                          )}
                           {ord.damagedItemsNote && (
                             <span className="px-1 py-0.2 rounded bg-rose-500/20 text-rose-300 [body.light-theme_&]:bg-rose-100 [body.light-theme_&]:text-rose-800 border border-rose-500/40 text-[8px] font-bold" title={ord.damagedItemsNote}>
                               ⚠️ Retur: {ord.damagedItemsNote}

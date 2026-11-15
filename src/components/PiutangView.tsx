@@ -1,5 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { ReceivableItem } from '../types';
+import { useOmniFlow } from '../context/OmniFlowContext';
+import {
+  findMatchingCustomer,
+  getActiveHrdArmadaOptions,
+  getCustomerCreditInfo,
+} from '../utils/hrdDrivers';
 import {
   FileText,
   AlertTriangle,
@@ -37,6 +43,12 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
   onNavigateWhatsApp,
   onLockSession,
 }) => {
+  const { state } = useOmniFlow();
+  const activeDriverOptions = useMemo(
+    () => getActiveHrdArmadaOptions(state.employees, state.armada),
+    [state.employees, state.armada]
+  );
+
   const [selectedFilter, setSelectedFilter] = useState<'Semua' | 'BELUM LUNAS' | 'Lewat Tempo' | 'Mendekati Tempo' | 'LUNAS' | 'Aman'>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   
@@ -261,7 +273,7 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
           </span>
         </div>
         <div className="text-[10px] font-mono text-indigo-300 [body.light-theme_&]:text-indigo-800 font-bold">
-          Auto-Reconciled • 4 Toko Termonitor
+          Auto-Reconciled • {receivables.filter((r) => r.status !== 'LUNAS' && r.amount > 0).length} Tagihan Aktif Termonitor
         </div>
       </div>
 
@@ -374,7 +386,7 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
                         </span>
                       </td>
 
-                      {/* Store Details */}
+                      {/* Store Details & Live Credit Limit */}
                       <td className="py-2 px-3">
                         <div className="font-extrabold text-white [body.light-theme_&]:text-slate-900 text-xs flex items-center gap-1.5">
                           <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
@@ -386,6 +398,30 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
                           <span>•</span>
                           <span className="font-mono text-cyan-400 [body.light-theme_&]:text-indigo-700">{item.phone}</span>
                         </div>
+                        {(() => {
+                          const matchedCust = findMatchingCustomer(state.customers, {
+                            customerName: item.customerName,
+                            phone: item.phone,
+                          });
+                          const credit = getCustomerCreditInfo(matchedCust);
+                          if (!credit.hasCreditLimit) return null;
+                          return (
+                            <div className="text-[9.5px] font-mono mt-1 flex items-center gap-1.5 flex-wrap">
+                              <span className="px-1.5 py-0.2 rounded bg-slate-800 [body.light-theme_&]:bg-slate-100 text-slate-300 [body.light-theme_&]:text-slate-700 border border-slate-700 [body.light-theme_&]:border-slate-300">
+                                Plafon: Rp {credit.creditLimit.toLocaleString('id-ID')}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.2 rounded font-bold border ${
+                                  credit.remainingLimit <= 0
+                                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-900'
+                                }`}
+                              >
+                                Sisa Limit: Rp {credit.remainingLimit.toLocaleString('id-ID')}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Nilai Tagihan (Bold high contrast) */}
@@ -534,7 +570,7 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
 
             {/* Form Content */}
             <div className="flex-1 min-h-0 overflow-y-auto py-3 space-y-3 text-xs">
-              {/* Box Info Tagihan */}
+              {/* Box Info Tagihan & Pemulihan Limit Kredit */}
               <div className="p-3 rounded-xl bg-slate-950/80 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-300 grid grid-cols-2 gap-2 text-xs">
                 <div>
                   <span className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 block">Sisa Tagihan Tempo:</span>
@@ -548,6 +584,29 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
                     {payingItem.gallonsLoaned} Tabung
                   </div>
                 </div>
+                {(() => {
+                  const matchedCust = findMatchingCustomer(state.customers, {
+                    customerName: payingItem.customerName,
+                    phone: payingItem.phone,
+                  });
+                  const credit = getCustomerCreditInfo(matchedCust);
+                  if (!credit.hasCreditLimit) return null;
+                  const restoredAmount = Math.min(payingItem.amount, Math.max(0, paymentAmountInput || 0));
+                  const projectedRemaining = Math.min(
+                    credit.creditLimit,
+                    credit.remainingLimit + restoredAmount
+                  );
+                  return (
+                    <div className="col-span-2 pt-2 mt-1 border-t border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between text-[10.5px]">
+                      <span className="text-slate-400 [body.light-theme_&]:text-slate-600">
+                        Sisa Limit Kredit Toko: <b className="text-white [body.light-theme_&]:text-slate-900 font-mono">Rp {credit.remainingLimit.toLocaleString('id-ID')}</b>
+                      </span>
+                      <span className="text-emerald-400 [body.light-theme_&]:text-emerald-700 font-bold font-mono">
+                        → Pasca-Bayar: Rp {projectedRemaining.toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Input Nominal Pembayaran */}
@@ -610,11 +669,12 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
                     onChange={(e) => setPaymentCollector(e.target.value)}
                     className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 focus:outline-none focus:border-emerald-400"
                   >
-                    <option value="Kasir Depo">Kasir Depo (Siti Aminah)</option>
-                    <option value="Pak Bambang Sukoco (Carry)">Pak Bambang Sukoco (Carry B 9421 KDA)</option>
-                    <option value="Rian Prasetyo (Gran Max)">Rian Prasetyo (Gran Max B 9104 UCN)</option>
-                    <option value="Rudi Hartono (Viar Karya)">Rudi Hartono (Viar Karya B 6124 KRO)</option>
-                    <option value="Hendra Gunawan (Mega Carry)">Hendra Gunawan (Mega Carry B 9872 ZAF)</option>
+                    <option value="Kasir Depo">Kasir Depo (Loket Pusat)</option>
+                    {activeDriverOptions.map((opt) => (
+                      <option key={opt.id} value={`${opt.driverName} (${opt.plateNumber})`}>
+                        {opt.driverName} ({opt.plateNumber}) [Hadir HRD]
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

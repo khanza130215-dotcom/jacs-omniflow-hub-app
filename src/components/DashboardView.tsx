@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { MetricCardData, OrderItem, GallonStock, ProductMasterItem, ReceivableItem, KasirTransaction } from '../types';
 import { MetricCards } from './MetricCards';
 import { useLanguage } from '../utils/i18n';
-import { MASTER_PRODUCTS } from '../data/mockData';
+import { useOmniFlow } from '../context/OmniFlowContext';
 import { calculateStockWarning, generateMarqueeWarningText } from '../utils/stockWarning';
 import {
   Droplets,
@@ -22,7 +22,9 @@ import {
   Lock,
   Plus,
   AlertTriangle,
+  Sparkles,
 } from 'lucide-react';
+import { ExecutiveDashboardView } from './dashboard/ExecutiveDashboardView';
 
 interface DashboardViewProps {
   metrics: MetricCardData[];
@@ -53,6 +55,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSelectCard,
   orders,
   gallonCirculation,
+  onOpenOrderModal,
   onNavigateTab,
   onOpenSettlement,
   products,
@@ -67,9 +70,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   kasirTransactions = [],
 }) => {
   const { t } = useLanguage();
+  const { state } = useOmniFlow();
+  const [dashboardMode, setDashboardMode] = useState<'executive' | 'cockpit'>('executive');
 
   // Dynamic E-Warning Telemetry & Marquee Data
-  const allProducts = products && products.length > 0 ? products : MASTER_PRODUCTS;
+  const allProducts = products && products.length > 0 ? products : state.products;
   const marqueeData = generateMarqueeWarningText(allProducts);
 
   // Unified ticker items combining stock telemetry warnings and store submissions
@@ -372,32 +377,78 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="h-full flex flex-col gap-2.5 overflow-y-auto overflow-x-hidden pr-0.5 select-none [body.light-theme_&]:text-slate-800">
       {/* 1. TOPBAR COCKPIT TELEMETRY BANNER (VIEW-ONLY MONITORING SUB-HEADER) */}
-      <div className="flex items-center justify-between px-1 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 shrink-0">
         <div className="flex items-center gap-2.5">
           <div className="w-7 h-7 rounded-lg bg-cyan-500/15 text-cyan-400 [body.light-theme_&]:bg-sky-100 [body.light-theme_&]:text-sky-700 flex items-center justify-center text-xs border border-cyan-500/30 [body.light-theme_&]:border-sky-300 shadow-[0_0_12px_rgba(6,182,212,0.25)]">
             <Activity className="w-4 h-4" strokeWidth={2} />
           </div>
           <div>
-            <h1 className="text-xs sm:text-sm font-extrabold tracking-tight text-white [body.light-theme_&]:text-slate-900 leading-none">
+            <h1 className="text-[11px] sm:text-xs md:text-sm font-extrabold tracking-tight text-white [body.light-theme_&]:text-slate-900 leading-snug">
               {t('cockpit_title', 'Pusat Operasional & Distribusi').toUpperCase()}
             </h1>
           </div>
         </div>
 
-        {/* Status Penyelarasan: PEMANTAUAN AKTIF DEPO · 07:00 - 17:00 WIB */}
-        <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-900/90 [body.light-theme_&]:bg-emerald-50 border border-slate-700/80 [body.light-theme_&]:border-emerald-300 backdrop-blur-md shadow-sm shrink-0">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-          </span>
-          <span className="text-[10px] font-mono font-bold text-emerald-400 [body.light-theme_&]:text-emerald-800 tracking-wider">
-            ● {t('live_monitoring', 'PEMANTAUAN AKTIF DEPO')}
-          </span>
-          <span className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 font-mono hidden sm:inline">
-            · 07:00 - 17:00 WIB
-          </span>
+        <div className="flex items-center gap-2">
+          {/* Mode Switcher: [⚡ Radar Eksekutif (5-Role)] | [📊 Cockpit Operasional] */}
+          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-slate-900/90 border border-slate-700/80 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDashboardMode('executive')}
+              className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center gap-1.5 ${
+                dashboardMode === 'executive'
+                  ? 'bg-gradient-to-r from-amber-500/20 via-cyan-500/20 to-purple-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.35)]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">Radar Eksekutif (5-Role)</span>
+              <span className="sm:hidden">Eksekutif</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDashboardMode('cockpit')}
+              className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center gap-1.5 ${
+                dashboardMode === 'cockpit'
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.35)]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Gauge className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Cockpit Operasional</span>
+              <span className="sm:hidden">Cockpit</span>
+            </button>
+          </div>
+
+          {/* Status Penyelarasan: PEMANTAUAN AKTIF DEPO · 07:00 - 17:00 WIB */}
+          <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-900/90 [body.light-theme_&]:bg-emerald-50 border border-slate-700/80 [body.light-theme_&]:border-emerald-300 backdrop-blur-md shadow-sm shrink-0">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span className="text-[10px] font-mono font-bold text-emerald-400 [body.light-theme_&]:text-emerald-800 tracking-wider">
+              ● {t('live_monitoring', 'PEMANTAUAN AKTIF DEPO')}
+            </span>
+            <span className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 font-mono">
+              · 07:00 - 17:00 WIB
+            </span>
+          </div>
         </div>
       </div>
+
+      {dashboardMode === 'executive' ? (
+        <ExecutiveDashboardView
+          orders={orders}
+          gallonCirculation={gallonCirculation}
+          products={allProducts}
+          kasirTransactions={kasirTransactions}
+          receivables={receivables}
+          onNavigateTab={onNavigateTab}
+          onOpenOrderModal={onOpenOrderModal}
+          onOpenSettlement={onOpenSettlement}
+        />
+      ) : (
+        <>
 
       {/* 1.5 CYBER-WARNING TELEMETRY ALERT BAR (RUNNING TEXT MARQUEE BERSIH & TERPADU) */}
       <div
@@ -2100,6 +2151,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )}
 
       </div>
+        </>
+      )}
     </div>
   );
 };

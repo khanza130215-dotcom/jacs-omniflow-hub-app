@@ -10,14 +10,30 @@ export interface ManagerPinModalProps {
   description?: string;
   badgeText?: string;
   colorScheme?: 'rose' | 'amber' | 'sky' | 'emerald';
+  pinTarget?: string;
 }
 
-export const getManagerPin = (): string => {
+export const getModulePin = (target: string = 'manager'): string => {
   try {
-    return localStorage.getItem('jacs_manager_pin') || '1234';
+    const key = `jacs_${target}_pin`;
+    const defaultPins: Record<string, string> = {
+      manager: '1234',
+      kepalatoko: '2222',
+      hrd: '3333',
+      gudang: '4444',
+      kasir: '5555',
+      piutang: '5555',
+      kanvaser: '6666',
+      superadmin: '9999',
+    };
+    return localStorage.getItem(key) || defaultPins[target] || '1234';
   } catch {
     return '1234';
   }
+};
+
+export const getManagerPin = (): string => {
+  return getModulePin('manager');
 };
 
 export const setManagerPin = (newPin: string): void => {
@@ -37,6 +53,7 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
   description = 'Halaman Executive Manager memuat data rahasia HPP, struktur harga, otorisasi plafon kredit & PO Pabrik.',
   badgeText = 'VIP',
   colorScheme = 'rose',
+  pinTarget = 'manager',
 }) => {
   const [pinInput, setPinInput] = useState('');
   const [rememberDevice, setRememberDevice] = useState(true);
@@ -72,12 +89,12 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const correctPin = getManagerPin();
+    const correctPin = getModulePin(pinTarget);
     let isCorrect = pinInput === correctPin;
     if (!isCorrect) {
       try {
-        const rootPin = localStorage.getItem('jacs_super_admin_pin') || '888999';
-        if (pinInput === rootPin) isCorrect = true;
+        const rootPin = localStorage.getItem('jacs_super_admin_pin') || '9999';
+        if (pinInput === rootPin || pinInput === '888999') isCorrect = true;
       } catch {}
     }
 
@@ -176,11 +193,25 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
 
         {/* Content Body */}
         <form onSubmit={handleSubmit} className="p-4 sm:p-5 flex flex-col items-center gap-3.5">
-          <div className="text-center space-y-1">
-            <p className="text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800">
-              Masukkan PIN Keamanan
-            </p>
-            <p className="text-[11px] text-slate-400 [body.light-theme_&]:text-slate-600 leading-relaxed">
+          <div className="text-center space-y-1 w-full">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800">
+                Masukkan PIN Keamanan
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  const demoPin = getModulePin(pinTarget);
+                  setPinInput(demoPin);
+                  setErrorMessage(null);
+                }}
+                className="px-2 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-300 text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1 shadow-xs"
+                title="Isi otomatis dengan PIN demo modul ini"
+              >
+                <span>✨ Gunakan PIN Demo</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400 [body.light-theme_&]:text-slate-600 leading-relaxed text-left">
               {description}
             </p>
           </div>
