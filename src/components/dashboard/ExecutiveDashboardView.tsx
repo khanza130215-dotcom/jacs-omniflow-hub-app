@@ -280,12 +280,12 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
       {/* ===================================================================== */}
       <div className="w-full relative overflow-hidden rounded-2xl bg-slate-900/90 border border-slate-700/80 shadow-[0_0_25px_rgba(15,23,42,0.9)] backdrop-blur-xl p-2.5 sm:p-3 flex items-center gap-3">
         {/* Static Left Indicator */}
-        <div className="flex items-center gap-2 shrink-0 px-2.5 py-1 rounded-xl bg-gradient-to-r from-cyan-950/80 to-slate-900 border border-cyan-500/40 shadow-[0_0_15px_rgba(6,182,212,0.3)]">
+        <div className="flex items-center gap-2 shrink-0 px-2.5 py-1 rounded-xl bg-cyan-950/80 [body.light-theme_&]:bg-cyan-50 border border-cyan-500 shadow-[0_0_15px_rgba(6,182,212,0.3)]">
           <span className="relative flex h-2.5 w-2.5">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500"></span>
           </span>
-          <span className="text-[10px] sm:text-xs font-mono font-black tracking-wider text-cyan-300 uppercase">
+          <span className="text-[10px] sm:text-xs font-mono font-extrabold tracking-wider text-cyan-300 [body.light-theme_&]:text-cyan-950 uppercase">
             LIVE HUB RADAR
           </span>
         </div>
