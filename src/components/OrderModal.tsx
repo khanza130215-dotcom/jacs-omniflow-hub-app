@@ -29,8 +29,8 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('0812-');
   const [gallonScheme, setGallonScheme] = useState<GallonOwnershipScheme>('Tukar Galon');
-  const [galonAqua, setGalonAqua] = useState<number>(initialMode === 'B2C' ? 2 : 30);
-  const [galonLeMinerale, setGalonLeMinerale] = useState<number>(initialMode === 'B2C' ? 0 : 10);
+  const [dusMinyakGoreng, setGalonAqua] = useState<number>(initialMode === 'B2C' ? 2 : 30);
+  const [dusBerasPremium, setGalonLeMinerale] = useState<number>(initialMode === 'B2C' ? 0 : 10);
   const [dusKemasan, setDusKemasan] = useState<number>(0);
   const [emptyGallonsReturned, setEmptyGallonsReturned] = useState<number>(initialMode === 'B2C' ? 2 : 30);
   const [paymentStatus, setPaymentStatus] = useState<OrderItem['paymentStatus']>('Lunas');
@@ -64,7 +64,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     }
   }, [isOpen, initialMode]);
 
-  const totalGalon = Number(galonAqua) + Number(galonLeMinerale);
+  const totalGalon = Number(dusMinyakGoreng) + Number(dusBerasPremium);
 
   // Synchronize empty gallons return default when totalGalon or scheme changes
   useEffect(() => {
@@ -98,7 +98,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   // Fee tabung baru vs deposit pinjam
   const feePerGallonUnit = gallonScheme === 'Beli Galon Baru' ? 45000 : gallonScheme === 'Pinjam Galon Depo' ? 35000 : 0;
 
-  const waterSubtotal = Number(galonAqua) * priceAqua + Number(galonLeMinerale) * priceLeMinerale;
+  const waterSubtotal = Number(dusMinyakGoreng) * priceAqua + Number(dusBerasPremium) * priceLeMinerale;
   const dusSubtotal = Number(dusKemasan) * priceDus;
   const extraGallonCost = totalGalon * feePerGallonUnit;
   const depositAmount = gallonScheme === 'Pinjam Galon Depo' ? extraGallonCost : undefined;
@@ -136,8 +136,8 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     }
 
     const itemsDesc = [
-      galonAqua > 0 ? `${galonAqua} Galon Aqua 19L` : null,
-      galonLeMinerale > 0 ? `${galonLeMinerale} Galon Le Minerale` : null,
+      dusMinyakGoreng > 0 ? `${dusMinyakGoreng} Galon Aqua 19L` : null,
+      dusBerasPremium > 0 ? `${dusBerasPremium} Galon Le Minerale` : null,
       dusKemasan > 0 ? `${dusKemasan} Dus Kemasan` : null,
       gallonScheme !== 'Tukar Galon' ? `[${gallonScheme}]` : null,
     ]
@@ -475,7 +475,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 <input
                   type="number"
                   min="0"
-                  value={galonAqua}
+                  value={dusMinyakGoreng}
                   onChange={(e) => setGalonAqua(Math.max(0, parseInt(e.target.value) || 0))}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-bold text-sm [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-300 [body.light-theme_&]:text-slate-900"
                 />
@@ -491,7 +491,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 <input
                   type="number"
                   min="0"
-                  value={galonLeMinerale}
+                  value={dusBerasPremium}
                   onChange={(e) => setGalonLeMinerale(Math.max(0, parseInt(e.target.value) || 0))}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-bold text-sm [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-300 [body.light-theme_&]:text-slate-900"
                 />

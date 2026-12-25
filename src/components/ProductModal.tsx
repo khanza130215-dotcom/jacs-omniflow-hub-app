@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ProductMasterItem, ParentCategoryType, MultiUomType, ProductUomLevel } from '../types';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
 
 interface ProductModalProps {
   isOpen: boolean;
@@ -23,7 +24,7 @@ export const PARENT_CATEGORY_CONFIG: {
     label: '🌾 Makanan & Sembako',
     icon: 'fa-solid fa-bowl-rice',
     color: 'from-amber-600 to-orange-600 text-amber-300',
-    subCategories: ['Makanan & Sembako', 'Beras & Karungan', 'Minyak Goreng', 'Mi Instan & Pasta', 'Gula & Bumbu', 'Kopi & Teh Kemasan'],
+    subCategories: ['Beras & Karungan', 'Minyak Goreng', 'Mi Instan & Pasta', 'Gula & Bumbu', 'Kopi, Teh & Susu', 'Makanan Ringan / Snack'],
     defaultUnit: 'Karton',
     isConsumable: true,
   },
@@ -32,7 +33,7 @@ export const PARENT_CATEGORY_CONFIG: {
     label: '🥤 Minuman / RTD',
     icon: 'fa-solid fa-droplet',
     color: 'from-cyan-600 to-blue-600 text-cyan-300',
-    subCategories: ['Minuman / RTD', 'Air Minum & Galon 19L', 'Kemasan Botol / Dus', 'Kemasan Gelas / Cup', 'Minuman Ringan / RTD'],
+    subCategories: ['Air Mineral Galon 19L', 'Kemasan Botol / Dus', 'Kemasan Gelas / Cup', 'Minuman Ringan / Soda', 'Teh & Kopi RTD'],
     defaultUnit: 'Karton',
     isConsumable: true,
   },
@@ -41,7 +42,7 @@ export const PARENT_CATEGORY_CONFIG: {
     label: '🧼 Personal Care / Sabun',
     icon: 'fa-solid fa-pump-soap',
     color: 'from-emerald-600 to-teal-600 text-emerald-300',
-    subCategories: ['Personal Care / Sabun', 'Sabun Cuci Piring & Deterjen', 'Perawatan Tubuh & Rambut', 'Pembersih Lantai', 'Sanitasi & Tisu'],
+    subCategories: ['Sabun Mandi & Perawatan Tubuh', 'Sampo & Perawatan Rambut', 'Pasta Gigi & Mulut', 'Deterjen & Sabun Cuci Piring', 'Pembersih Lantai & Karbol', 'Tisu & Perlengkapan Sanitasi'],
     defaultUnit: 'Karton',
     isConsumable: true,
   },
@@ -50,22 +51,27 @@ export const PARENT_CATEGORY_CONFIG: {
     label: '📦 Kemasan & Logistik',
     icon: 'fa-solid fa-boxes-stacked',
     color: 'from-purple-600 to-indigo-600 text-purple-300',
-    subCategories: ['Kemasan & Logistik', 'Palet Plastik / Kayu', 'Krat Botol & Peti', 'Tabung Gas LPG', 'Peralatan & Aksesoris Depo'],
+    subCategories: ['Palet Plastik / Kayu', 'Krat Botol & Peti Logistik', 'Tabung Gas LPG & Selang', 'Peralatan & Aksesoris Gudang'],
     defaultUnit: 'Unit',
     isConsumable: false,
   },
 ];
 
 export const UNIVERSAL_PURCHASE_UNITS = [
-  'Pcs / Butir / Botol',
-  'Karton / Dus',
-  'Sak / Karung',
-  'Renceng / Pack',
-  'Tray',
-  'Tabung / Galon',
-  'Jerigen / Unit',
+  'Pcs',
+  'Lusin',
+  'Pack',
+  'Dus',
+  'Karton',
+  'Bal',
+  'Sak',
+  'Botol',
+  'Sachet',
+  'Gram',
+  'Ml',
+  'Kg',
+  'Liter',
 ] as const;
-
 
 export const ProductModal: React.FC<ProductModalProps> = ({
   isOpen,
@@ -77,6 +83,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [skuCode, setSkuCode] = useState('');
   const [barcode, setBarcode] = useState('');
   const [name, setName] = useState('');
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
   
   // Standar Inventarisasi Distributor B2B
   const [packaging, setPackaging] = useState<string>('Karton');
@@ -89,10 +96,11 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [parentCategory, setParentCategory] = useState<ParentCategoryType>('FMCG_FOOD');
   const [subCategory, setSubCategory] = useState('Makanan & Sembako');
   const [customSubCategory, setCustomSubCategory] = useState('');
-  const [packagingSize, setPackagingSize] = useState('');
+  const [packagingSizeNum, setPackagingSizeNum] = useState<string>('');
+  const [packagingSizeUnit, setPackagingSizeUnit] = useState<string>('Pcs');
 
   // 2. Base Unit / Satuan Pembelian (Bagian B)
-  const [baseUnit, setBaseUnit] = useState<string>('Pcs / Butir / Botol');
+  const [baseUnit, setBaseUnit] = useState<string>('Pcs');
   const [customBaseUnit, setCustomBaseUnit] = useState('');
 
   // 3. Multi-UoM (Satuan Bertingkat: e.g. Dus/Karton vs Pcs) & MOQ
@@ -147,7 +155,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
         setParentCategory(initialProduct.parentCategory || 'FMCG_FOOD');
         setSubCategory(initialProduct.category || 'Makanan & Sembako');
         setCustomSubCategory('');
-        setPackagingSize(initialProduct.packagingSize || '');
+        setPackagingSizeNum(initialProduct.packagingSize || '');
         setBaseUnit(initialProduct.unit || 'Pcs / Butir / Botol');
         setCustomBaseUnit('');
         setBrand(initialProduct.brand || '');
@@ -185,16 +193,16 @@ export const ProductModal: React.FC<ProductModalProps> = ({
           setHigherPricePangkalan(0);
         }
       } else {
-        const generatedId = `GLN-PROD-${String(existingCount + 1).padStart(2, '0')}`;
+        const generatedId = `SKU-${String(existingCount + 1).padStart(3, '0')}`;
         setSkuCode(generatedId);
         setBarcode(generatedId);
         setName('');
         setMoq(1);
-        setParentCategory('AIR_MINUM');
-        setSubCategory('Air Minum & Galon');
+        setParentCategory('FMCG_FOOD');
+        setSubCategory('Beras & Karungan');
         setCustomSubCategory('');
-        setPackagingSize('');
-        setBaseUnit('Tabung / Galon');
+        setPackagingSizeNum('');
+        setBaseUnit('Pcs / Butir / Botol');
         setCustomBaseUnit('');
         setBrand('');
         setSupplier('');
@@ -303,7 +311,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       price_distributor: Number(finalPangkalan) || Number(flatPrice) || 0,
       stock_warehouse: Number(stock) || 0,
       min_stock_alert: calculatedLimit || Number(minStock) || 0,
-      packagingSize: packagingSize.trim() || undefined,
+      packagingSize: packagingSizeNum.trim() ? `${packagingSizeNum} ${packagingSizeUnit}` : undefined,
       stock: Number(stock) || 0,
       minStock: calculatedLimit || Number(minStock) || 0,
       reorderPoint: Number(reorderPoint) || (calculatedLimit * 1.25),
@@ -332,130 +340,206 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-md animate-fadeIn">
-      <div className="bg-slate-900 [body.light-theme_&]:bg-white border-2 border-purple-500/60 [body.light-theme_&]:border-purple-300 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden text-slate-100 [body.light-theme_&]:text-slate-900 border-t-[4px] border-t-purple-500">
-        {/* Modal Header */}
-        <div className="p-3.5 px-4 bg-slate-950/80 [body.light-theme_&]:bg-purple-50/80 border-b border-slate-800 [body.light-theme_&]:border-purple-200 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-purple-500/20 text-purple-400 [body.light-theme_&]:bg-purple-100 [body.light-theme_&]:text-purple-700 flex items-center justify-center text-sm font-bold border border-purple-400/40 shadow-[0_0_10px_rgba(168,85,247,0.35)]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+      <div className="bg-slate-900 [body.light-theme_&]:bg-white border-2 border-purple-500/60 [body.light-theme_&]:border-purple-300 rounded-2xl shadow-2xl w-[96vw] max-w-6xl max-h-[94vh] flex flex-col overflow-hidden text-slate-100 [body.light-theme_&]:text-slate-900 border-t-[4px] border-t-purple-500">
+        {/* Modal Header (Sticky) */}
+        <div className="p-4 px-5 bg-slate-950/90 [body.light-theme_&]:bg-purple-50/90 border-b border-slate-800 [body.light-theme_&]:border-purple-200 flex items-center justify-between shrink-0 sticky top-0 z-20 backdrop-blur-md">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-purple-500/20 text-purple-400 [body.light-theme_&]:bg-purple-100 [body.light-theme_&]:text-purple-700 flex items-center justify-center text-sm font-bold border border-purple-400/40 shadow-[0_0_12px_rgba(168,85,247,0.35)]">
               <i className="fa-solid fa-boxes-packing"></i>
             </div>
             <div>
-              <h3 className="font-extrabold text-sm text-white [body.light-theme_&]:text-slate-900 leading-tight">
+              <h3 className="font-extrabold text-sm sm:text-base text-white [body.light-theme_&]:text-slate-900 leading-tight">
                 {initialProduct ? `Edit Master SKU [${initialProduct.id}]` : 'Tambah Master Produk & SKU Multi-Distributor'}
               </h3>
-              <p className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-500">
-                Hub Terpadu: Air Minum Depo, FMCG Food/Non-Food &amp; Non-FMCG Durable
+              <p className="text-[11px] text-slate-400 [body.light-theme_&]:text-slate-500">
+                Hub Terpadu: FMCG Food / Non-Food, Beverage &amp; Non-FMCG Durable Goods
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
             type="button"
-            className="w-7 h-7 rounded-lg bg-slate-800 [body.light-theme_&]:bg-slate-100 text-slate-400 hover:text-white [body.light-theme_&]:hover:text-slate-900 flex items-center justify-center text-xs transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-xl bg-slate-800 [body.light-theme_&]:bg-slate-200 text-slate-400 hover:text-white [body.light-theme_&]:hover:text-slate-900 flex items-center justify-center text-sm transition-colors cursor-pointer"
           >
             ✕
           </button>
         </div>
 
         {/* Modal Form */}
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 text-xs">
-          {/* SECTION 1: BAGIAN C: KATEGORI & UKURAN KEMASAN */}
-          <div className="p-3 rounded-xl bg-slate-950/70 [body.light-theme_&]:bg-slate-50 border border-purple-500/30 space-y-2.5">
-            <label className="block text-[11px] font-black uppercase text-purple-300 [body.light-theme_&]:text-purple-800 tracking-wider">
-              Bagian C: Kategori &amp; Ukuran Kemasan *
-            </label>
-            {/* 4 Tombol Tab Kategori Utama */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {PARENT_CATEGORY_CONFIG.map((cat) => {
-                const isActive = parentCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => handleParentCategoryChange(cat.id)}
-                    className={`p-2 rounded-xl text-left border transition-all cursor-pointer flex flex-col justify-between ${
-                      isActive
-                        ? 'bg-purple-600/30 border-purple-400 text-white shadow-[0_0_12px_rgba(168,85,247,0.3)] ring-1 ring-purple-400'
-                        : 'bg-slate-900 [body.light-theme_&]:bg-white border-slate-800 [body.light-theme_&]:border-slate-300 text-slate-400 [body.light-theme_&]:text-slate-600 hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <i className={`${cat.icon} text-sm ${isActive ? 'text-purple-300' : 'text-slate-500'}`}></i>
-                      {isActive && <span className="w-1.5 h-1.5 rounded-full bg-purple-400"></span>}
-                    </div>
-                    <span className="font-extrabold text-[11px] mt-1 leading-snug">
-                      {cat.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 1 Kolom Input Teks Fleksibel Ukuran / Isi Kemasan (Opsional) */}
-            <div className="pt-1">
-              <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                Ukuran / Isi Kemasan (Opsional)
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-4 text-xs sm:text-sm">
+          
+          {/* ATAS: Nama Produk, Merk, Supplier */}
+          <div className="p-3.5 rounded-xl bg-slate-950/70 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-300 space-y-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                Nama Produk / SKU Lengkap *
               </label>
               <input
                 type="text"
-                placeholder="Isi 24 botol, Netto 5 kg, 12 sachet, dll."
-                value={packagingSize}
-                onChange={(e) => setPackagingSize(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-purple-300 text-white [body.light-theme_&]:text-slate-900 font-medium focus:outline-none focus:border-purple-400 placeholder:text-slate-500"
+                required
+                placeholder="Cth: Beras Ramos 5kg, Minyak Goreng 2L, Sabun Cuci Piring 650ml..."
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 focus:outline-none focus:border-purple-400 font-bold text-sm placeholder:text-slate-500"
               />
             </div>
 
-            {/* SKU, Barcode / SKU Pabrik & Minimal Order Grosir (MOQ) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                  Kode SKU Internal *
+                  Merk / Brand
                 </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Contoh: FMCG-MYK-001"
-                    value={skuCode}
-                    onChange={(e) => {
-                      const val = e.target.value.toUpperCase();
-                      setSkuCode(val);
-                      if (!barcode || barcode === skuCode) {
-                        setBarcode(val);
-                      }
-                    }}
-                    className="w-full px-2.5 py-1.5 font-mono font-bold rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-purple-500/50 [body.light-theme_&]:border-purple-300 text-purple-300 [body.light-theme_&]:text-purple-800 focus:outline-none focus:border-purple-400 text-xs"
-                  />
-                  {!initialProduct && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const prefix = parentCategory === 'AIR_MINUM' ? 'GLN' : parentCategory === 'FMCG_FOOD' ? 'FMC' : parentCategory === 'FMCG_NON_FOOD' ? 'HMC' : 'AST';
-                        const rand = `${prefix}-${Math.floor(100 + Math.random() * 900)}`;
-                        setSkuCode(rand);
-                        setBarcode(rand);
-                      }}
-                      className="absolute right-1 top-1 bottom-1 px-1.5 rounded bg-slate-700 text-[9px] text-slate-300 hover:text-white cursor-pointer"
-                      title="Acak / Re-generate SKU"
-                    >
-                      <i className="fa-solid fa-arrows-rotate"></i>
-                    </button>
-                  )}
-                </div>
+                <input
+                  type="text"
+                  placeholder="Cth: Sania, Bimoli, Sunlight, Sanwa..."
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 focus:outline-none focus:border-purple-400 text-xs placeholder:text-slate-500"
+                />
               </div>
 
               <div>
                 <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                  Barcode / SKU Pabrik (EAN-13)
+                  Supplier / Pabrik Pemasok
                 </label>
                 <input
                   type="text"
-                  placeholder="EAN-13 pabrik atau kode barcode"
-                  value={barcode}
-                  onChange={(e) => setBarcode(e.target.value)}
-                  className="w-full px-2.5 py-1.5 font-mono font-bold rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-purple-300 text-cyan-300 [body.light-theme_&]:text-cyan-800 focus:outline-none focus:border-cyan-400 text-xs"
+                  placeholder="Cth: PT Indofood, PT Unilever, Distributor Lokal..."
+                  value={supplier}
+                  onChange={(e) => setSupplier(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 focus:outline-none focus:border-purple-400 text-xs placeholder:text-slate-500"
                 />
+              </div>
+            </div>
+          </div>
+
+          {/* TENGAH: Kolom Kiri (Kategori/Sub-Kategori/Kode/Barcode) & Kolom Kanan (Satuan/Ukuran Kemasan/Multi-UOM/Batch) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            
+            {/* KIRI: Kategori & Identifikasi SKU */}
+            <div className="p-3.5 rounded-xl bg-slate-950/70 [body.light-theme_&]:bg-slate-50 border border-purple-500/30 space-y-3">
+              <label className="block text-[11px] font-black uppercase text-purple-300 [body.light-theme_&]:text-purple-800 tracking-wider">
+                Kategori &amp; Identifikasi SKU *
+              </label>
+
+              {/* 4 Tombol Tab Kategori Utama */}
+              <div className="grid grid-cols-2 gap-2">
+                {PARENT_CATEGORY_CONFIG.map((cat) => {
+                  const isActive = parentCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => handleParentCategoryChange(cat.id)}
+                      className={`p-2.5 rounded-xl text-left border transition-all cursor-pointer flex flex-col justify-between ${
+                        isActive
+                          ? 'bg-purple-600/30 border-purple-400 text-white shadow-[0_0_12px_rgba(168,85,247,0.3)] ring-1 ring-purple-400'
+                          : 'bg-slate-900 [body.light-theme_&]:bg-white border-slate-800 [body.light-theme_&]:border-slate-300 text-slate-400 [body.light-theme_&]:text-slate-600 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <i className={`${cat.icon} text-sm ${isActive ? 'text-purple-300' : 'text-slate-500'}`}></i>
+                        {isActive && <span className="w-1.5 h-1.5 rounded-full bg-purple-400"></span>}
+                      </div>
+                      <span className="font-extrabold text-[11px] mt-1.5 leading-snug">
+                        {cat.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Sub-Kategori Dropdown */}
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                  Sub-Kategori Barang *
+                </label>
+                <select
+                  value={subCategory}
+                  onChange={(e) => setSubCategory(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-purple-300 text-white [body.light-theme_&]:text-slate-900 font-semibold focus:outline-none focus:border-purple-400 text-xs cursor-pointer"
+                >
+                  {(currentCategoryConf?.subCategories || []).map((sub) => (
+                    <option key={sub} value={sub}>
+                      {sub}
+                    </option>
+                  ))}
+                  <option value="Lainnya">Kategori Lainnya (Input Manual)</option>
+                </select>
+                {subCategory === 'Lainnya' && (
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ketik nama sub-kategori baru..."
+                    value={customSubCategory}
+                    onChange={(e) => setCustomSubCategory(e.target.value)}
+                    className="w-full mt-2 px-3 py-1.5 text-xs rounded-xl bg-slate-950 [body.light-theme_&]:bg-white border border-purple-400 text-purple-300 [body.light-theme_&]:text-purple-900 focus:outline-none"
+                  />
+                )}
+              </div>
+
+              {/* Kode SKU & Barcode */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                    Kode SKU Internal *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: SKU-001"
+                      value={skuCode}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase();
+                        setSkuCode(val);
+                        if (!barcode || barcode === skuCode) {
+                          setBarcode(val);
+                        }
+                      }}
+                      className="w-full px-3 py-2 font-mono font-bold rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-purple-500/50 [body.light-theme_&]:border-purple-300 text-purple-300 [body.light-theme_&]:text-purple-800 focus:outline-none focus:border-purple-400 text-xs"
+                    />
+                    {!initialProduct && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prefix = parentCategory === 'AIR_MINUM' ? 'GLN' : parentCategory === 'FMCG_FOOD' ? 'FMC' : parentCategory === 'FMCG_NON_FOOD' ? 'HMC' : 'AST';
+                          const rand = `${prefix}-${Math.floor(100 + Math.random() * 900)}`;
+                          setSkuCode(rand);
+                          setBarcode(rand);
+                        }}
+                        className="absolute right-1 top-1 bottom-1 px-2 rounded-lg bg-slate-700 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                        title="Acak SKU"
+                      >
+                        <i className="fa-solid fa-arrows-rotate"></i>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                    Barcode / EAN-13
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="Kode barcode pabrik"
+                      value={barcode}
+                      onChange={(e) => setBarcode(e.target.value)}
+                      className="w-full px-3 py-2 pr-12 font-mono font-bold rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-purple-300 text-cyan-300 [body.light-theme_&]:text-cyan-800 focus:outline-none focus:border-cyan-400 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setIsScannerOpen(true)}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer shadow"
+                      title="Scan Barcode Kamera"
+                    >
+                      <i className="fa-solid fa-camera"></i>
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div>
@@ -469,277 +553,187 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     placeholder="1"
                     value={moq || ''}
                     onChange={(e) => setMoq(Math.max(1, parseInt(e.target.value) || 1))}
-                    className="w-full px-2.5 py-1.5 font-mono font-bold rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-amber-400 text-amber-300 [body.light-theme_&]:text-amber-800 focus:outline-none focus:border-amber-400 text-xs pr-16"
+                    className="w-full px-3 py-2 font-mono font-bold rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-amber-400 text-amber-300 [body.light-theme_&]:text-amber-800 focus:outline-none focus:border-amber-400 text-xs pr-20"
                   />
-                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold pointer-events-none">
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-bold pointer-events-none">
                     {higherUom || packaging || 'Karton'}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Sub-Kategori Dropdown */}
-            <div className="pt-1">
-              <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                Sub-Kategori Barang *
-              </label>
-              <select
-                value={subCategory}
-                onChange={(e) => setSubCategory(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-purple-300 text-white [body.light-theme_&]:text-slate-900 font-semibold focus:outline-none focus:border-purple-400 text-xs cursor-pointer"
-              >
-                {(currentCategoryConf?.subCategories || []).map((sub) => (
-                  <option key={sub} value={sub}>
-                    {sub}
-                  </option>
-                ))}
-                <option value="Lainnya">Kategori Lainnya (Input Manual)</option>
-              </select>
-                {subCategory === 'Lainnya' && (
+            {/* KANAN: Satuan, Ukuran Kemasan, Multi-UOM, Batch & Expired */}
+            <div className="p-3.5 rounded-xl bg-slate-950/70 [body.light-theme_&]:bg-indigo-50/50 border border-indigo-500/30 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase text-indigo-300 [body.light-theme_&]:text-indigo-800 tracking-wider flex items-center gap-1.5">
+                  <i className="fa-solid fa-layer-group"></i>
+                  <span>Satuan, Ukuran &amp; Multi-UoM</span>
+                </span>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasMultiUom}
+                    onChange={(e) => setHasMultiUom(e.target.checked)}
+                    className="w-4 h-4 rounded text-purple-600 cursor-pointer"
+                  />
+                  <span className="text-[10.5px] font-bold text-indigo-300 [body.light-theme_&]:text-indigo-900">
+                    Aktifkan Multi-UoM
+                  </span>
+                </label>
+              </div>
+
+              {/* Satuan Dasar */}
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                  Satuan Dasar (Pembelian / Ecer) *
+                </label>
+                <select
+                  value={baseUnit}
+                  onChange={(e) => {
+                    setBaseUnit(e.target.value);
+                    setCustomBaseUnit('');
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-indigo-500/50 [body.light-theme_&]:border-indigo-300 text-indigo-300 [body.light-theme_&]:text-indigo-900 font-bold focus:outline-none focus:border-indigo-400 text-xs cursor-pointer"
+                >
+                  {UNIVERSAL_PURCHASE_UNITS.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                  <option value="Lainnya">Lainnya (Ketik Manual)</option>
+                </select>
+                {baseUnit === 'Lainnya' && (
                   <input
                     type="text"
                     required
-                    placeholder="Ketik nama sub-kategori baru..."
-                    value={customSubCategory}
-                    onChange={(e) => setCustomSubCategory(e.target.value)}
-                    className="w-full mt-1.5 px-2.5 py-1 text-xs rounded-md bg-slate-950 [body.light-theme_&]:bg-white border border-purple-400 text-purple-300 [body.light-theme_&]:text-purple-900 focus:outline-none"
+                    placeholder="Ketik nama satuan baru..."
+                    value={customBaseUnit}
+                    onChange={(e) => setCustomBaseUnit(e.target.value)}
+                    className="w-full mt-2 px-3 py-1.5 text-xs rounded-xl bg-slate-950 [body.light-theme_&]:bg-white border border-indigo-400 text-indigo-300 [body.light-theme_&]:text-indigo-900 focus:outline-none"
                   />
                 )}
               </div>
-            </div>
 
-          {/* SECTION 2: IDENTITAS BARANG */}
-          <div className="space-y-3">
-            <div>
-              <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                Nama Produk / SKU Lengkap *
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="Cth: Beras Ramos 5kg, Minyak Goreng 2L, Sabun Cuci Piring 650ml, Pompa Galon Elektrik..."
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 focus:outline-none focus:border-purple-400 font-bold text-xs placeholder:text-slate-500"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Ukuran / Isi Kemasan */}
               <div>
                 <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                  Merk / Brand
+                  Ukuran / Isi Kemasan (Opsional)
                 </label>
-                <input
-                  type="text"
-                  placeholder="Cth: Sania, Bimoli, Sunlight, Sanwa, Cosmos..."
-                  value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 focus:outline-none focus:border-purple-400 text-xs placeholder:text-slate-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                  Supplier / Pabrik Pemasok
-                </label>
-                <input
-                  type="text"
-                  placeholder="Cth: PT Indofood, PT Unilever, Distributor Sembako Subang..."
-                  value={supplier}
-                  onChange={(e) => setSupplier(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 focus:outline-none focus:border-purple-400 text-xs placeholder:text-slate-500"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* SECTION 3: SATUAN PEMBELIAN & MULTI-UOM (BAGIAN B) */}
-          <div className="p-3 rounded-xl bg-slate-950/70 [body.light-theme_&]:bg-indigo-50/50 border border-indigo-500/30 space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-black uppercase text-indigo-300 [body.light-theme_&]:text-indigo-800 tracking-wider flex items-center gap-1.5">
-                  <i className="fa-solid fa-layer-group"></i>
-                  <span>Bagian B: Satuan Pembelian &amp; Multi-UoM</span>
-                </span>
-                <p className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
-                  Mendukung penjualan satuan ecer (Pcs/Tabung) maupun kemasan grosir (Dus/Karton/Bal)
-                </p>
-              </div>
-
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hasMultiUom}
-                  onChange={(e) => setHasMultiUom(e.target.checked)}
-                  className="w-4 h-4 rounded text-purple-600 cursor-pointer"
-                />
-                <span className="text-[10.5px] font-bold text-indigo-300 [body.light-theme_&]:text-indigo-900">
-                  Aktifkan Satuan Bertingkat
-                </span>
-              </label>
-            </div>
-
-            {/* Base Unit Selection (Universal Dropdown) */}
-            <div>
-              <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                Satuan Pembelian / Satuan Dasar (Bagian B) *
-              </label>
-              <select
-                value={baseUnit}
-                onChange={(e) => {
-                  setBaseUnit(e.target.value);
-                  setCustomBaseUnit('');
-                }}
-                className="w-full px-2.5 py-2 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-indigo-500/50 [body.light-theme_&]:border-indigo-300 text-indigo-300 [body.light-theme_&]:text-indigo-900 font-bold focus:outline-none focus:border-indigo-400 text-xs cursor-pointer"
-              >
-                {UNIVERSAL_PURCHASE_UNITS.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
-                ))}
-                <option value="Lainnya">Lainnya (Ketik Manual)</option>
-              </select>
-              {baseUnit === 'Lainnya' && (
-                <input
-                  type="text"
-                  required
-                  placeholder="Ketik nama satuan baru..."
-                  value={customBaseUnit}
-                  onChange={(e) => setCustomBaseUnit(e.target.value)}
-                  className="w-full mt-1.5 px-2.5 py-1 text-xs rounded-md bg-slate-950 [body.light-theme_&]:bg-white border border-indigo-400 text-indigo-300 [body.light-theme_&]:text-indigo-900 focus:outline-none"
-                />
-              )}
-            </div>
-
-
-            {/* Multi-UoM Fields if checked */}
-            {hasMultiUom && (
-              <div className="p-2.5 rounded-lg bg-slate-900 [body.light-theme_&]:bg-white border border-indigo-400/40 space-y-2.5 animate-fadeIn">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-bold text-indigo-300 [body.light-theme_&]:text-indigo-800 mb-1">
-                      Satuan Bertingkat (Grosir)
-                    </label>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <div className="sm:col-span-5">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder="Contoh: 24, 5, 650"
+                      value={packagingSizeNum}
+                      onChange={(e) => setPackagingSizeNum(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-purple-300 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold focus:outline-none focus:border-purple-400 placeholder:text-slate-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-7">
                     <select
-                      value={higherUom}
-                      onChange={(e) => setHigherUom(e.target.value as MultiUomType)}
-                      className="w-full px-2 py-1.5 rounded bg-slate-800 [body.light-theme_&]:bg-slate-50 border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-bold"
+                      value={packagingSizeUnit}
+                      onChange={(e) => setPackagingSizeUnit(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-purple-300 text-purple-300 [body.light-theme_&]:text-purple-900 font-bold focus:outline-none focus:border-purple-400 cursor-pointer"
                     >
-                      <option value="Karton">Karton</option>
-                      <option value="Dus">Dus</option>
-                      <option value="Bal">Bal</option>
-                      <option value="Slop">Slop</option>
-                      <option value="Rim">Rim</option>
-                      <option value="Kodi">Kodi</option>
-                      <option value="Lusin">Lusin</option>
-                      <option value="Box">Box</option>
-                      <option value="Pack">Pack</option>
-                      <option value="Sak">Sak</option>
-                      <option value="Renceng">Renceng</option>
-                      <option value="Pcs">Pcs</option>
+                      {UNIVERSAL_PURCHASE_UNITS.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
                     </select>
                   </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold text-indigo-300 [body.light-theme_&]:text-indigo-800 mb-1">
-                      Rasio Konversi (Isi per {higherUom})
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-slate-400">1 {higherUom} =</span>
-                      <input
-                        type="number"
-                        min="2"
-                        value={conversionRatio}
-                        onChange={(e) => setConversionRatio(Math.max(2, Number(e.target.value)))}
-                        className="w-16 px-2 py-1.5 rounded bg-slate-800 [body.light-theme_&]:bg-slate-50 border border-slate-700 [body.light-theme_&]:border-slate-300 text-cyan-300 font-mono font-black text-center"
-                      />
-                      <span className="text-[10px] text-slate-400 font-bold">{baseUnit}</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold text-indigo-300 [body.light-theme_&]:text-indigo-800 mb-1">
-                      Harga Jual Toko per {higherUom}
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        placeholder={`Otomatis (${(finalToko * conversionRatio).toLocaleString('id-ID')})`}
-                        value={higherPriceToko || ''}
-                        onChange={(e) => setHigherPriceToko(Number(e.target.value) || 0)}
-                        className="w-full px-2 py-1.5 rounded bg-slate-800 [body.light-theme_&]:bg-slate-50 border border-slate-700 [body.light-theme_&]:border-slate-300 text-amber-300 font-mono font-bold"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="text-[9px] text-slate-400 [body.light-theme_&]:text-slate-600 flex items-center justify-between">
-                  <span>💡 Kasir &amp; Delivery dapat memilih langsung transaksi dalam <strong>{baseUnit}</strong> atau <strong>{higherUom}</strong>.</span>
-                  <span className="font-mono text-cyan-300 font-bold">1 {higherUom} = {conversionRatio} {baseUnit}</span>
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* SECTION 4: BATCH NUMBER & TANGGAL EXPIRED (FMCG CONSUMABLE) */}
-          <div className="p-3 rounded-xl bg-slate-950/70 [body.light-theme_&]:bg-amber-50/50 border border-amber-500/30 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-black uppercase text-amber-300 [body.light-theme_&]:text-amber-800 tracking-wider flex items-center gap-1.5">
-                <i className="fa-solid fa-calendar-check"></i>
-                <span>3. Batch No &amp; Tanggal Expired (FMCG &amp; Makanan)</span>
-              </span>
-              {isConsumable ? (
-                <span className="px-2 py-0.5 rounded text-[8.5px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">
-                  ✓ Barang Konsumsi
-                </span>
-              ) : (
-                <span className="px-2 py-0.5 rounded text-[8.5px] font-mono bg-slate-800 text-slate-400">
-                  Durable Goods
-                </span>
+              {/* Multi-UoM Config if checked */}
+              {hasMultiUom && (
+                <div className="p-3 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-indigo-400/40 space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold text-indigo-300 [body.light-theme_&]:text-indigo-800 mb-1">
+                        Satuan Grosir (Lebih Besar)
+                      </label>
+                      <select
+                        value={higherUom}
+                        onChange={(e) => setHigherUom(e.target.value as MultiUomType)}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 [body.light-theme_&]:bg-slate-50 border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-bold text-xs"
+                      >
+                        <option value="Karton">Karton</option>
+                        <option value="Dus">Dus</option>
+                        <option value="Bal">Bal</option>
+                        <option value="Slop">Slop</option>
+                        <option value="Lusin">Lusin</option>
+                        <option value="Box">Box</option>
+                        <option value="Pack">Pack</option>
+                        <option value="Sak">Sak</option>
+                        <option value="Renceng">Renceng</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-indigo-300 [body.light-theme_&]:text-indigo-800 mb-1">
+                        Rasio Konversi (1 {higherUom} = ...)
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min="2"
+                          value={conversionRatio}
+                          onChange={(e) => setConversionRatio(Math.max(2, Number(e.target.value)))}
+                          className="w-20 px-2.5 py-1.5 rounded-lg bg-slate-800 [body.light-theme_&]:bg-slate-50 border border-slate-700 [body.light-theme_&]:border-slate-300 text-cyan-300 font-mono font-black text-center text-xs"
+                        />
+                        <span className="text-[10px] text-slate-300 font-bold">{baseUnit}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               )}
+
+              {/* Batch & Expired */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                    No. Batch Produksi (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Cth: BATCH-2026-X"
+                    value={batchNumber}
+                    onChange={(e) => setBatchNumber(e.target.value.toUpperCase())}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                    Tanggal Expired
+                  </label>
+                  <input
+                    type="date"
+                    value={expiredDate}
+                    onChange={(e) => setExpiredDate(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-amber-300 [body.light-theme_&]:text-amber-800 font-mono text-xs font-bold"
+                  />
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                  Nomor Batch Produksi (Opsional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Cth: BATCH-2026-X01, LOT-99A..."
-                  value={batchNumber}
-                  onChange={(e) => setBatchNumber(e.target.value.toUpperCase())}
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-800 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-mono text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                  Tanggal Kedaluwarsa (Expired Date)
-                </label>
-                <input
-                  type="date"
-                  value={expiredDate}
-                  onChange={(e) => setExpiredDate(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-800 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-amber-300 [body.light-theme_&]:text-amber-800 font-mono text-xs font-bold"
-                />
-              </div>
-            </div>
           </div>
 
-          {/* SECTION 5: SKEMA HARGA (MULTI-TIER / FLAT) */}
-          <div className="p-3 rounded-xl bg-slate-950/70 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-300 space-y-3">
+          {/* BAWAH: HPP, Tier 1, Tier 2, Tier 3, Stok Awal, Batas Kritis */}
+          <div className="p-3.5 rounded-xl bg-slate-950/70 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-300 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-black uppercase text-slate-300 [body.light-theme_&]:text-slate-700 tracking-wider">
-                4. Skema Harga Penjualan (Per {baseUnit})
+                Skema Harga Penjualan &amp; Stok Awal (Per {baseUnit})
               </span>
-              <div className="flex items-center gap-1 bg-slate-800 p-0.5 rounded-lg text-[10px] font-bold">
+              <div className="flex items-center gap-1 bg-slate-900 p-0.5 rounded-xl text-[10px] font-bold border border-slate-800">
                 <button
                   type="button"
                   onClick={() => setPricingScheme('tier')}
-                  className={`px-2.5 py-1 rounded transition-all cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                     pricingScheme === 'tier'
-                      ? 'bg-purple-600 text-white font-extrabold'
+                      ? 'bg-purple-600 text-white font-extrabold shadow'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -748,9 +742,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setPricingScheme('flat')}
-                  className={`px-2.5 py-1 rounded transition-all cursor-pointer ${
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                     pricingScheme === 'flat'
-                      ? 'bg-purple-600 text-white font-extrabold'
+                      ? 'bg-purple-600 text-white font-extrabold shadow'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -759,8 +753,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               </div>
             </div>
 
-            {/* HPP & JUAL */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {/* Grid Harga & Stok */}
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
               <div>
                 <label className="block text-[10px] font-bold text-cyan-300 [body.light-theme_&]:text-indigo-800 mb-1">
                   HPP Tebus Modal (Rp)
@@ -771,14 +765,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                   step="100"
                   value={hpp}
                   onChange={(e) => setHpp(Number(e.target.value) || 0)}
-                  className="w-full px-2 py-1.5 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-cyan-300 font-mono font-bold"
+                  className="w-full px-2.5 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-cyan-300 font-mono font-bold text-xs"
                 />
               </div>
 
               {pricingScheme === 'flat' ? (
-                <div className="sm:col-span-3">
+                <div className="col-span-2">
                   <label className="block text-[10px] font-bold text-emerald-300 [body.light-theme_&]:text-emerald-800 mb-1">
-                    Harga Jual Semua Pembeli (Flat Rp)
+                    Harga Jual Flat (Rp)
                   </label>
                   <input
                     type="number"
@@ -786,14 +780,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     step="500"
                     value={flatPrice}
                     onChange={(e) => setFlatPrice(Number(e.target.value) || 0)}
-                    className="w-full px-2 py-1.5 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-emerald-300 font-mono font-bold"
+                    className="w-full px-2.5 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-emerald-300 font-mono font-bold text-xs"
                   />
                 </div>
               ) : (
                 <>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                      Tier 1: Pangkalan
+                    <label className="block text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1 truncate" title="Tier 1: Grosir Besar">
+                      Tier 1: Grosir Besar
                     </label>
                     <input
                       type="number"
@@ -801,13 +795,13 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                       step="500"
                       value={pricePangkalan}
                       onChange={(e) => setPricePangkalan(Number(e.target.value) || 0)}
-                      className="w-full px-2 py-1.5 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-slate-200 [body.light-theme_&]:text-slate-800 font-mono font-bold"
+                      className="w-full px-2.5 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-slate-200 [body.light-theme_&]:text-slate-800 font-mono font-bold text-xs"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold text-amber-300 [body.light-theme_&]:text-amber-800 mb-1">
-                      Tier 2: Toko
+                    <label className="block text-[10px] font-bold text-amber-300 [body.light-theme_&]:text-amber-800 mb-1 truncate" title="Tier 2: Semi-Grosir">
+                      Tier 2: Semi-Grosir
                     </label>
                     <input
                       type="number"
@@ -815,13 +809,13 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                       step="500"
                       value={priceToko}
                       onChange={(e) => setPriceToko(Number(e.target.value) || 0)}
-                      className="w-full px-2 py-1.5 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-amber-300 [body.light-theme_&]:text-amber-800 font-mono font-black"
+                      className="w-full px-2.5 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-amber-300 [body.light-theme_&]:text-amber-800 font-mono font-black text-xs"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold text-emerald-300 [body.light-theme_&]:text-emerald-800 mb-1">
-                      Tier 3: Eceran
+                    <label className="block text-[10px] font-bold text-emerald-300 [body.light-theme_&]:text-emerald-800 mb-1 truncate" title="Tier 3: Toko / Warung">
+                      Tier 3: Toko / Warung
                     </label>
                     <input
                       type="number"
@@ -829,69 +823,53 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                       step="500"
                       value={priceRetail}
                       onChange={(e) => setPriceRetail(Number(e.target.value) || 0)}
-                      className="w-full px-2 py-1.5 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-emerald-300 [body.light-theme_&]:text-emerald-800 font-mono font-bold"
+                      className="w-full px-2.5 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-emerald-300 [body.light-theme_&]:text-emerald-800 font-mono font-bold text-xs"
                     />
                   </div>
                 </>
               )}
-            </div>
-          </div>
 
-          {/* SECTION 6: STOK & AMBANG TOLERANSI */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                Stok Fisik Awal ({baseUnit}) *
-              </label>
-              <input
-                type="number"
-                min="0"
-                required
-                value={stock}
-                onChange={(e) => setStock(Number(e.target.value) || 0)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold text-xs"
-              />
-            </div>
+              <div>
+                <label className="block text-[10px] font-bold text-indigo-300 [body.light-theme_&]:text-indigo-800 mb-1 truncate" title="Stok Awal">
+                  Stok Awal
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={stock}
+                  onChange={(e) => setStock(Number(e.target.value) || 0)}
+                  className="w-full px-2.5 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold text-xs"
+                />
+              </div>
 
-            <div>
-              <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
-                Kapasitas Maksimal Depo
-              </label>
-              <input
-                type="number"
-                min="10"
-                value={maxCapacity}
-                onChange={(e) => setMaxCapacity(Number(e.target.value) || 500)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 [body.light-theme_&]:bg-white border border-slate-700 [body.light-theme_&]:border-slate-300 text-slate-200 [body.light-theme_&]:text-slate-900 font-mono font-bold text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10.5px] font-bold text-rose-300 [body.light-theme_&]:text-rose-700 mb-1">
-                Batas E-Warning Kritis ({warningMode === 'percentage' ? '%' : baseUnit})
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={warningThresholdValue}
-                onChange={(e) => setWarningThresholdValue(Number(e.target.value) || 30)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 [body.light-theme_&]:bg-white border border-rose-500/50 [body.light-theme_&]:border-rose-300 text-rose-300 [body.light-theme_&]:text-rose-700 font-mono font-bold text-xs"
-              />
+              <div>
+                <label className="block text-[10px] font-bold text-rose-300 [body.light-theme_&]:text-rose-700 mb-1 truncate" title="Batas Kritis">
+                  Batas Kritis
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={warningThresholdValue}
+                  onChange={(e) => setWarningThresholdValue(Number(e.target.value) || 30)}
+                  className="w-full px-2.5 py-2 rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-rose-500/50 [body.light-theme_&]:border-rose-300 text-rose-300 [body.light-theme_&]:text-rose-700 font-mono font-bold text-xs"
+                />
+              </div>
             </div>
           </div>
 
           {/* Modal Actions */}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200">
+          <div className="p-4 bg-slate-950/90 [body.light-theme_&]:bg-slate-100 border-t border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-end gap-2 shrink-0 sticky bottom-0 z-20 backdrop-blur-md">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 [body.light-theme_&]:bg-slate-200 [body.light-theme_&]:text-slate-700 text-xs font-bold cursor-pointer transition-colors"
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 [body.light-theme_&]:bg-slate-200 [body.light-theme_&]:text-slate-700 text-xs font-bold cursor-pointer transition-colors"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-purple-500 via-indigo-600 to-purple-600 hover:from-purple-400 hover:to-indigo-500 text-white text-xs font-black shadow-[0_0_12px_rgba(168,85,247,0.4)] cursor-pointer flex items-center gap-1.5 transition-all"
+              className="px-5 py-2 rounded-xl bg-gradient-to-r from-purple-500 via-indigo-600 to-purple-600 hover:from-purple-400 hover:to-indigo-500 text-white text-xs font-black shadow-[0_0_12px_rgba(168,85,247,0.4)] cursor-pointer flex items-center gap-1.5 transition-all"
             >
               <i className="fa-solid fa-check"></i>
               <span>{initialProduct ? 'Simpan Perubahan SKU' : 'Simpan Master Produk'}</span>
@@ -899,6 +877,13 @@ export const ProductModal: React.FC<ProductModalProps> = ({
           </div>
         </form>
       </div>
+
+      <BarcodeScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onScan={(code) => setBarcode(code)}
+        title="Scan Barcode / EAN-13 Produk"
+      />
     </div>
   );
 };

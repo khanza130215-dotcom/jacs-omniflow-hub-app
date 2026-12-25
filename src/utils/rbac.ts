@@ -2,69 +2,56 @@ import { ActiveMenu } from '../types';
 import { getManagerPin, getModulePin } from '../components/ManagerPinModal';
 import { getMasterSuperAdmin } from './rootAuthority';
 
-export type UserRole = 'DEVELOPER' | 'SUPER_ADMIN' | 'OWNER' | 'CASHIER' | 'KANVASER';
+export type UserRole = 'DEVELOPER' | 'SUPER_ADMIN' | 'OWNER' | 'MANAGER' | 'KANVASER' | 'GUDANG' | 'FINANCE' | 'HRD' | 'CASHIER';
 
 export const STORAGE_KEY_USER_ROLE = 'jacs_current_user_role';
 
 export const ROLE_DEFAULT_PINS = {
   DEVELOPER: '9999',
   SUPER_ADMIN: '9999',
+  MANAGER: '1234',
   OWNER: '1234',
   CASHIER: '',
   KANVASER: '6666',
+  GUDANG: '8888',
+  FINANCE: '7777',
+  HRD: '5555',
 };
 
-// Menu yang diizinkan untuk setiap Role
-export const CASHIER_ALLOWED_MENUS: ActiveMenu[] = [
-  'dashboard',
-  'kepala-toko',
-  'kepala-gudang',
-  'admin-dokumen',
-  'order',
-  'maps-pelanggan',
-  'hr',
-  'armada',
-  'master-data',
-  'sirkulasi-galon',
-  'kasir',
-  'driver-mobile',
-  'whatsapp',
-  'super-admin',
-  'piutang',
-  'water_fmcg',
-  'kanvaser',
-];
-
+// Menu yang diizinkan untuk setiap Role sesuai spesifikasi RBAC Tahap 2
 export const KANVASER_ALLOWED_MENUS: ActiveMenu[] = [
   'dashboard',
   'kanvaser',
-  'maps-pelanggan',
+  'kepala-toko',
   'order',
+  'maps-pelanggan',
   'driver-mobile',
   'whatsapp',
 ];
 
-export const OWNER_ALLOWED_MENUS: ActiveMenu[] = [
+export const GUDANG_ALLOWED_MENUS: ActiveMenu[] = [
   'dashboard',
-  'kepala-toko',
   'kepala-gudang',
-  'admin-dokumen',
-  'order',
-  'maps-pelanggan',
-  'hr',
-  'armada',
   'master-data',
+  'armada',
   'sirkulasi-galon',
-  'kasir',
-  'driver-mobile',
-  'whatsapp',
-  'super-admin',
-  'piutang',
-  'water_fmcg',
-  'kanvaser',
 ];
 
-export const DEVELOPER_ALLOWED_MENUS: ActiveMenu[] = [
+export const FINANCE_ALLOWED_MENUS: ActiveMenu[] = [
+  'dashboard',
+  'finance-akuntansi',
+  'kasir',
+  'piutang',
+  'whatsapp',
+  'admin-dokumen',
+];
+
+export const HRD_ALLOWED_MENUS: ActiveMenu[] = [
+  'dashboard',
+  'hr',
+];
+
+export const MANAGER_ALLOWED_MENUS: ActiveMenu[] = [
   'dashboard',
   'kepala-toko',
   'kepala-gudang',
@@ -81,19 +68,30 @@ export const DEVELOPER_ALLOWED_MENUS: ActiveMenu[] = [
   'whatsapp',
   'hr',
   'super-admin',
+  'finance-akuntansi',
   'kanvaser',
 ];
 
 export const getCurrentRole = (): UserRole => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY_USER_ROLE);
-    if (saved === 'DEVELOPER' || saved === 'SUPER_ADMIN' || saved === 'OWNER' || saved === 'CASHIER' || saved === 'KANVASER') {
+    if (
+      saved === 'DEVELOPER' ||
+      saved === 'SUPER_ADMIN' ||
+      saved === 'OWNER' ||
+      saved === 'MANAGER' ||
+      saved === 'KANVASER' ||
+      saved === 'GUDANG' ||
+      saved === 'FINANCE' ||
+      saved === 'HRD' ||
+      saved === 'CASHIER'
+    ) {
       return saved;
     }
   } catch {
     // fallback
   }
-  return 'CASHIER'; // Default role operasional kasir
+  return 'CASHIER';
 };
 
 export const setCurrentRole = (role: UserRole): void => {
@@ -111,15 +109,20 @@ export const isMenuAllowed = (menu: ActiveMenu, role: UserRole): boolean => {
   switch (role) {
     case 'DEVELOPER':
     case 'SUPER_ADMIN':
-      return DEVELOPER_ALLOWED_MENUS.includes(menu);
+    case 'MANAGER':
     case 'OWNER':
-      return OWNER_ALLOWED_MENUS.includes(menu);
+    case 'CASHIER':
+      return MANAGER_ALLOWED_MENUS.includes(menu);
     case 'KANVASER':
       return KANVASER_ALLOWED_MENUS.includes(menu);
-    case 'CASHIER':
-      return CASHIER_ALLOWED_MENUS.includes(menu);
+    case 'GUDANG':
+      return GUDANG_ALLOWED_MENUS.includes(menu);
+    case 'FINANCE':
+      return FINANCE_ALLOWED_MENUS.includes(menu);
+    case 'HRD':
+      return HRD_ALLOWED_MENUS.includes(menu);
     default:
-      return CASHIER_ALLOWED_MENUS.includes(menu);
+      return MANAGER_ALLOWED_MENUS.includes(menu);
   }
 };
 
@@ -127,23 +130,28 @@ export const getAllowedMenus = (role: UserRole): ActiveMenu[] => {
   switch (role) {
     case 'DEVELOPER':
     case 'SUPER_ADMIN':
-      return DEVELOPER_ALLOWED_MENUS;
+    case 'MANAGER':
     case 'OWNER':
-      return OWNER_ALLOWED_MENUS;
+    case 'CASHIER':
+      return MANAGER_ALLOWED_MENUS;
     case 'KANVASER':
       return KANVASER_ALLOWED_MENUS;
-    case 'CASHIER':
-      return CASHIER_ALLOWED_MENUS;
+    case 'GUDANG':
+      return GUDANG_ALLOWED_MENUS;
+    case 'FINANCE':
+      return FINANCE_ALLOWED_MENUS;
+    case 'HRD':
+      return HRD_ALLOWED_MENUS;
     default:
-      return CASHIER_ALLOWED_MENUS;
+      return MANAGER_ALLOWED_MENUS;
   }
 };
 
 export const validateRolePin = (targetRole: UserRole, inputPin: string): boolean => {
   const trimmedPin = inputPin.trim();
 
-  if (targetRole === 'CASHIER') {
-    return true; // Tidak memerlukan PIN
+  if (targetRole === 'CASHIER' || targetRole === 'HRD' || targetRole === 'FINANCE' || targetRole === 'GUDANG') {
+    return true; // Akses standar operasional
   }
 
   if (targetRole === 'KANVASER') {
@@ -151,14 +159,12 @@ export const validateRolePin = (targetRole: UserRole, inputPin: string): boolean
     return trimmedPin === '6666' || trimmedPin === customKanvaserPin;
   }
 
-  if (targetRole === 'OWNER') {
-    // Validasi PIN '1234' atau PIN Manager kustom jika pernah diatur
+  if (targetRole === 'OWNER' || targetRole === 'MANAGER') {
     const customManagerPin = getManagerPin ? getManagerPin() : '1234';
     return trimmedPin === '1234' || trimmedPin === customManagerPin;
   }
 
   if (targetRole === 'DEVELOPER' || targetRole === 'SUPER_ADMIN') {
-    // Validasi PIN '9999' atau PIN Master Root jika pernah dibuat
     const masterAdmin = getMasterSuperAdmin();
     const customRootPin = masterAdmin?.pin;
     return trimmedPin === '9999' || trimmedPin === customRootPin;
@@ -180,33 +186,60 @@ export const getRoleMeta = (role: UserRole) => {
         desc: 'Akses tak terbatas ke SELURUH modul sistem dan Super Admin 🔒 ROOT.',
       };
     case 'OWNER':
+    case 'MANAGER':
       return {
-        name: 'Owner Depo',
-        badgeText: '[Role: Owner Depo]',
-        shortLabel: 'Owner Depo',
+        name: 'Manager / Owner',
+        badgeText: '[Role: Manager]',
+        shortLabel: 'Manager',
         bgClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-900 [body.light-theme_&]:border-amber-300',
         dotColor: 'bg-amber-400',
-        desc: 'Akses manajemen eksekutif penuh, buku piutang, dan cockpit depo (kecuali Super Admin ROOT).',
+        desc: 'Akses penuh seluruh modul eksekutif, operasional, logistik, dan keuangan.',
       };
     case 'KANVASER':
       return {
-        name: 'Staf Kanvaser & Kurir Lapangan',
-        badgeText: '[Role: Staf Kanvaser]',
-        shortLabel: 'Kanvaser',
+        name: 'Sales & Kanvaser',
+        badgeText: '[Role: Sales & Kanvaser]',
+        shortLabel: 'Kanvaser / Sales',
         bgClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40 [body.light-theme_&]:bg-sky-100 [body.light-theme_&]:text-sky-900 [body.light-theme_&]:border-sky-300',
         dotColor: 'bg-sky-400',
-        desc: 'Akses modul lapangan Kanvaser & Kurir Lapangan (Default PIN: 6666).',
+        desc: 'Akses khusus Sales & Kanvas dan Sales Order.',
+      };
+    case 'GUDANG':
+      return {
+        name: 'Kepala Gudang',
+        badgeText: '[Role: Kepala Gudang]',
+        shortLabel: 'Gudang',
+        bgClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-900 [body.light-theme_&]:border-emerald-300',
+        dotColor: 'bg-emerald-400',
+        desc: 'Akses khusus Kepala Gudang dan Master SKU, Batch & Harga.',
+      };
+    case 'FINANCE':
+      return {
+        name: 'Finance & AR',
+        badgeText: '[Role: Finance & AR]',
+        shortLabel: 'Finance & AR',
+        bgClass: 'bg-purple-500/20 text-purple-300 border-purple-500/40 [body.light-theme_&]:bg-purple-100 [body.light-theme_&]:text-purple-900 [body.light-theme_&]:border-purple-300',
+        dotColor: 'bg-purple-400',
+        desc: 'Akses khusus Finance & Akuntansi dan AR & Penagihan.',
+      };
+    case 'HRD':
+      return {
+        name: 'Staf HRD',
+        badgeText: '[Role: HRD]',
+        shortLabel: 'HRD',
+        bgClass: 'bg-pink-500/20 text-pink-300 border-pink-500/40 [body.light-theme_&]:bg-pink-100 [body.light-theme_&]:text-pink-900 [body.light-theme_&]:border-pink-300',
+        dotColor: 'bg-pink-400',
+        desc: 'Akses khusus modul HRD.',
       };
     case 'CASHIER':
     default:
       return {
-        name: 'Admin Kasir',
+        name: 'Admin Kasir & Operasional',
         badgeText: '[Role: Admin Kasir]',
-        shortLabel: 'Admin Kasir',
-        bgClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-900 [body.light-theme_&]:border-emerald-300',
-        dotColor: 'bg-emerald-400',
-        desc: 'Akses operasional harian: Kasir POS, Sirkulasi Galon, Driver POD, Armada, Master Data, SDM, WhatsApp.',
+        shortLabel: 'Kasir',
+        bgClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 [body.light-theme_&]:bg-cyan-100 [body.light-theme_&]:text-cyan-900 [body.light-theme_&]:border-cyan-300',
+        dotColor: 'bg-cyan-400',
+        desc: 'Akses operasional penuh B2B.',
       };
   }
 };
-

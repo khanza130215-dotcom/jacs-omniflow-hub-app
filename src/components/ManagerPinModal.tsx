@@ -23,6 +23,7 @@ export const getModulePin = (target: string = 'manager'): string => {
       gudang: '4444',
       kasir: '5555',
       piutang: '5555',
+      finance: '7777',
       kanvaser: '6666',
       superadmin: '9999',
     };
@@ -112,9 +113,9 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
   const colorMap = {
     rose: {
       cardBorder: 'border-rose-500/50 [body.light-theme_&]:border-rose-400',
-      headerBg: 'from-rose-950/60 to-slate-950 border-rose-500/30',
-      iconBox: 'bg-rose-500/20 text-rose-400 border-rose-500/40 shadow-[0_0_12px_rgba(244,63,94,0.35)]',
-      badge: 'bg-rose-500 text-white',
+      headerBg: 'pin-modal-header-rose border-rose-400/40',
+      iconBox: 'bg-rose-500/30 text-white border-rose-300/60 shadow-[0_0_12px_rgba(244,63,94,0.35)] force-text-white',
+      badge: 'bg-rose-500 text-white force-text-white',
       digitActive: 'border-rose-400 bg-rose-500/20 text-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.4)]',
       focusBorder: 'focus:border-rose-400',
       submitBtn: 'from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500',
@@ -123,9 +124,9 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
     },
     sky: {
       cardBorder: 'border-sky-500/50 [body.light-theme_&]:border-sky-400',
-      headerBg: 'from-sky-950/60 to-slate-950 border-sky-500/30',
-      iconBox: 'bg-sky-500/20 text-sky-400 border-sky-500/40 shadow-[0_0_12px_rgba(14,165,233,0.35)]',
-      badge: 'bg-sky-500 text-white',
+      headerBg: 'pin-modal-header-sky border-sky-400/40',
+      iconBox: 'bg-sky-500/30 text-white border-sky-300/60 shadow-[0_0_12px_rgba(14,165,233,0.35)] force-text-white',
+      badge: 'bg-sky-500 text-white force-text-white',
       digitActive: 'border-sky-400 bg-sky-500/20 text-sky-300 shadow-[0_0_12px_rgba(14,165,233,0.4)]',
       focusBorder: 'focus:border-sky-400',
       submitBtn: 'from-sky-600 to-cyan-600 hover:from-sky-500 hover:to-cyan-500',
@@ -134,9 +135,9 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
     },
     amber: {
       cardBorder: 'border-amber-500/50 [body.light-theme_&]:border-amber-400',
-      headerBg: 'from-amber-950/60 to-slate-950 border-amber-500/30',
-      iconBox: 'bg-amber-500/20 text-amber-400 border-amber-500/40 shadow-[0_0_12px_rgba(245,158,11,0.35)]',
-      badge: 'bg-amber-500 text-white',
+      headerBg: 'pin-modal-header-amber border-amber-400/40',
+      iconBox: 'bg-amber-500/30 text-white border-amber-300/60 shadow-[0_0_12px_rgba(245,158,11,0.35)] force-text-white',
+      badge: 'bg-amber-500 text-white force-text-white',
       digitActive: 'border-amber-400 bg-amber-500/20 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.4)]',
       focusBorder: 'focus:border-amber-400',
       submitBtn: 'from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500',
@@ -145,9 +146,9 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
     },
     emerald: {
       cardBorder: 'border-emerald-500/50 [body.light-theme_&]:border-emerald-400',
-      headerBg: 'from-emerald-950/60 to-slate-950 border-emerald-500/30',
-      iconBox: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.35)]',
-      badge: 'bg-emerald-500 text-white',
+      headerBg: 'pin-modal-header-emerald border-emerald-400/40',
+      iconBox: 'bg-emerald-500/30 text-white border-emerald-300/60 shadow-[0_0_12px_rgba(16,185,129,0.35)] force-text-white',
+      badge: 'bg-emerald-500 text-white force-text-white',
       digitActive: 'border-emerald-400 bg-emerald-500/20 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.4)]',
       focusBorder: 'focus:border-emerald-400',
       submitBtn: 'from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500',
@@ -166,26 +167,26 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
         }`}
       >
         {/* Header */}
-        <div className={`p-3.5 px-4 bg-gradient-to-r ${theme.headerBg} border-b flex items-center justify-between`}>
+        <div className={`p-3.5 px-4 ${theme.headerBg} border-b flex items-center justify-between`}>
           <div className="flex items-center gap-2.5">
             <div className={`w-8 h-8 rounded-lg flex items-center justify-center border ${theme.iconBox}`}>
               <Lock className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-xs font-black text-white [body.light-theme_&]:text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+              <h3 className="text-xs font-bold text-white force-text-white uppercase tracking-wider flex items-center gap-1.5">
                 <span>{title}</span>
                 <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${theme.badge}`}>
                   {badgeText}
                 </span>
               </h3>
-              <p className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-500">
+              <p className="text-[10px] text-white font-medium force-text-white opacity-95">
                 {subtitle}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 [body.light-theme_&]:hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+            className="w-7 h-7 rounded-lg text-white hover:bg-white/15 force-text-white flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -317,7 +318,7 @@ export const ManagerPinModal: React.FC<ManagerPinModalProps> = ({
             <button
               type="submit"
               disabled={pinInput.length === 0}
-              className={`flex-1 py-2 rounded-xl bg-gradient-to-r ${theme.submitBtn} text-white text-xs font-black shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center gap-1.5`}
+              className={`flex-1 py-2 rounded-xl bg-gradient-to-r ${theme.submitBtn} text-white force-text-white text-xs font-bold shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center gap-1.5`}
             >
               <KeyRound className="w-3.5 h-3.5" />
               <span>Buka Akses</span>

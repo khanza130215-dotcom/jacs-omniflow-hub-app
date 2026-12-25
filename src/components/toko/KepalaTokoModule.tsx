@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   OrderItem,
   ProductMasterItem,
@@ -12,6 +12,45 @@ import {
 import { useOmniFlow } from '../../context/OmniFlowContext';
 import { ProductCategoryBadge } from '../../utils/categoryBadge';
 import { getActiveHrdArmadaOptions } from '../../utils/hrdDrivers';
+import {
+  exportCsv,
+  printPdfReport,
+  createPdfReportPayload,
+  formatCurrencyId,
+} from '../../utils/financeExport';
+import {
+  DistOutletProfile,
+  DistOutletTier,
+  DIST_OUTLET_TIERS,
+  INITIAL_DIST_OUTLETS,
+  DIST_OUTLETS_UPDATED_EVENT,
+  computeCreditExposure,
+  getCreditExposureBreakdown,
+  getCreditHoldEvaluation,
+  isOutletOnCreditHold,
+  syncOutletAutoCreditHold,
+  getOutletRepeatStatus,
+  getOutletPaymentPerformance,
+  getEffectiveOutletSkuPurchases,
+  loadDistOutletsFromStore,
+  saveDistOutletToStore,
+  logDistAuditToStore,
+} from '../../services/distOutletStore';
+import { Customer360HistoryPanel } from '../shared/Customer360HistoryPanel';
+import { CreditHoldUnlockModal } from '../shared/CreditHoldUnlockModal';
+import {
+  getEffectiveOutletSkuPrice,
+  getProductPriceForDistTier,
+} from '../../services/priceRevisionStore';
+import {
+  DistPromoScheme,
+  DIST_PROMOS_UPDATED_EVENT,
+  evaluateTradePromosForBasket,
+  getCachedPromosSync,
+  loadDistPromosFromStore,
+  reservePromoQuotaForSalesOrder,
+} from '../../services/tradePromoStore';
+import { createAndPersistSalesOrderRecord } from '../../services/batchFefoStore';
 import {
   Store,
   ShoppingBag,
@@ -36,6 +75,16 @@ import {
   RotateCcw,
   Sparkles,
   ExternalLink,
+  Building2,
+  KeyRound,
+  ShieldAlert,
+  History,
+  UserCheck,
+  RefreshCw,
+  AlertCircle,
+  Unlock,
+  Lock,
+  Edit3,
 } from 'lucide-react';
 
 interface CartItem {
@@ -79,14 +128,13 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
   );
 
   // Mini Form State
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(customers[0]?.id || 'CUST-01');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(customers[0]?.id || '');
   const [customCustomerName, setCustomCustomerName] = useState<string>(customers[0]?.name || '');
-  const [customerAddress, setCustomerAddress] = useState<string>(customers[0]?.address || 'Jl. KH Agus Salim No. 12, Bekasi');
-  const [customerPhone, setCustomerPhone] = useState<string>(customers[0]?.phone || '081298765432');
+  const [customerAddress, setCustomerAddress] = useState<string>(customers[0]?.address || '');
+  const [customerPhone, setCustomerPhone] = useState<string>(customers[0]?.phone || '');
   const [paymentMode, setPaymentMode] = useState<'Tunai' | 'Tempo / Hutang' | 'Transfer'>('Tempo / Hutang');
-  const [gallonScheme, setGallonScheme] = useState<GallonOwnershipScheme>('Tukar Wadah / Kemasan Kosong');
   const [selectedArmadaId, setSelectedArmadaId] = useState<string>(
-    activeDriverOptions[0]?.armadaId || activeDriverOptions[0]?.id || 'ARM-01'
+    activeDriverOptions[0]?.armadaId || activeDriverOptions[0]?.id || ''
   );
   const [orderNotes, setOrderNotes] = useState<string>('');
 
@@ -102,6 +150,302 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
   });
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [distPromos, setDistPromos] = useState<DistPromoScheme[]>(() => getCachedPromosSync());
+
+  useEffect(() => {
+    let mounted = true;
+    const syncPromos = async () => {
+      const loaded = await loadDistPromosFromStore();
+      if (mounted) setDistPromos(loaded);
+    };
+    void syncPromos();
+    const onPromoUpdate = () => void syncPromos();
+    window.addEventListener(DIST_PROMOS_UPDATED_EVENT, onPromoUpdate);
+    return () => {
+      mounted = false;
+      window.removeEventListener(DIST_PROMOS_UPDATED_EVENT, onPromoUpdate);
+    };
+  }, []);
+
+  // Phase 2 State: Master Outlet B2B & Customer 360° Analysis (backed by DistIndexedDBStore)
+  const [kepalaTokoTab, setKepalaTokoTab] = useState<'buat_po' | 'antrean_po' | 'master_outlet_360'>('buat_po');
+  const [distOutlets, setDistOutlets] = useState<DistOutletProfile[]>([]);
+  const [outletSearchQuery, setOutletSearchQuery] = useState<string>('');
+  const [outletTierFilter, setOutletTierFilter] = useState<'Semua' | DistOutletTier>('Semua');
+  const [onlyMissingRepeat, setOnlyMissingRepeat] = useState<boolean>(false);
+  const [quick360Query, setQuick360Query] = useState<string>('');
+  const [selectedDistOutletIdForPo, setSelectedDistOutletIdForPo] = useState<string>('');
+  const [unlockPinModalOutlet, setUnlockPinModalOutlet] = useState<DistOutletProfile | null>(null);
+  const [unlockPendingAmount, setUnlockPendingAmount] = useState<number>(0);
+  const [selectedOutlet360, setSelectedOutlet360] = useState<DistOutletProfile | null>(null);
+  const [isOutletFormOpen, setIsOutletFormOpen] = useState<boolean>(false);
+  const [editingOutletId, setEditingOutletId] = useState<string | null>(null);
+  const [outletForm, setOutletForm] = useState<{
+    outletCode: string;
+    storeName: string;
+    ownerName: string;
+    phone: string;
+    route: string;
+    tier: DistOutletTier;
+    topDays: number | '';
+    creditLimit: number | '';
+    fullAddress: string;
+    npwpNik: string;
+    taxStatus: 'PKP' | 'Non-PKP';
+  }>({
+    outletCode: '',
+    storeName: '',
+    ownerName: '',
+    phone: '',
+    route: '',
+    tier: 'Grosir Besar',
+    topDays: '',
+    creditLimit: '',
+    fullAddress: '',
+    npwpNik: '',
+    taxStatus: 'Non-PKP',
+  });
+
+  useEffect(() => {
+    let mounted = true;
+    const syncOutlets = async () => {
+      const loaded = await loadDistOutletsFromStore();
+      if (mounted) setDistOutlets(loaded);
+    };
+    void syncOutlets();
+    const handleExternalUpdate = () => {
+      void syncOutlets();
+    };
+    window.addEventListener(DIST_OUTLETS_UPDATED_EVENT, handleExternalUpdate);
+    return () => {
+      mounted = false;
+      window.removeEventListener(DIST_OUTLETS_UPDATED_EVENT, handleExternalUpdate);
+    };
+  }, []);
+
+  const missingRepeatOutletsCount = useMemo(
+    () => distOutlets.filter((o) => getOutletRepeatStatus(o).isMissingRepeat).length,
+    [distOutlets]
+  );
+
+  const filteredDistOutlets = useMemo(() => {
+    const q = outletSearchQuery.toLowerCase().trim();
+    return distOutlets.filter((o) => {
+      const matchTier = outletTierFilter === 'Semua' || o.tier === outletTierFilter;
+      const matchRepeat = !onlyMissingRepeat || getOutletRepeatStatus(o).isMissingRepeat;
+      const matchQuery =
+        !q ||
+        o.storeName.toLowerCase().includes(q) ||
+        o.outletCode.toLowerCase().includes(q) ||
+        o.ownerName.toLowerCase().includes(q) ||
+        o.route.toLowerCase().includes(q) ||
+        o.phone.toLowerCase().includes(q);
+      return matchTier && matchRepeat && matchQuery;
+    });
+  }, [distOutlets, outletSearchQuery, outletTierFilter, onlyMissingRepeat]);
+
+  const quick360Matches = useMemo(() => {
+    const q = quick360Query.toLowerCase().trim();
+    if (!q) return [];
+    return distOutlets
+      .filter(
+        (o) =>
+          o.storeName.toLowerCase().includes(q) ||
+          o.outletCode.toLowerCase().includes(q) ||
+          o.ownerName.toLowerCase().includes(q) ||
+          o.route.toLowerCase().includes(q) ||
+          o.phone.toLowerCase().includes(q)
+      )
+      .slice(0, 4);
+  }, [distOutlets, quick360Query]);
+
+  const matchedDistOutletForPo = useMemo(() => {
+    if (selectedDistOutletIdForPo) {
+      const byId = distOutlets.find((o) => o.id === selectedDistOutletIdForPo);
+      if (byId) return byId;
+    }
+    const targetName =
+      selectedCustomerId === 'CUSTOM'
+        ? customCustomerName
+        : customers.find((c) => c.id === selectedCustomerId)?.name || '';
+    const norm = targetName.toLowerCase().trim();
+    if (!norm) return null;
+    return (
+      distOutlets.find(
+        (o) =>
+          o.storeName.toLowerCase().trim() === norm ||
+          (customerPhone && o.phone.replace(/\D/g, '') === customerPhone.replace(/\D/g, ''))
+      ) || null
+    );
+  }, [selectedDistOutletIdForPo, distOutlets, selectedCustomerId, customCustomerName, customers, customerPhone]);
+
+  useEffect(() => {
+    if (matchedDistOutletForPo) {
+      if (matchedDistOutletForPo.topDays === 0) {
+        setPaymentMode('Tunai');
+      } else {
+        setPaymentMode('Tempo / Hutang');
+      }
+    }
+  }, [matchedDistOutletForPo]);
+
+  const handleOpenCreateOutlet = () => {
+    const nextIdx = distOutlets.length + 1;
+    setEditingOutletId(null);
+    setOutletForm({
+      outletCode: `OTL-MKS-${String(nextIdx).padStart(3, '0')}`,
+      storeName: '',
+      ownerName: '',
+      phone: '',
+      route: '',
+      tier: 'Grosir Besar',
+      topDays: '',
+      creditLimit: '',
+      fullAddress: '',
+      npwpNik: '',
+      taxStatus: 'Non-PKP',
+    });
+    setIsOutletFormOpen(true);
+  };
+
+  const handleOpenEditOutlet = (outlet: DistOutletProfile) => {
+    setEditingOutletId(outlet.id);
+    setOutletForm({
+      outletCode: outlet.outletCode,
+      storeName: outlet.storeName,
+      ownerName: outlet.ownerName,
+      phone: outlet.phone,
+      route: outlet.route,
+      tier: outlet.tier,
+      topDays: outlet.topDays,
+      creditLimit: outlet.creditLimit,
+      fullAddress: outlet.fullAddress || '',
+      npwpNik: outlet.npwpNik || '',
+      taxStatus: outlet.taxStatus || 'Non-PKP',
+    });
+    setIsOutletFormOpen(true);
+  };
+
+  const handleSaveOutletProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!outletForm.storeName.trim()) {
+      showNotification('⚠️ Nama Toko / Outlet wajib diisi!');
+      return;
+    }
+
+    const existing = editingOutletId
+      ? distOutlets.find((o) => o.id === editingOutletId)
+      : undefined;
+
+    const record: DistOutletProfile = existing
+      ? {
+          ...existing,
+          outletCode: outletForm.outletCode.trim() || existing.outletCode,
+          storeName: outletForm.storeName.trim(),
+          ownerName: outletForm.ownerName.trim() || existing.ownerName,
+          phone: outletForm.phone.trim() || existing.phone,
+          route: outletForm.route.trim() || existing.route,
+          tier: outletForm.tier,
+          topDays: outletForm.topDays === '' ? 14 : Math.max(0, Number(outletForm.topDays) || 0),
+          creditLimit: outletForm.creditLimit === '' ? 10000000 : Math.max(0, Number(outletForm.creditLimit) || 0),
+          fullAddress: outletForm.fullAddress.trim(),
+          npwpNik: outletForm.npwpNik.trim(),
+          taxStatus: outletForm.taxStatus,
+        }
+      : {
+          id: `OUT-${Date.now().toString().slice(-5)}`,
+          outletCode: outletForm.outletCode.trim() || `OTL-${Date.now().toString().slice(-4)}`,
+          storeName: outletForm.storeName.trim(),
+          ownerName: outletForm.ownerName.trim() || 'Pemilik Toko',
+          phone: outletForm.phone.trim() || '-',
+          route: outletForm.route.trim() || 'Jalur Umum',
+          tier: outletForm.tier,
+          topDays: outletForm.topDays === '' ? 14 : Math.max(0, Number(outletForm.topDays) || 0),
+          creditLimit: outletForm.creditLimit === '' ? 10000000 : Math.max(0, Number(outletForm.creditLimit) || 0),
+          fullAddress: outletForm.fullAddress.trim(),
+          npwpNik: outletForm.npwpNik.trim(),
+          taxStatus: outletForm.taxStatus,
+          openInvoiceBalance: 0,
+          unbilledDoValue: 0,
+          openSoValue: 0,
+          pendingGiroValue: 0,
+          pendingQrisSettlement: 0,
+          unappliedCreditNotes: 0,
+          bouncedGiroCount: 0,
+          oldestOverdueDays: 0,
+          isCreditHold: false,
+          lastOrderDate: 'Baru Terdaftar',
+          lastOrderTimestamp: Date.now(),
+          avgPaymentDays: 0,
+          repeatCycleDays: 7,
+          purchaseHistorySummary: 'Outlet B2B baru terdaftar (belum ada riwayat order)',
+          previousSkuPurchases: [],
+          returnHistorySummary: 'Tidak ada retur',
+          returnHistoryItems: [],
+        };
+
+    await saveDistOutletToStore(record);
+    await logDistAuditToStore(
+      'Kepala Toko',
+      editingOutletId ? 'UPDATE_OUTLET_PROFILE' : 'CREATE_OUTLET_PROFILE',
+      `${editingOutletId ? 'Memperbarui' : 'Mendaftarkan'} Outlet B2B ${record.storeName} (${record.tier}, TOP ${record.topDays} hari, Plafon Rp ${record.creditLimit.toLocaleString('id-ID')})`,
+      record.id
+    );
+    const reloaded = await loadDistOutletsFromStore();
+    setDistOutlets(reloaded);
+    setIsOutletFormOpen(false);
+    showNotification(
+      `✓ Outlet B2B "${record.storeName}" (${record.tier}) tersimpan ke DistIndexedDBStore!`
+    );
+  };
+
+  const handleOneClickReorder = (outlet: DistOutletProfile) => {
+    const prevPurchases = getEffectiveOutletSkuPurchases(outlet, orders);
+    const rebuiltCart: CartItem[] = [];
+
+    prevPurchases.forEach((rec) => {
+      const matchedProd =
+        allProducts.find(
+          (p) =>
+            p.id === rec.productId ||
+            (p.sku && p.sku.toLowerCase() === rec.sku.toLowerCase()) ||
+            p.name.toLowerCase().includes(rec.productName.toLowerCase().slice(0, 12))
+        ) || null;
+      if (matchedProd) {
+        rebuiltCart.push({ product: matchedProd, qty: Math.max(1, rec.qty) });
+      }
+    });
+
+    if (rebuiltCart.length === 0 && allProducts[0]) {
+      const sampleProd = allProducts[0];
+      const sampleProd2 = allProducts[1] || sampleProd;
+      rebuiltCart.push({ product: sampleProd, qty: 25 });
+      if (sampleProd2 && sampleProd2.id !== sampleProd.id) {
+        rebuiltCart.push({ product: sampleProd2, qty: 15 });
+      }
+    }
+
+    setCartItems(rebuiltCart);
+    setSelectedDistOutletIdForPo(outlet.id);
+    const matchedCustomer = customers.find(
+      (c) => c.name.toLowerCase().trim() === outlet.storeName.toLowerCase().trim()
+    );
+    if (matchedCustomer) {
+      setSelectedCustomerId(matchedCustomer.id);
+      setCustomCustomerName(matchedCustomer.name);
+      setCustomerAddress(matchedCustomer.address);
+      setCustomerPhone(matchedCustomer.phone);
+    } else {
+      setSelectedCustomerId('CUSTOM');
+      setCustomCustomerName(outlet.storeName);
+      setCustomerAddress(outlet.route);
+      setCustomerPhone(outlet.phone);
+    }
+    setKepalaTokoTab('buat_po');
+    showNotification(
+      `✓ One-Click Reorder (${rebuiltCart.length} SKU riwayat sebelumnya) untuk ${outlet.storeName} dimuat ke keranjang PO!`
+    );
+  };
 
   const showNotification = (msg: string) => {
     setToastMessage(msg);
@@ -220,23 +564,87 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
         totalKoli += item.qty;
       }
 
-      const price =
-        item.product.b2bPrice ||
-        item.product.priceToko ||
-        item.product.pricePangkalan ||
-        item.product.priceRetail ||
-        19000;
+      const matchedOut = distOutlets.find((o) => o.id === selectedDistOutletIdForPo);
+      const baseTierPrice = matchedOut
+        ? getProductPriceForDistTier(item.product, matchedOut.tier)
+        : item.product.b2bPrice ||
+          item.product.priceToko ||
+          item.product.pricePangkalan ||
+          item.product.priceRetail ||
+          19000;
+      const { price } = getEffectiveOutletSkuPrice(
+        matchedOut?.id,
+        item.product,
+        baseTierPrice
+      );
       grandTotalAmount += price * item.qty;
     });
 
     return { totalItems, totalGallons, totalKoli, grandTotalAmount };
-  }, [cartItems]);
+  }, [cartItems, distOutlets, selectedDistOutletIdForPo]);
+
+  const soPromoEvaluation = useMemo(() => {
+    const matchedOut = distOutlets.find((o) => o.id === selectedDistOutletIdForPo);
+    const evalBasket = cartItems.map((it) => {
+      const baseTierPrice = matchedOut
+        ? getProductPriceForDistTier(it.product, matchedOut.tier)
+        : it.product.b2bPrice ||
+          it.product.priceToko ||
+          it.product.pricePangkalan ||
+          it.product.priceRetail ||
+          19000;
+      const { price } = getEffectiveOutletSkuPrice(matchedOut?.id, it.product, baseTierPrice);
+      return {
+        productId: it.product.id,
+        name: it.product.name,
+        qty: it.qty,
+        unitPrice: price,
+        subtotal: price * it.qty,
+      };
+    });
+    return evaluateTradePromosForBasket(evalBasket, distPromos, allProducts);
+  }, [cartItems, distOutlets, selectedDistOutletIdForPo, distPromos, allProducts]);
 
   // Create Order Submission & Update Status Directly: PO Toko Terverifikasi
-  const handleSubmitNewOrder = (targetAction: 'kirim-armada' | 'teruskan-kasir') => {
+  const handleSubmitNewOrder = async (targetAction: 'kirim-armada' | 'teruskan-kasir') => {
     if (cartItems.length === 0) {
       showNotification('⚠️ Keranjang belanja order masih kosong!');
       return;
+    }
+
+    // Validasi ketersediaan stok Siap Jual (Available = Fisik - Allocated) tanpa memotong stok fisik
+    for (const item of cartItems) {
+      const liveProd = allProducts.find((p) => p.id === item.product.id) || item.product;
+      const available = liveProd.availableStock ?? Math.max(0, liveProd.stock - (liveProd.allocatedStock || 0));
+      if (item.qty > available) {
+        showNotification(
+          `⚠️ Qty ${liveProd.name} (${item.qty}) melebihi Stok Siap Jual (${available}). Kurangi qty atau tunggu inbound batch!`
+        );
+        return;
+      }
+    }
+
+    const netOrderAmount =
+      soPromoEvaluation.totalDiscountRp > 0
+        ? soPromoEvaluation.finalNetTotalRp
+        : cartTotals.grandTotalAmount;
+
+    if (paymentMode !== 'Tunai' && matchedDistOutletForPo) {
+      const { outlet: syncedOutlet, evaluation } = await syncOutletAutoCreditHold(
+        matchedDistOutletForPo,
+        netOrderAmount,
+        'Kepala Toko (Kontrol Kredit Anti-Double Counting)'
+      );
+      if (evaluation.isHold) {
+        const reloaded = await loadDistOutletsFromStore();
+        setDistOutlets(reloaded);
+        setUnlockPendingAmount(netOrderAmount);
+        setUnlockPinModalOutlet(syncedOutlet);
+        showNotification(
+          `🔒 CREDIT HOLD AKTIF untuk ${syncedOutlet.storeName}! ${evaluation.reasons[0] || 'Butuh otorisasi PIN Owner / Super Admin.'}`
+        );
+        return;
+      }
     }
 
     const selectedOpt =
@@ -244,7 +652,9 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
       activeDriverOptions[0];
     const assignedDriverName = selectedOpt ? selectedOpt.driverName : 'Pak Bambang Sukoco';
     const customerDisplayName =
-      selectedCustomerId === 'CUSTOM'
+      matchedDistOutletForPo && selectedDistOutletIdForPo
+        ? matchedDistOutletForPo.storeName
+        : selectedCustomerId === 'CUSTOM'
         ? customCustomerName || 'Mitra Toko Baru'
         : customers.find((c) => c.id === selectedCustomerId)?.name || 'Toko Mitra Grosir';
 
@@ -254,12 +664,18 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
       .join(', ');
 
     const orderItemsStructured = cartItems.map((it) => {
-      const price =
-        it.product.b2bPrice ||
-        it.product.priceToko ||
-        it.product.pricePangkalan ||
-        it.product.priceRetail ||
-        19000;
+      const baseTierPrice = matchedDistOutletForPo
+        ? getProductPriceForDistTier(it.product, matchedDistOutletForPo.tier)
+        : it.product.b2bPrice ||
+          it.product.priceToko ||
+          it.product.pricePangkalan ||
+          it.product.priceRetail ||
+          19000;
+      const { price } = getEffectiveOutletSkuPrice(
+        matchedDistOutletForPo?.id,
+        it.product,
+        baseTierPrice
+      );
       return {
         productId: it.product.id,
         productName: it.product.name,
@@ -270,28 +686,53 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
       };
     });
 
-    // Kontrol Barang Keluar: Status Awal = 'PO Toko Terverifikasi'
+    // 1. Kunci Kuota Promo di Trade Promotion Engine (tanpa double-counting saat faktur terbit)
+    const promoLock = await reservePromoQuotaForSalesOrder({
+      orderId,
+      items: orderItemsStructured.map((it) => ({
+        productId: it.productId,
+        name: it.productName,
+        qty: it.qty,
+        unitPrice: it.price,
+        subtotal: it.subtotal,
+      })),
+      products: allProducts,
+      actor: 'Kepala Toko (O2C SO Lock)',
+    });
+
+    // 2. Kontrol Barang Keluar: Status Awal = 'PO Toko Terverifikasi'
     // Stok fisik belum dipotong (status SKU masuk Allocated/Ter-booking), antrean muat ke Gudang & Kasir
     const deliveryStatus: OrderItem['deliveryStatus'] = 'PO Toko Terverifikasi';
 
     const newOrder: OrderItem = {
       id: orderId,
+      salesOrderId: orderId,
       customerName: customerDisplayName,
       customerType: 'Toko Kelontong',
-      residentialDetail: customerAddress,
-      deliveryAddress: customerAddress,
-      gallonScheme,
-      phone: customerPhone,
+      residentialDetail: matchedDistOutletForPo?.route || customerAddress,
+      deliveryAddress: matchedDistOutletForPo?.route || customerAddress,
+      phone: matchedDistOutletForPo?.phone || customerPhone,
       items: itemsDescription,
       orderItems: orderItemsStructured,
       totalGalon: cartTotals.totalGallons,
       totalKoli: cartTotals.totalKoli,
-      totalAmount: cartTotals.grandTotalAmount,
+      totalAmount: netOrderAmount,
       paymentStatus: paymentMode === 'Tunai' ? 'Lunas' : 'Tempo / Hutang',
       paymentMethod: paymentMode,
       deliveryStatus,
       status: deliveryStatus,
       driver: assignedDriverName,
+      assignedDriverId: selectedOpt?.employeeId,
+      vehicleId: selectedOpt?.armadaId,
+      vehiclePlate: selectedOpt?.plateNumber,
+      allocatedQtyApplied: false,
+      stockDeductedOnDispatch: false,
+      armadaLoadApplied: false,
+      isKasirSettled: false,
+      lockedPromoCodes: promoLock.lockedPromoCodes,
+      lockedPromoDiscountRp: promoLock.lockedDiscountRp,
+      lockedPromoBonusRp: promoLock.lockedBonusRp,
+      lockedPrincipalClaimRp: promoLock.lockedPrincipalClaimRp,
       time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
       orderNotes: orderNotes ? `[PO Toko Terverifikasi] ${orderNotes}` : '[PO Toko Terverifikasi]',
     };
@@ -302,12 +743,41 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
       dispatch({ type: 'ADD_DELIVERY_NOTE', payload: newOrder });
     }
 
+    // 3. Simpan Sales Order B2B ke dist_sales_orders
+    await createAndPersistSalesOrderRecord({
+      order: newOrder,
+      customerId: matchedDistOutletForPo?.id || selectedCustomerId,
+      lockedPromoCodes: promoLock.lockedPromoCodes,
+      lockedDiscountRp: promoLock.lockedDiscountRp,
+      lockedBonusRp: promoLock.lockedBonusRp,
+      lockedPrincipalClaimRp: promoLock.lockedPrincipalClaimRp,
+      createdBy: 'Kepala Toko',
+    });
+
+    if (matchedDistOutletForPo && paymentMode !== 'Tunai') {
+      const updatedOutlet: DistOutletProfile = {
+        ...matchedDistOutletForPo,
+        openSoValue: (matchedDistOutletForPo.openSoValue || 0) + netOrderAmount,
+        lastOrderDate: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }),
+        lastOrderTimestamp: Date.now(),
+      };
+      await saveDistOutletToStore(updatedOutlet);
+      await syncOutletAutoCreditHold(updatedOutlet, 0, 'Kepala Toko (Pasca Penerbitan SO)');
+      const reloaded = await loadDistOutletsFromStore();
+      setDistOutlets(reloaded);
+    }
+
     if (targetAction === 'teruskan-kasir' && onTransferToKasir) {
       onTransferToKasir(newOrder);
     }
 
+    const promoSuffix =
+      promoLock.lockedPromoCodes.length > 0
+        ? ` & Kuota Promo [${promoLock.lockedPromoCodes.join(', ')}] terkunci`
+        : '';
+
     showNotification(
-      `✓ PO Toko ${orderId} (${customerDisplayName}) diterbitkan [PO Toko Terverifikasi]! Allocated Master Produk bertambah & Siap Jual berkurang real-time; otomatis masuk antrean Kepala Gudang & Kasir.`
+      `✓ SO #${orderId} (${customerDisplayName}) diterbitkan [PO Toko Terverifikasi]! Alokasi stok${promoSuffix} terkunci tanpa memotong stok fisik ganda; siap di-Picking FEFO oleh Kepala Gudang.`
     );
 
     // Reset keranjang
@@ -319,6 +789,18 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
   // STATE: SPLIT KANAN - STATUS PENGIRIMAN & ARMADA MULTI-DROP
   // =========================================================================
   const [selectedRouteStatus, setSelectedRouteStatus] = useState<'Semua' | 'PO Toko Terverifikasi' | 'Dalam Pengiriman' | 'Terkirim' | 'Diproses'>('Semua');
+
+  const poTokoVerifiedOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          o.deliveryStatus === 'MENUNGGU_APPROVAL_ADMIN' ||
+          o.deliveryStatus === 'PO Toko Terverifikasi' ||
+          o.status === 'PO Toko Terverifikasi' ||
+          (o.orderNotes && o.orderNotes.includes('Draft PO Kanvaser'))
+      ),
+    [orders]
+  );
 
   // Filtered Delivery Orders
   const deliveryOrders = useMemo(() => {
@@ -350,7 +832,7 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
       (o) => o.deliveryStatus === 'Dalam Pengiriman' || o.deliveryStatus === 'DIANTAR'
     ).length;
     const pending = total - delivered - inRoute;
-    const rate = total > 0 ? Math.round((delivered / total) * 100) : 100;
+    const rate = total > 0 ? Math.round((delivered / total) * 100) : 0;
     return { total, delivered, inRoute, pending, rate };
   }, [orders]);
 
@@ -382,29 +864,26 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm sm:text-base font-black text-white tracking-wide">
-                Kepala Toko - Pusat Operasional &amp; Distribusi
+                Sales Order &amp; Distribusi B2B
               </h1>
-              <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">
-                Dual-Panel Split Hub
-              </span>
+              {kepalaTokoTab === 'buat_po' && (
+                <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">
+                  Dual-Panel Split Hub
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-400">
-              Integrasi sinkron: Pemesanan Grosir &amp; Katalog B2B (Kiri) bersandingan dengan Live Tracking Rute Multi-Drop (Kanan).
+              {kepalaTokoTab === 'buat_po'
+                ? 'Integrasi sinkron: Pemesanan Grosir & Katalog B2B (Kiri) bersandingan dengan Live Tracking Rute Multi-Drop (Kanan).'
+                : kepalaTokoTab === 'antrean_po'
+                ? 'Manajemen verifikasi Sales Order & pemantauan pengiriman pesanan lapangan.'
+                : 'Pengelolaan direktori pelanggan B2B, analisis perilaku repeat order, dan kontrol kredit.'}
             </p>
           </div>
         </div>
 
         {/* Global Action Shortcuts */}
         <div className="flex items-center gap-2">
-          {onOpenOrderModal && (
-            <button
-              onClick={() => onOpenOrderModal('B2B')}
-              className="px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/50 text-xs font-bold transition flex items-center gap-1.5 shadow-[0_0_10px_rgba(6,182,212,0.25)]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Form Modal Lengkap</span>
-            </button>
-          )}
           {onNavigateTab && (
             <button
               onClick={() => onNavigateTab('dashboard')}
@@ -417,10 +896,243 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
         </div>
       </div>
 
-      {/* ===================================================================== */}
-      {/* MAIN DUAL-PANEL SPLIT CONTAINER (1/2 KIRI & 1/2 KANAN) */}
-      {/* ===================================================================== */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-0 rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-950/70 shadow-2xl">
+      {/* PHASE 2 SUB-TAB NAVIGATION */}
+      <div className="flex items-center gap-2 shrink-0 px-1">
+        <button
+          onClick={() => setKepalaTokoTab('buat_po')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+            kepalaTokoTab === 'buat_po'
+              ? 'bg-cyan-500 text-slate-950 shadow-[0_0_15px_rgba(6,182,212,0.4)]'
+              : 'bg-slate-900/90 text-slate-300 hover:bg-slate-800 border border-slate-700/80'
+          }`}
+        >
+          <ShoppingBag className="w-3.5 h-3.5" />
+          <span>Buat SO &amp; Keranjang</span>
+        </button>
+        <button
+          onClick={() => setKepalaTokoTab('antrean_po')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+            kepalaTokoTab === 'antrean_po'
+              ? 'bg-cyan-500 text-slate-950 shadow-[0_0_15px_rgba(6,182,212,0.4)]'
+              : 'bg-slate-900/90 text-slate-300 hover:bg-slate-800 border border-slate-700/80'
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>Antrean SO ({poTokoVerifiedOrders.length})</span>
+        </button>
+        <button
+          onClick={() => setKepalaTokoTab('master_outlet_360')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+            kepalaTokoTab === 'master_outlet_360'
+              ? 'bg-cyan-500 text-slate-950 shadow-[0_0_15px_rgba(6,182,212,0.4)]'
+              : 'bg-slate-900/90 text-slate-300 hover:bg-slate-800 border border-slate-700/80'
+          }`}
+        >
+          <Building2 className="w-3.5 h-3.5" />
+          <span>Master Outlet &amp; Customer 360°</span>
+          {missingRepeatOutletsCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full text-[9.5px] font-mono font-black bg-amber-500 text-slate-950">
+              {missingRepeatOutletsCount} Alert
+            </span>
+          )}
+        </button>
+      </div>
+
+      {kepalaTokoTab === 'master_outlet_360' && (
+        <div className="flex-1 min-h-0 flex flex-col rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-950/90 p-4 gap-4 shadow-2xl">
+          {/* Top Search & Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+            <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+              <Search className="w-4 h-4 text-cyan-400" />
+              <input
+                type="text"
+                value={outletSearchQuery}
+                onChange={(e) => setOutletSearchQuery(e.target.value)}
+                placeholder="Cari berdasarkan Nama Toko, Kode Outlet, Pemilik, Rute, atau No. HP..."
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+              />
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <select
+                value={outletTierFilter}
+                onChange={(e) => setOutletTierFilter(e.target.value as 'Semua' | DistOutletTier)}
+                className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+              >
+                <option value="Semua">Semua Tier</option>
+                {DIST_OUTLET_TIERS.map((tier) => (
+                  <option key={tier} value={tier}>
+                    {tier}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setOnlyMissingRepeat((v) => !v)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                  onlyMissingRepeat
+                    ? 'bg-amber-500 text-slate-950 border-amber-400 font-black'
+                    : 'bg-amber-500/10 text-amber-300 border-amber-500/40 hover:bg-amber-500/20'
+                }`}
+              >
+                <AlertCircle className="w-3.5 h-3.5" />
+                <span>Missing Repeat ({missingRepeatOutletsCount})</span>
+              </button>
+              <span className="text-xs font-mono text-cyan-300 px-3 py-1.5 bg-cyan-500/10 border border-cyan-500/30 rounded-lg">
+                Total: {filteredDistOutlets.length} Outlet
+              </span>
+              <button
+                type="button"
+                onClick={handleOpenCreateOutlet}
+                className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition flex items-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.35)]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Tambah Outlet B2B</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Outlets Table / Cards */}
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-3">
+            {filteredDistOutlets.length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                Tidak ada outlet B2B yang cocok dengan kriteria pencarian Anda.
+              </div>
+            ) : (
+              filteredDistOutlets.map((outlet) => {
+                const breakdown = getCreditExposureBreakdown(outlet);
+                const holdEval = getCreditHoldEvaluation(outlet);
+                const exposure = breakdown.totalExposure;
+                const isHold = holdEval.isHold;
+                const repeatInfo = getOutletRepeatStatus(outlet);
+                const payPerf = getOutletPaymentPerformance(outlet);
+
+                return (
+                  <div
+                    key={outlet.id}
+                    className={`rounded-xl border p-3.5 transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${
+                      isHold
+                        ? 'bg-rose-950/20 border-rose-500/60 shadow-[0_0_15px_rgba(244,63,94,0.15)]'
+                        : 'bg-slate-900/70 border-slate-800 hover:border-cyan-500/40'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-1.5 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-cyan-300 border border-slate-700 font-bold">
+                          {outlet.outletCode}
+                        </span>
+                        <h3 className="text-sm font-extrabold text-white">{outlet.storeName}</h3>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40 font-semibold">
+                          {outlet.tier}
+                        </span>
+                        {isHold && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 font-bold flex items-center gap-1 animate-pulse">
+                            <ShieldAlert className="w-3 h-3" />
+                            <span>CREDIT HOLD</span>
+                          </span>
+                        )}
+                        {holdEval.hasActiveOverride && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold flex items-center gap-1">
+                            <Unlock className="w-3 h-3" />
+                            <span>OVERRIDE ({outlet.holdOverrideBy})</span>
+                          </span>
+                        )}
+                        {repeatInfo.isMissingRepeat && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold flex items-center gap-1">
+                            <AlertCircle className="w-3 h-3" />
+                            <span>Missing Repeat Order ({repeatInfo.daysSinceLastOrder}h / siklus {repeatInfo.repeatCycleDays}h)</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+                        <span>Pemilik: <b className="text-white">{outlet.ownerName}</b></span>
+                        <span>Telp: <b className="text-cyan-300">{outlet.phone}</b></span>
+                        <span>Rute: <b className="text-slate-200">{outlet.route}</b></span>
+                        <span>TOP: <b className="text-amber-300">{outlet.topDays} Hari</b> (Grace: {holdEval.gracePeriodDays}h)</span>
+                      </div>
+
+                      {holdEval.reasons.length > 0 && isHold && (
+                        <div className="text-[10.5px] text-rose-300 font-semibold">
+                          ⚠️ Pemicu Hold: {holdEval.reasons.join(' • ')}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-1 bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-[11px]">
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Plafon Kredit:</span>
+                          <b className="text-white font-mono">Rp {outlet.creditLimit.toLocaleString('id-ID')}</b>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Credit Exposure (Anti-Double):</span>
+                          <b className={`font-mono ${exposure > outlet.creditLimit ? 'text-rose-400 font-black' : 'text-cyan-400'}`}>
+                            Rp {exposure.toLocaleString('id-ID')}
+                          </b>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Rata-rata Bayar vs TOP:</span>
+                          <b className={`font-mono ${payPerf.isLate ? 'text-rose-400' : 'text-emerald-400'}`}>
+                            {payPerf.avgPaymentDays}h vs {payPerf.topDays}h
+                          </b>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block text-[10px]">Komponen Exposure:</span>
+                          <b className="text-slate-200 font-mono text-[9.5px]">
+                            Inv {(breakdown.openInvoiceBalance / 1e6).toFixed(2)} + DO {(breakdown.unbilledDoValue / 1e6).toFixed(2)} + SO {(breakdown.openSoValue / 1e6).toFixed(2)} + Giro/Q {((breakdown.pendingGiroValue + breakdown.pendingQrisSettlement) / 1e6).toFixed(2)} - CN {(breakdown.unappliedCreditNotes / 1e6).toFixed(2)}jt
+                          </b>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditOutlet(outlet)}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition flex items-center gap-1"
+                        title="Edit Tier, TOP & Plafon Kredit"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+
+                      <button
+                        onClick={() => setSelectedOutlet360(outlet)}
+                        className="px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-xs font-bold transition flex items-center gap-1.5"
+                      >
+                        <History className="w-3.5 h-3.5" />
+                        <span>Customer 360°</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleOneClickReorder(outlet)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold transition flex items-center gap-1.5"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>One-Click Reorder</span>
+                      </button>
+
+                      {isHold && (
+                        <button
+                          onClick={() => {
+                            setUnlockPendingAmount(0);
+                            setUnlockPinModalOutlet(outlet);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-black transition flex items-center gap-1.5 shadow-[0_0_12px_rgba(244,63,94,0.4)]"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Buka Hold (PIN)</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {kepalaTokoTab === 'buat_po' && (
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-0 rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-950/70 shadow-2xl">
         {/* =================================================================== */}
         {/* SPLIT KIRI: [🛍️ ORDER TOKO GROSIR & KATALOG] */}
         {/* =================================================================== */}
@@ -467,6 +1179,81 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
                 <span className="text-[9.5px] text-slate-400 font-mono">B2B Auto-Dispatch</span>
               </div>
 
+              {/* Quick Customer 360° Search Bar inside Buat PO */}
+              <div className="relative">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-cyan-400" />
+                  <input
+                    type="text"
+                    value={quick360Query}
+                    onChange={(e) => setQuick360Query(e.target.value)}
+                    placeholder="Cari Cepat 360° Outlet (Nama Toko, Kode, Pemilik, Rute, atau No. HP)..."
+                    className="w-full bg-slate-950/90 border border-cyan-500/30 rounded-lg pl-8 pr-7 py-1.5 text-[11px] text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400"
+                  />
+                  {quick360Query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuick360Query('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 hover:text-white"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+                {quick360Matches.length > 0 && (
+                  <div className="mt-1.5 rounded-xl bg-slate-950 border border-cyan-500/40 divide-y divide-slate-800 shadow-xl overflow-hidden">
+                    {quick360Matches.map((outlet) => {
+                      const repeatInfo = getOutletRepeatStatus(outlet);
+                      return (
+                        <div
+                          key={outlet.id}
+                          className="p-2 flex items-center justify-between gap-2 text-[11px] hover:bg-slate-900/90"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-mono text-[9.5px] text-cyan-300 font-bold">
+                                {outlet.outletCode}
+                              </span>
+                              <span className="font-bold text-white truncate">{outlet.storeName}</span>
+                              {repeatInfo.isMissingRepeat && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
+                                  Missing Repeat
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {outlet.ownerName} • {outlet.phone} • {outlet.route}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedOutlet360(outlet);
+                                setQuick360Query('');
+                              }}
+                              className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold cursor-pointer"
+                            >
+                              360°
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleOneClickReorder(outlet);
+                                setQuick360Query('');
+                              }}
+                              className="px-2 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black cursor-pointer"
+                            >
+                              Reorder
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 {/* Pilih Mitra Toko */}
                 <div>
@@ -509,46 +1296,109 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
                   </select>
                 </div>
 
-                {/* Skema Kemasan / Distribusi */}
+                {/* Ketentuan Pembayaran (Read-Only Sesuai Manager) */}
                 <div>
                   <label className="block text-[10px] font-medium text-slate-300 mb-1">
-                    Skema Kemasan / Distribusi:
+                    Ketentuan Pembayaran (Manager Credit Profile):
                   </label>
-                  <select
-                    value={gallonScheme}
-                    onChange={(e) => setGallonScheme(e.target.value as GallonOwnershipScheme)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
-                  >
-                    <option value="Jual Lepas / Beli Putus">Jual Lepas / Beli Putus</option>
-                    <option value="Tukar Wadah / Kemasan Kosong">Tukar Wadah / Kemasan Kosong</option>
-                    <option value="Pinjam Palet / Krat Logistik (Deposit)">Pinjam Palet / Krat Logistik (Deposit)</option>
-                  </select>
-                </div>
-
-                {/* Cara Pembayaran */}
-                <div>
-                  <label className="block text-[10px] font-medium text-slate-300 mb-1">
-                    Ketentuan Pembayaran:
-                  </label>
-                  <select
-                    value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value as any)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
-                  >
-                    <option value="Tempo / Hutang">Tempo / Bon Toko 7 Hari</option>
-                    <option value="Tunai">Tunai COD (Titip Supir)</option>
-                    <option value="Transfer">Transfer Bank / QRIS Hub</option>
-                  </select>
+                  <div className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-cyan-300 font-bold flex items-center justify-between">
+                    <span>
+                      {matchedDistOutletForPo
+                        ? matchedDistOutletForPo.topDays === 0
+                          ? 'COD / Tunai (TOP 0 Hari)'
+                          : `Net ${matchedDistOutletForPo.topDays} Hari (TOP Sesuai Manager)`
+                        : 'COD / Tunai (Default)'}
+                    </span>
+                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                      Manager Locked
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Alamat & Telepon ringkas */}
+              {/* Alamat & Telepon ringkas + Kontrol Kredit Outlet B2B */}
               <div className="flex items-center gap-2 text-[10px] text-slate-400 pt-1">
                 <MapPin className="w-3 h-3 text-cyan-400 shrink-0" />
-                <span className="truncate">{customerAddress || 'Alamat toko terdaftar'}</span>
+                <span className="truncate">{matchedDistOutletForPo?.route || customerAddress || 'Alamat toko terdaftar'}</span>
                 <span className="text-slate-600">•</span>
                 <Phone className="w-3 h-3 text-emerald-400 shrink-0" />
-                <span className="font-mono">{customerPhone || '-'}</span>
+                <span className="font-mono">{matchedDistOutletForPo?.phone || customerPhone || '-'}</span>
+              </div>
+
+              <div className="pt-1.5 border-t border-slate-800/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[10px] font-bold text-cyan-300">
+                    Profil Kontrol Kredit Outlet (Anti-Double Counting):
+                  </label>
+                  <select
+                    value={matchedDistOutletForPo?.id || ''}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setSelectedDistOutletIdForPo(id);
+                      const found = distOutlets.find((o) => o.id === id);
+                      if (found) {
+                        setSelectedCustomerId('CUSTOM');
+                        setCustomCustomerName(found.storeName);
+                        setCustomerAddress(found.route);
+                        setCustomerPhone(found.phone);
+                      }
+                    }}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[10px] text-white max-w-[230px] focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value="">-- Otomatis / Pilih Outlet B2B --</option>
+                    {distOutlets.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        [{o.outletCode}] {o.storeName} {isOutletOnCreditHold(o) ? '🔒 HOLD' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {matchedDistOutletForPo && (() => {
+                  const pendingVal = paymentMode === 'Tunai' ? 0 : cartTotals.grandTotalAmount;
+                  const ev = getCreditHoldEvaluation(matchedDistOutletForPo, pendingVal);
+                  const br = getCreditExposureBreakdown(matchedDistOutletForPo);
+                  return (
+                    <div
+                      className={`p-2 rounded-lg border text-[10px] space-y-1 ${
+                        ev.isHold && paymentMode !== 'Tunai'
+                          ? 'bg-rose-950/30 border-rose-500/60 text-rose-200'
+                          : 'bg-slate-950/80 border-cyan-500/30 text-cyan-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap font-mono">
+                        <span>
+                          Exposure Saat Ini: <b>Rp {br.totalExposure.toLocaleString('id-ID')}</b> + Order Baru:{' '}
+                          <b>Rp {pendingVal.toLocaleString('id-ID')}</b> ={' '}
+                          <b className={ev.isOverLimit ? 'text-rose-400' : 'text-emerald-300'}>
+                            Rp {ev.projectedExposure.toLocaleString('id-ID')}
+                          </b>{' '}
+                          / Plafon Rp {ev.creditLimit.toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                      <div className="text-[9.5px] text-slate-400 font-mono">
+                        Formula: Inv {br.openInvoiceBalance.toLocaleString('id-ID')} + DO {br.unbilledDoValue.toLocaleString('id-ID')} + SO {br.openSoValue.toLocaleString('id-ID')} + Giro {br.pendingGiroValue.toLocaleString('id-ID')} + QRIS {br.pendingQrisSettlement.toLocaleString('id-ID')} - CN {br.unappliedCreditNotes.toLocaleString('id-ID')}
+                      </div>
+                      {ev.isHold && paymentMode !== 'Tunai' && (
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-rose-500/30">
+                          <span className="font-bold text-rose-300">
+                            🔒 CREDIT HOLD: {ev.reasons[0]}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUnlockPendingAmount(cartTotals.grandTotalAmount);
+                              setUnlockPinModalOutlet(matchedDistOutletForPo);
+                            }}
+                            className="px-2 py-0.5 rounded bg-rose-500 hover:bg-rose-400 text-slate-950 font-black text-[9.5px] shrink-0 cursor-pointer"
+                          >
+                            Buka Hold (PIN)
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -601,12 +1451,19 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
               {filteredProducts.slice(0, 6).map((product) => {
                 const { physical: physicalStock, allocated, available: availableStock } =
                   getProductStockSummary(product);
-                const price =
-                  product.b2bPrice ||
-                  product.priceToko ||
-                  product.pricePangkalan ||
-                  product.priceRetail ||
-                  19000;
+                const selectedOutletObj = distOutlets.find((o) => o.id === selectedDistOutletIdForPo);
+                const baseTierPrice = selectedOutletObj
+                  ? getProductPriceForDistTier(product, selectedOutletObj.tier)
+                  : product.b2bPrice ||
+                    product.priceToko ||
+                    product.pricePangkalan ||
+                    product.priceRetail ||
+                    19000;
+                const { price } = getEffectiveOutletSkuPrice(
+                  selectedOutletObj?.id,
+                  product,
+                  baseTierPrice
+                );
                 const inCart = cartItems.find((it) => it.product.id === product.id);
                 const exceedsAvailable = Boolean(inCart && inCart.qty > availableStock);
 
@@ -732,11 +1589,18 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
               ) : (
                 <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 custom-scrollbar">
                   {cartItems.map((item) => {
-                    const price =
-                      item.product.b2bPrice ||
-                      item.product.priceToko ||
-                      item.product.pricePangkalan ||
-                      19000;
+                    const selectedOutletObj = distOutlets.find((o) => o.id === selectedDistOutletIdForPo);
+                    const baseTierPrice = selectedOutletObj
+                      ? getProductPriceForDistTier(item.product, selectedOutletObj.tier)
+                      : item.product.b2bPrice ||
+                        item.product.priceToko ||
+                        item.product.pricePangkalan ||
+                        19000;
+                    const { price } = getEffectiveOutletSkuPrice(
+                      selectedOutletObj?.id,
+                      item.product,
+                      baseTierPrice
+                    );
                     const subtotal = price * item.qty;
 
                     return (
@@ -768,13 +1632,51 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
                 </div>
               )}
 
+              {/* Promo Quota & Stock Allocation Lock Preview */}
+              {cartItems.length > 0 && (
+                <div className="p-2 rounded-lg bg-slate-950/75 border border-emerald-500/30 text-[10.5px] space-y-1">
+                  <div className="flex items-center justify-between text-emerald-300 font-bold">
+                    <span>🔒 Lock Alokasi Stok SO (Tanpa Potong Fisik Ganda)</span>
+                    <span className="font-mono text-cyan-300">{cartTotals.totalItems} Unit</span>
+                  </div>
+                  {soPromoEvaluation.appliedPromos.length > 0 ? (
+                    <div className="space-y-0.5 border-t border-slate-800/80 pt-1">
+                      <div className="flex items-center justify-between text-amber-300 font-bold">
+                        <span>🎟️ Promo Terkunci ({soPromoEvaluation.appliedPromos.map((l) => l.promo.code).join(' + ')}):</span>
+                        <span className="font-mono">
+                          {soPromoEvaluation.totalDiscountRp > 0
+                            ? `-Rp ${soPromoEvaluation.totalDiscountRp.toLocaleString('id-ID')}`
+                            : `Bonus Rp ${soPromoEvaluation.totalBonusValueRp.toLocaleString('id-ID')}`}
+                        </span>
+                      </div>
+                      <p className="text-[9.5px] text-slate-400">
+                        Kuota budget promo otomatis di-reserve saat SO terbit &amp; dialihkan ke faktur tanpa klaim ganda.
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-[9.5px] text-slate-400">
+                      Stok fisik gudang hanya akan terpotong sekali saat Kepala Gudang melakukan Picking FEFO &amp; terbit Surat Jalan.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Total Tagihan & Action Buttons */}
               <div className="pt-2 border-t border-slate-800 space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Total Nilai Pesanan:</span>
-                  <span className="text-base font-black font-mono text-cyan-300 drop-shadow-[0_0_8px_rgba(6,182,212,0.5)]">
-                    Rp {cartTotals.grandTotalAmount.toLocaleString('id-ID')}
+                  <span className="text-slate-400">
+                    {soPromoEvaluation.totalDiscountRp > 0 ? 'Total Nett Pasca-Promo:' : 'Total Nilai Pesanan:'}
                   </span>
+                  <div className="text-right">
+                    {soPromoEvaluation.totalDiscountRp > 0 && (
+                      <div className="text-[10px] font-mono text-slate-500 line-through">
+                        Rp {cartTotals.grandTotalAmount.toLocaleString('id-ID')}
+                      </div>
+                    )}
+                    <span className="text-base font-black font-mono text-cyan-300 drop-shadow-[0_0_8px_rgba(6,182,212,0.5)]">
+                      Rp {(soPromoEvaluation.totalDiscountRp > 0 ? soPromoEvaluation.finalNetTotalRp : cartTotals.grandTotalAmount).toLocaleString('id-ID')}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
@@ -784,7 +1686,7 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
                     className="w-full py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-teal-400 hover:from-cyan-400 hover:to-teal-300 disabled:opacity-40 text-slate-950 text-xs font-black transition flex items-center justify-center gap-1.5 shadow-[0_0_15px_rgba(6,182,212,0.4)] cursor-pointer"
                   >
                     <Truck className="w-3.5 h-3.5" />
-                    <span>✓ Terbitkan PO Toko (Armada)</span>
+                    <span>✓ Terbitkan SO (Armada / Ekspedisi)</span>
                   </button>
 
                   <button
@@ -793,7 +1695,7 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
                     className="w-full py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 disabled:opacity-40 text-purple-300 border border-purple-500/40 text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-[0_0_12px_rgba(139,92,246,0.25)] cursor-pointer"
                   >
                     <DollarSign className="w-3.5 h-3.5" />
-                    <span>✓ Terbitkan PO Toko (Kasir)</span>
+                    <span>✓ Terbitkan SO (Tunai/COD)</span>
                   </button>
                 </div>
               </div>
@@ -1016,7 +1918,7 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      {tab}
+                      {tab === 'PO Toko Terverifikasi' ? 'SO Terverifikasi' : tab}
                     </button>
                   ))}
                 </div>
@@ -1025,7 +1927,7 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
               <div className="space-y-2">
                 {deliveryOrders.length === 0 ? (
                   <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 text-center text-xs text-slate-500">
-                    Tidak ada pesanan toko dengan status &quot;{selectedRouteStatus}&quot;.
+                    Tidak ada pesanan toko dengan status &quot;{selectedRouteStatus === 'PO Toko Terverifikasi' ? 'SO Terverifikasi' : selectedRouteStatus}&quot;.
                   </div>
                 ) : (
                   deliveryOrders.map((ord, idx) => {
@@ -1157,7 +2059,323 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
             </div>
           </div>
         </div>
-      </div>
+        </div>
+      )}
+
+      {kepalaTokoTab === 'antrean_po' && (
+        <div className="flex-1 min-h-0 flex flex-col rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-950/90 p-4 gap-4 shadow-2xl">
+          <div className="flex items-center justify-between bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+            <div>
+              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-amber-400" />
+                Antrean Draft PO Kanvaser &amp; Verifikasi Pesanan ({orders.length})
+              </h3>
+              <p className="text-xs text-slate-400">Kelola persetujuan PO lapangan dan pantau progres pengiriman multi-drop.</p>
+            </div>
+            <span className="px-3 py-1 bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold rounded-lg">
+              {orders.filter(o => o.deliveryStatus === 'MENUNGGU_APPROVAL_ADMIN' || (o.orderNotes && o.orderNotes.includes('Draft PO Kanvaser'))).length} Menunggu Persetujuan
+            </span>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-3">
+            {orders.filter(o => o.deliveryStatus === 'MENUNGGU_APPROVAL_ADMIN' || (o.orderNotes && o.orderNotes.includes('Draft PO Kanvaser'))).length === 0 ? (
+              <div className="text-center py-12 text-slate-400 text-xs">
+                Tidak ada antrean draft PO Kanvaser yang memerlukan verifikasi saat ini.
+              </div>
+            ) : (
+              orders
+                .filter(o => o.deliveryStatus === 'MENUNGGU_APPROVAL_ADMIN' || (o.orderNotes && o.orderNotes.includes('Draft PO Kanvaser')))
+                .map((draftOrd) => (
+                  <div key={draftOrd.id} className="p-4 rounded-xl bg-slate-900 border border-amber-500/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-md">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-amber-300">#{draftOrd.id}</span>
+                        <span className="text-sm font-black text-white">{draftOrd.customerName}</span>
+                        <span className="text-xs text-slate-400 font-mono">({draftOrd.phone || '0812xxxx'})</span>
+                      </div>
+                      <p className="text-xs text-slate-300 font-mono">{draftOrd.items || `${draftOrd.totalGalon || 10} Galon`}</p>
+                      <p className="text-xs text-amber-400/90 font-mono">Nilai: Rp {draftOrd.totalAmount.toLocaleString('id-ID')} • Catatan: {draftOrd.orderNotes || 'Draft PO Lapangan'}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const evalItems =
+                          draftOrd.orderItems && draftOrd.orderItems.length > 0
+                            ? draftOrd.orderItems.map((it) => ({
+                                productId: it.productId,
+                                name: it.productName,
+                                qty: it.qty,
+                                unitPrice: it.price,
+                                subtotal: it.subtotal,
+                              }))
+                            : [];
+                        const promoLock =
+                          evalItems.length > 0
+                            ? await reservePromoQuotaForSalesOrder({
+                                orderId: draftOrd.id,
+                                items: evalItems,
+                                products: allProducts,
+                                actor: 'Kepala Toko (Approval Draft SO)',
+                              })
+                            : {
+                                lockedPromoCodes: [],
+                                lockedDiscountRp: 0,
+                                lockedBonusRp: 0,
+                                lockedPrincipalClaimRp: 0,
+                              };
+
+                        await createAndPersistSalesOrderRecord({
+                          order: draftOrd,
+                          customerId: draftOrd.customerName,
+                          lockedPromoCodes: promoLock.lockedPromoCodes,
+                          lockedDiscountRp: promoLock.lockedDiscountRp,
+                          lockedBonusRp: promoLock.lockedBonusRp,
+                          lockedPrincipalClaimRp: promoLock.lockedPrincipalClaimRp,
+                          createdBy: 'Kepala Toko (Verifikasi Draft PO)',
+                        });
+
+                        dispatch({
+                          type: 'UPDATE_DELIVERY_STATUS',
+                          payload: { orderId: draftOrd.id, status: 'PO Toko Terverifikasi' },
+                        });
+                        showNotification(`✓ Draft PO Kanvaser #${draftOrd.id} (${draftOrd.customerName}) disetujui, alokasi stok & promo terkunci!`);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md cursor-pointer transition-all flex items-center gap-1.5 shrink-0"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Setujui &amp; Verifikasi PO</span>
+                    </button>
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* PIN OVERRIDE MODAL FOR CREDIT HOLD */}
+      {unlockPinModalOutlet && (
+        <CreditHoldUnlockModal
+          outlet={unlockPinModalOutlet}
+          pendingOrderAmount={unlockPendingAmount}
+          onClose={() => {
+            setUnlockPinModalOutlet(null);
+            setUnlockPendingAmount(0);
+          }}
+          onUnlocked={(updatedOutlet, actorLabel) => {
+            setDistOutlets((prev) =>
+              prev.map((o) => (o.id === updatedOutlet.id ? updatedOutlet : o))
+            );
+            dispatch({
+              type: 'ADD_SYSTEM_LOG',
+              payload: {
+                id: `LOG-CREDIT-${Date.now()}`,
+                timestamp: new Date().toLocaleString('id-ID'),
+                user: actorLabel,
+                role: 'SUPER_ADMIN',
+                action: 'CREDIT_HOLD_UNLOCKED',
+                category: 'Keamanan',
+                details: `Membuka Credit Hold untuk outlet ${updatedOutlet.storeName} (${updatedOutlet.outletCode}) • Dicatat ke dist_audit_logs`,
+                ipAddress: '127.0.0.1',
+              },
+            });
+            showNotification(
+              `✓ Credit Hold ${updatedOutlet.storeName} dibuka oleh ${actorLabel} & tercatat permanen ke dist_audit_logs!`
+            );
+            setUnlockPinModalOutlet(null);
+            setUnlockPendingAmount(0);
+          }}
+        />
+      )}
+
+      {/* CUSTOMER 360° HISTORY & ANALYSIS PANEL */}
+      {selectedOutlet360 && (
+        <Customer360HistoryPanel
+          outlet={selectedOutlet360}
+          liveOrders={orders}
+          onClose={() => setSelectedOutlet360(null)}
+          onOneClickReorder={(target) => {
+            setSelectedOutlet360(null);
+            handleOneClickReorder(target);
+          }}
+          onRequestUnlockHold={(target) => {
+            setSelectedOutlet360(null);
+            setUnlockPendingAmount(0);
+            setUnlockPinModalOutlet(target);
+          }}
+        />
+      )}
+
+      {/* MODAL TAMBAH / EDIT MASTER OUTLET B2B */}
+      {isOutletFormOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveOutletProfile}
+            className="w-full max-w-lg bg-slate-900 border border-cyan-500/60 rounded-2xl p-6 shadow-[0_0_35px_rgba(6,182,212,0.3)] space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 flex items-center justify-center">
+                  <Building2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white">
+                    {editingOutletId ? 'Edit Master Outlet B2B' : 'Tambah Master Outlet B2B'}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Data pelanggan B2B terhubung otomatis ke Sales Order &amp; AR
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsOutletFormOpen(false)}
+                className="text-slate-400 hover:text-white text-sm font-bold p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Kode Outlet</label>
+                <input
+                  type="text"
+                  value={outletForm.outletCode}
+                  onChange={(e) => setOutletForm({ ...outletForm, outletCode: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-400"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Tier Pelanggan B2B</label>
+                <select
+                  value={outletForm.tier}
+                  onChange={(e) => setOutletForm({ ...outletForm, tier: e.target.value as DistOutletTier })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+                >
+                  {DIST_OUTLET_TIERS.map((tier) => (
+                    <option key={tier} value={tier}>
+                      {tier}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Nama Toko / Outlet B2B</label>
+                <input
+                  type="text"
+                  value={outletForm.storeName}
+                  onChange={(e) => setOutletForm({ ...outletForm, storeName: e.target.value })}
+                  placeholder="Contoh: Agen Berkah Jaya Sentosa"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Nama Pemilik / PIC</label>
+                <input
+                  type="text"
+                  value={outletForm.ownerName}
+                  onChange={(e) => setOutletForm({ ...outletForm, ownerName: e.target.value })}
+                  placeholder="H. Rahmat / Ibu Dewi"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">No. HP / Telepon</label>
+                <input
+                  type="text"
+                  value={outletForm.phone}
+                  onChange={(e) => setOutletForm({ ...outletForm, phone: e.target.value })}
+                  placeholder="0812-xxxx-xxxx"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Alamat Lengkap</label>
+                <textarea
+                  rows={2}
+                  value={outletForm.fullAddress}
+                  onChange={(e) => setOutletForm({ ...outletForm, fullAddress: e.target.value })}
+                  placeholder="Jalan, Nomor, RT/RW, Kelurahan, Kecamatan, Kota"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+                ></textarea>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Rute / Rayon Distribusi</label>
+                <input
+                  type="text"
+                  value={outletForm.route}
+                  onChange={(e) => setOutletForm({ ...outletForm, route: e.target.value })}
+                  placeholder="Jalur A - Pettarani / Flyover"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Status Pajak</label>
+                <select
+                  value={outletForm.taxStatus}
+                  onChange={(e) => setOutletForm({ ...outletForm, taxStatus: e.target.value as 'PKP' | 'Non-PKP' })}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+                >
+                  <option value="Non-PKP">Non-PKP</option>
+                  <option value="PKP">PKP (Pengusaha Kena Pajak)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">NPWP / NIK (Opsional)</label>
+                <input
+                  type="text"
+                  value={outletForm.npwpNik}
+                  onChange={(e) => setOutletForm({ ...outletForm, npwpNik: e.target.value })}
+                  placeholder="Nomor NPWP atau NIK"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">TOP (Hari)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={outletForm.topDays}
+                  onChange={(e) => setOutletForm({ ...outletForm, topDays: e.target.value === '' ? '' : Number(e.target.value) })}
+                  placeholder="14"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-amber-300 font-mono font-bold focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Plafon Kredit (Rp)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={100000}
+                  value={outletForm.creditLimit}
+                  onChange={(e) => setOutletForm({ ...outletForm, creditLimit: e.target.value === '' ? '' : Number(e.target.value) })}
+                  placeholder="10.000.000"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-cyan-300 font-mono font-bold focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setIsOutletFormOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold force-text-white text-xs shadow-[0_0_15px_rgba(16,185,129,0.4)] cursor-pointer"
+              >
+                Simpan Outlet
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };
+

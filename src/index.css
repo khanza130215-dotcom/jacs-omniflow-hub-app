@@ -172,6 +172,84 @@ body.light-theme .glass-panel {
   box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05) !important;
 }
 
+/* Crisp Solid White Text Helper (survives light-theme text-white override) */
+.force-text-white,
+.force-text-white *,
+body.light-theme .force-text-white,
+body.light-theme .force-text-white * {
+  color: #ffffff !important;
+}
+
+/* Hide scrollbars cleanly while keeping smooth touch/thumb-zone scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* PIN Modal Rich Dark/Accent Header (consistent contrast in dark & light themes) */
+.pin-modal-header-rose {
+  background: linear-gradient(135deg, #9f1239 0%, #881337 45%, #0f172a 100%) !important;
+  border-bottom-color: rgba(251, 113, 133, 0.45) !important;
+}
+.pin-modal-header-sky {
+  background: linear-gradient(135deg, #075985 0%, #0c4a6e 45%, #0f172a 100%) !important;
+  border-bottom-color: rgba(56, 189, 248, 0.45) !important;
+}
+.pin-modal-header-amber {
+  background: linear-gradient(135deg, #92400e 0%, #78350f 45%, #0f172a 100%) !important;
+  border-bottom-color: rgba(251, 191, 36, 0.45) !important;
+}
+.pin-modal-header-emerald {
+  background: linear-gradient(135deg, #065f46 0%, #064e3b 45%, #0f172a 100%) !important;
+  border-bottom-color: rgba(52, 211, 153, 0.45) !important;
+}
+
+/* Strong Colored Accent Borders for 4 Petty Cash KPI Cards */
+.glass-panel.petty-card-cyan {
+  border: 2px solid rgba(34, 211, 238, 0.7) !important;
+  border-left: 5px solid #06b6d4 !important;
+  box-shadow: 0 0 18px rgba(6, 182, 212, 0.25) !important;
+}
+.glass-panel.petty-card-rose {
+  border: 2px solid rgba(251, 113, 133, 0.7) !important;
+  border-left: 5px solid #f43f5e !important;
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.25) !important;
+}
+.glass-panel.petty-card-emerald {
+  border: 2px solid rgba(52, 211, 153, 0.8) !important;
+  border-left: 5px solid #10b981 !important;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.3) !important;
+}
+.glass-panel.petty-card-amber {
+  border: 2px solid rgba(251, 191, 36, 0.7) !important;
+  border-left: 5px solid #f59e0b !important;
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.25) !important;
+}
+
+body.light-theme .glass-panel.petty-card-cyan {
+  border: 2px solid #0891b2 !important;
+  border-left: 5px solid #06b6d4 !important;
+  box-shadow: 0 4px 14px rgba(6, 182, 212, 0.2) !important;
+}
+body.light-theme .glass-panel.petty-card-rose {
+  border: 2px solid #e11d48 !important;
+  border-left: 5px solid #f43f5e !important;
+  box-shadow: 0 4px 14px rgba(244, 63, 94, 0.2) !important;
+}
+body.light-theme .glass-panel.petty-card-emerald {
+  border: 2px solid #059669 !important;
+  border-left: 5px solid #10b981 !important;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.22) !important;
+}
+body.light-theme .glass-panel.petty-card-amber {
+  border: 2px solid #d97706 !important;
+  border-left: 5px solid #f59e0b !important;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.2) !important;
+}
+
 
 body.light-theme .metric-card-erp {
   background-color: #ffffff !important;
@@ -581,11 +659,16 @@ input, textarea, select, [contenteditable="true"] {
   user-select: text;
 }
 
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
 @media print {
-  body * {
+  body:not(.finance-printing-active) * {
     visibility: hidden !important;
   }
-  body::after {
+  body:not(.finance-printing-active)::after {
     content: "DOKUMEN DILINDUNGI HAK CIPTA JACS ENTERPRISE - READ ONLY SHOWCASE";
     visibility: visible !important;
     position: fixed !important;
@@ -600,6 +683,49 @@ input, textarea, select, [contenteditable="true"] {
     padding: 30px !important;
     border: 3px solid #ef4444 !important;
     z-index: 999999 !important;
+  }
+
+  body.finance-printing-active {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  body.finance-printing-active #root {
+    display: none !important;
+  }
+  body.finance-printing-active #finance-print-portal {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    backdrop-filter: none !important;
+  }
+  body.finance-printing-active #finance-print-portal * {
+    visibility: visible !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  body.finance-printing-active #finance-print-portal .print\:hidden {
+    display: none !important;
+  }
+  body.finance-printing-active #finance-print-portal table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+  body.finance-printing-active #finance-print-portal th,
+  body.finance-printing-active #finance-print-portal td {
+    border: 1px solid #000000 !important;
+  }
+  body.finance-printing-active #finance-print-portal tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }
 

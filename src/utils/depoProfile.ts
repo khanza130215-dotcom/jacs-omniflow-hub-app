@@ -10,21 +10,25 @@ export interface DepoBusinessProfile {
 }
 
 export const DEFAULT_DEPO_PROFILE: DepoBusinessProfile = {
-  name: 'JacS DepoHub Subang',
-  address: 'Jl. Raya Subang - Bandung KM 4.5, Sukamaju, Subang, Jawa Barat 41285',
+  name: 'PT CAKRAWALA HALILINTAR',
+  address: 'Jl. Perintis Kemerdekaan KM 9, Tamalanrea, Makassar, Sulawesi Selatan 90245',
   nib: '9120003482194',
   npwp: '01.892.482.3-409.000',
   phone: '0812-9988-7711',
   bankName: 'BCA (Bank Central Asia)',
   bankAccount: '8090-1234-5678',
-  bankHolder: 'JacS DepoHub Official',
+  bankHolder: 'PT CAKRAWALA HALILINTAR',
 };
 
 export const getDepoProfile = (): DepoBusinessProfile => {
   try {
     const saved = localStorage.getItem('jacs_depo_profile');
     if (saved) {
-      return { ...DEFAULT_DEPO_PROFILE, ...JSON.parse(saved) };
+      const parsed = JSON.parse(saved);
+      if (parsed.name === 'JacS DepoHub Subang' || !parsed.name) {
+        parsed.name = 'PT CAKRAWALA HALILINTAR';
+      }
+      return { ...DEFAULT_DEPO_PROFILE, ...parsed };
     }
   } catch {
     // fallback

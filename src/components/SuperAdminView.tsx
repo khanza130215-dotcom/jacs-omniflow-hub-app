@@ -68,7 +68,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   const [bankingForm, setBankingForm] = useState({
     bankName: profileForm.bankName || 'BCA (Bank Central Asia)',
     bankAccount: profileForm.bankAccount || '8090-1234-5678',
-    bankHolder: profileForm.bankHolder || 'JacS DepoHub Official',
+    bankHolder: profileForm.bankHolder || 'PT CAKRAWALA HALILINTAR',
     qrisUrl: localStorage.getItem('jacs_qris_image_url') || '',
     paymentNotes: localStorage.getItem('jacs_payment_notes') || 'Sertakan nomor invoice / faktur saat transfer bank.',
   });
@@ -199,7 +199,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
 
       dispatch({
         type: 'RESET_OPERATIONAL_DATA',
-        payload: { preserveMasterSku: resetStockOption === 'preserve_master_zero_stock' },
+        payload: { preserveMasterSku: false },
       });
 
       localStorage.setItem('jacshub_mock_version', `factory_clean_${Date.now()}`);
@@ -360,7 +360,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                     required
                     value={profileForm.name}
                     onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-                    placeholder="Contoh: JacS DepoHub Subang"
+                    placeholder="Contoh: PT CAKRAWALA HALILINTAR"
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-bold [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
                   />
                 </div>

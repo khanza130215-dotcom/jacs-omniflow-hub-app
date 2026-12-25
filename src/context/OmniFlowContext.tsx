@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, useEffect } from 'react';
+import React, { createContext, useContext, useReducer, useEffect, useRef } from 'react';
 import {
   ProductMasterItem,
   CustomerMasterItem,
@@ -30,6 +30,18 @@ import {
   InventoryMovementType,
 } from '../types';
 import {
+  CoaAccountItem,
+  JournalEntryItem,
+  FinanceApprovalStatus,
+  createDefaultB2bCoa,
+  createJournalVoucher,
+  getTodayIsoDate,
+  mapPettyCashCategoryToExpenseAccount,
+  prependJournalIdempotent,
+  resolveAccountName,
+} from '../utils/accounting';
+import { issuePrincipalClaimsForInvoice } from '../services/tradePromoStore';
+import {
   MASTER_PRODUCTS,
   CUSTOMER_MASTER,
   INITIAL_PURCHASE_ORDERS,
@@ -52,47 +64,16 @@ import {
   SYSTEM_LOGS,
   USER_ACCESS_LIST,
 } from '../data/mockData';
-import { findMatchingCustomer } from '../utils/hrdDrivers';
+import { findMatchingCustomer, namesMatchDriver } from '../utils/hrdDrivers';
+import {
+  omniFlowRepository,
+  OMNIFLOW_STORAGE_KEY,
+  normalizeProductStockFields,
+} from '../services/omniFlowRepository';
 
-export const OMNIFLOW_STORAGE_KEY = 'omniflow_central_store_v1';
+export { OMNIFLOW_STORAGE_KEY };
 
-export const DEFAULT_SUPPLIERS: SupplierMasterItem[] = [
-  {
-    id: 'SUP-01',
-    name: 'Pabrik Danone Subang',
-    phone: '081122334455',
-    address: 'PT Tirta Investama, Kawasan Industri Subang, Jawa Barat',
-    picName: 'Pak Hendra (Sales Area Subang)',
-  },
-  {
-    id: 'SUP-02',
-    name: 'Depo Mayora Distribusi',
-    phone: '081399887766',
-    address: 'PT Tirta Fresindo Jaya, Pasuruan & Ciawi',
-    picName: 'Ibu Rina (Key Account Mayora)',
-  },
-  {
-    id: 'SUP-03',
-    name: 'PT Sariguna Primatirta',
-    phone: '081255443322',
-    address: 'Kawasan Industri Surya Cipta, Karawang',
-    picName: 'Bpk. Aris (Cleo Logistics)',
-  },
-  {
-    id: 'SUP-04',
-    name: 'Danone Vit Depo',
-    phone: '081288776655',
-    address: 'Depo Distribusi Vit Jawa Barat',
-    picName: 'Pak Agus (Vit Spv)',
-  },
-  {
-    id: 'SUP-05',
-    name: 'Distributor Perlengkapan & Sanitasi',
-    phone: '081233445566',
-    address: 'Sentra Grosir Aksesoris Galon & Tisu Higienis, Bandung',
-    picName: 'Ko David',
-  },
-];
+export const DEFAULT_SUPPLIERS: SupplierMasterItem[] = [];
 
 export interface OmniFlowState {
   // Core 8 Single Source of Truth Domains
@@ -124,20 +105,11 @@ export interface OmniFlowState {
   inventoryMovements: InventoryMovementItem[];
   allowMultiDrop: boolean;
   dailyReconciliationAddedCash: number;
+  coaAccounts: CoaAccountItem[];
+  journalEntries: JournalEntryItem[];
 }
 
-const normalizeProductStockFields = (prod: ProductMasterItem): ProductMasterItem => {
-  const physical = typeof prod.stock === 'number' ? prod.stock : (prod.stock_warehouse ?? 0);
-  const allocated = Math.max(0, prod.allocatedStock ?? 0);
-  const available = Math.max(0, physical - allocated);
-  return {
-    ...prod,
-    stock: physical,
-    stock_warehouse: prod.stock_warehouse ?? physical,
-    allocatedStock: allocated,
-    availableStock: available,
-  };
-};
+// normalizeProductStockFields is imported from ../services/omniFlowRepository
 
 const formatMovementDateStr = (ts: number): string => {
   const d = new Date(ts);
@@ -241,6 +213,8 @@ export type OmniFlowAction =
         truckPlate: string;
         driverName: string;
         notes: string;
+        batchNumber?: string;
+        expiredDate?: string;
       };
     }
   | { type: 'SET_DELIVERY_NOTES'; payload: OrderItem[] }
@@ -248,6 +222,17 @@ export type OmniFlowAction =
   | {
       type: 'UPDATE_DELIVERY_STATUS';
       payload: { orderId: string; status: OrderItem['deliveryStatus'] };
+    }
+  | {
+      type: 'ISSUE_SURAT_JALAN';
+      payload: {
+        orderId: string;
+        driverName?: string;
+        vehicleId?: string;
+        vehiclePlate?: string;
+        doNumber?: string;
+        fefoBatchAllocations?: OrderItem['fefoBatchAllocations'];
+      };
     }
   | {
       type: 'ASSIGN_ORDER_DRIVER';
@@ -333,12 +318,159 @@ export type OmniFlowAction =
   | { type: 'ADD_SYSTEM_LOG'; payload: SystemLogItem }
   | { type: 'SET_USER_ACCESS_LIST'; payload: UserAccessItem[] }
   | { type: 'SET_DRIVER_CARGO_MAP'; payload: Record<string, DriverCargoInventory> }
+  | { type: 'SET_DISPATCH_ASSIGNMENTS'; payload: Record<string, DispatchAssignment> }
   | { type: 'SET_INVENTORY_MOVEMENTS'; payload: InventoryMovementItem[] }
+  | {
+      type: 'ADJUST_DO_SHORT_SHIP';
+      payload: {
+        orderId: string;
+        deliveredItems: Array<{
+          productId: string;
+          productName: string;
+          orderedQty: number;
+          deliveredQty: number;
+          unit: string;
+          price: number;
+        }>;
+        updatedTotalAmount: number;
+        lockedPromoCodes: string[];
+        lockedPromoDiscountRp: number;
+        lockedPromoBonusRp: number;
+        lockedPrincipalClaimRp: number;
+        promoRecalculationNote: string;
+        updatedFefoAllocations?: OrderItem['fefoBatchAllocations'];
+        shortShippedNote: string;
+        actor?: string;
+      };
+    }
+  | {
+      type: 'QUARANTINE_STOCK_MUTATION';
+      payload: {
+        mode: 'MOVE_TO_QUARANTINE' | 'RELEASE_FROM_QUARANTINE' | 'DISPOSE_QUARANTINE';
+        productId: string;
+        qty: number;
+        batchNumber: string;
+        reason?: string;
+        actor?: string;
+      };
+    }
+  | {
+      type: 'RECORD_SALES_RETURN_QUARANTINE';
+      payload: {
+        returnId: string;
+        invoiceId: string;
+        customerName: string;
+        productId: string;
+        qty: number;
+        batchNumber: string;
+        reason: string;
+        actor?: string;
+      };
+    }
+  | {
+      type: 'INSPECT_RETURN_AND_APPLY_CN';
+      payload: {
+        returnId: string;
+        cnNumber: string;
+        invoiceId: string;
+        customerName: string;
+        productId: string;
+        goodQty: number;
+        badQty: number;
+        batchNumber: string;
+        matchedReceivableId?: string;
+        appliedArAmount: number;
+        actor?: string;
+      };
+    }
+  | {
+      type: 'APPLY_MULTI_INVOICE_SETTLEMENT';
+      payload: {
+        collectionNumber: string;
+        customerName: string;
+        paymentMethod: 'TUNAI' | 'TRANSFER_BANK' | 'BILYET_GIRO' | 'QRIS';
+        isPending: boolean;
+        referenceId: string;
+        allocations: Array<{ receivableId: string; amountApplied: number }>;
+        totalAmount: number;
+        actor?: string;
+      };
+    }
+  | {
+      type: 'FINALIZE_PENDING_SETTLEMENT';
+      payload: {
+        referenceId: string;
+        customerName: string;
+        paymentMethod: 'BILYET_GIRO' | 'QRIS';
+        allocations: Array<{ receivableId: string; amountApplied: number }>;
+        totalAmount: number;
+        actor?: string;
+      };
+    }
+  | {
+      type: 'REACTIVATE_BOUNCED_OR_EXPIRED_SETTLEMENT';
+      payload: {
+        referenceId: string;
+        customerName: string;
+        outcome: 'BOUNCED' | 'EXPIRED';
+        allocations: Array<{ receivableId: string; amountApplied: number }>;
+        totalAmount: number;
+        reason?: string;
+        actor?: string;
+      };
+    }
   | { type: 'TOGGLE_MULTI_DROP' }
   | { type: 'RESET_OPERATIONAL_DATA'; payload?: { preserveMasterSku?: boolean } }
+  | { type: 'ADD_COA_ACCOUNT'; payload: CoaAccountItem }
+  | { type: 'UPDATE_COA_ACCOUNT'; payload: CoaAccountItem }
+  | { type: 'DELETE_COA_ACCOUNT'; payload: string }
+  | { type: 'RESET_DEFAULT_COA' }
+  | { type: 'ADD_JOURNAL_ENTRY'; payload: JournalEntryItem }
+  | {
+      type: 'UPDATE_JOURNAL_APPROVAL';
+      payload: {
+        id: string;
+        approvalStatus: FinanceApprovalStatus;
+        approvedBy?: string;
+        approvedAt?: string;
+        rejectionReason?: string;
+      };
+    }
+  | { type: 'DELETE_JOURNAL_ENTRY'; payload: string }
   | { type: 'HYDRATE_STATE'; payload: OmniFlowState };
 
-export const createSeedState = (): OmniFlowState => ({
+export const createCleanSeedState = (): OmniFlowState => ({
+  products: [],
+  customers: [],
+  purchaseOrders: [],
+  deliveryNotes: [],
+  invoices: [],
+  piutang: [],
+  armada: [],
+  employees: [],
+  gallonCirculation: [],
+  storeMapLocations: [],
+  storeSubmissions: [],
+  inboundDrops: [],
+  dispatchAssignments: {},
+  driverCargoMap: {},
+  commissionConfig: { ...DEFAULT_COMMISSION_CONFIG },
+  driverSetoran: [],
+  pettyCashList: [],
+  pettyCashPlafon: 0,
+  suppliers: [],
+  factoryReceipts: [],
+  returnClaims: [],
+  systemLogs: [],
+  userAccessList: [...USER_ACCESS_LIST],
+  inventoryMovements: [],
+  allowMultiDrop: false,
+  dailyReconciliationAddedCash: 0,
+  coaAccounts: createDefaultB2bCoa(),
+  journalEntries: [],
+});
+
+export const createSimulationSeedState = (): OmniFlowState => ({
   products: MASTER_PRODUCTS.map(normalizeProductStockFields),
   customers: [...CUSTOMER_MASTER],
   purchaseOrders: [...INITIAL_PURCHASE_ORDERS],
@@ -356,7 +488,7 @@ export const createSeedState = (): OmniFlowState => ({
   commissionConfig: { ...DEFAULT_COMMISSION_CONFIG },
   driverSetoran: [...DRIVER_SETORAN],
   pettyCashList: [...INITIAL_PETTY_CASH],
-  pettyCashPlafon: 2500000,
+  pettyCashPlafon: 0,
   suppliers: [...DEFAULT_SUPPLIERS],
   factoryReceipts: [...SAMPLE_FACTORY_RECEIPTS],
   returnClaims: [...SAMPLE_RETURN_CLAIMS],
@@ -365,111 +497,263 @@ export const createSeedState = (): OmniFlowState => ({
   inventoryMovements: [],
   allowMultiDrop: false,
   dailyReconciliationAddedCash: 0,
+  coaAccounts: createDefaultB2bCoa(),
+  journalEntries: [],
 });
 
-function loadLegacyKey<T>(key: string): T | null {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
+export const createSeedState = createCleanSeedState;
 
 export const loadInitialOmniFlowState = (): OmniFlowState => {
-  const seed = createSeedState();
-  if (typeof window === 'undefined') return seed;
+  return omniFlowRepository.loadSync(createCleanSeedState);
+};
 
-  try {
-    const rawCentral = localStorage.getItem(OMNIFLOW_STORAGE_KEY);
-    if (rawCentral) {
-      const parsed = JSON.parse(rawCentral) as Partial<OmniFlowState>;
-      return {
-        ...seed,
-        ...parsed,
-        products: Array.isArray(parsed.products)
-          ? parsed.products.map(normalizeProductStockFields)
-          : seed.products,
-        customers: Array.isArray(parsed.customers) ? parsed.customers : seed.customers,
-        purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : seed.purchaseOrders,
-        deliveryNotes: Array.isArray(parsed.deliveryNotes) ? parsed.deliveryNotes : seed.deliveryNotes,
-        invoices: Array.isArray(parsed.invoices) ? parsed.invoices : seed.invoices,
-        piutang: Array.isArray(parsed.piutang) ? parsed.piutang : seed.piutang,
-        armada: Array.isArray(parsed.armada) ? parsed.armada : seed.armada,
-        employees: Array.isArray(parsed.employees) ? parsed.employees : seed.employees,
-        gallonCirculation: Array.isArray(parsed.gallonCirculation) ? parsed.gallonCirculation : seed.gallonCirculation,
-        storeMapLocations: Array.isArray(parsed.storeMapLocations) ? parsed.storeMapLocations : seed.storeMapLocations,
-        storeSubmissions: Array.isArray(parsed.storeSubmissions) ? parsed.storeSubmissions : seed.storeSubmissions,
-        inboundDrops: Array.isArray(parsed.inboundDrops) ? parsed.inboundDrops : seed.inboundDrops,
-        dispatchAssignments: parsed.dispatchAssignments || seed.dispatchAssignments,
-        driverCargoMap: parsed.driverCargoMap || seed.driverCargoMap,
-        commissionConfig: parsed.commissionConfig || seed.commissionConfig,
-        driverSetoran: Array.isArray(parsed.driverSetoran) ? parsed.driverSetoran : seed.driverSetoran,
-        pettyCashList: Array.isArray(parsed.pettyCashList) ? parsed.pettyCashList : seed.pettyCashList,
-        pettyCashPlafon: typeof parsed.pettyCashPlafon === 'number' ? parsed.pettyCashPlafon : seed.pettyCashPlafon,
-        suppliers: Array.isArray(parsed.suppliers) ? parsed.suppliers : seed.suppliers,
-        factoryReceipts: Array.isArray(parsed.factoryReceipts) ? parsed.factoryReceipts : seed.factoryReceipts,
-        returnClaims: Array.isArray(parsed.returnClaims) ? parsed.returnClaims : seed.returnClaims,
-        systemLogs: Array.isArray(parsed.systemLogs) ? parsed.systemLogs : seed.systemLogs,
-        userAccessList: Array.isArray(parsed.userAccessList) ? parsed.userAccessList : seed.userAccessList,
-        inventoryMovements: Array.isArray(parsed.inventoryMovements) ? parsed.inventoryMovements : [],
-        allowMultiDrop: typeof parsed.allowMultiDrop === 'boolean' ? parsed.allowMultiDrop : seed.allowMultiDrop,
-        dailyReconciliationAddedCash:
-          typeof parsed.dailyReconciliationAddedCash === 'number'
-            ? parsed.dailyReconciliationAddedCash
-            : seed.dailyReconciliationAddedCash,
-      };
-    }
+const getOrderTotalUnits = (order?: OrderItem | null): number => {
+  if (!order) return 0;
+  if (order.totalKoli && order.totalKoli > 0) return order.totalKoli;
+  if (order.orderItems && order.orderItems.length > 0) {
+    return order.orderItems.reduce((sum, item) => sum + (item.qty || 0), 0);
+  }
+  return order.totalGalon || 0;
+};
 
-    // One-time migration from legacy individual localStorage keys if central store does not exist yet
-    const savedProducts = loadLegacyKey<ProductMasterItem[]>('argus_products');
-    const savedCustomers = loadLegacyKey<CustomerMasterItem[]>('argus_customers');
-    const savedPOs = loadLegacyKey<PurchaseOrderItem[]>('argus_purchase_orders');
-    const savedOrders = loadLegacyKey<OrderItem[]>('argus_orders');
-    const savedInvoices = loadLegacyKey<KasirTransaction[]>('argus_kasir_transactions');
-    const savedPiutang = loadLegacyKey<ReceivableItem[]>('argus_receivables');
-    const savedArmada = loadLegacyKey<ArmadaItem[]>('argus_armada_list');
-    const savedGallons = loadLegacyKey<GallonStock[]>('argus_gallon_circulation');
-    const savedSubmissions = loadLegacyKey<StoreRegistrationSubmission[]>('argus_store_submissions');
-    const savedInbound = loadLegacyKey<InboundDropItem[]>('argus_inbound_drops');
-    const savedDispatch = loadLegacyKey<Record<string, DispatchAssignment>>('argus_dispatch_assignments');
-    const savedComm = loadLegacyKey<CommissionSchemeConfig>('argus_commission_config');
-    const savedPetty = loadLegacyKey<PettyCashItem[]>('argus_petty_cash');
-    const savedSuppliers = loadLegacyKey<SupplierMasterItem[]>('jacs_master_suppliers');
+const matchArmadaForOrder = (
+  arm: ArmadaItem,
+  ref: { vehicleId?: string; vehiclePlate?: string; driverName?: string }
+): boolean => {
+  if (ref.vehicleId && arm.id === ref.vehicleId) return true;
+  if (
+    ref.vehiclePlate &&
+    arm.plateNumber.trim().toLowerCase() === ref.vehiclePlate.trim().toLowerCase()
+  ) {
+    return true;
+  }
+  if (ref.driverName && namesMatchDriver(arm.driverName, ref.driverName)) return true;
+  return false;
+};
+
+const matchEmployeeDriverForOrder = (
+  emp: EmployeeItem,
+  ref: { assignedDriverId?: string | null; driverName?: string; vehiclePlate?: string }
+): boolean => {
+  if (ref.assignedDriverId && emp.id === ref.assignedDriverId) return true;
+  if (ref.driverName && namesMatchDriver(emp.name, ref.driverName)) return true;
+  if (
+    ref.vehiclePlate &&
+    emp.assignedArmada &&
+    emp.assignedArmada.toLowerCase().includes(ref.vehiclePlate.trim().toLowerCase())
+  ) {
+    return true;
+  }
+  return false;
+};
+
+const computeDriverTripCommission = (
+  emp: EmployeeItem,
+  unitsDelivered: number,
+  config: CommissionSchemeConfig
+): number => {
+  if (typeof emp.incentivePerTrip === 'number' && emp.incentivePerTrip > 0) {
+    return emp.incentivePerTrip;
+  }
+  const courierRate = Math.round(
+    (config?.gallonBaseRate || 1000) * ((config?.courierSharePercent || 75) / 100)
+  );
+  return Math.max(0, unitsDelivered * courierRate);
+};
+
+const deductOrderStockFromWarehouse = (
+  products: ProductMasterItem[],
+  order: OrderItem,
+  actor: string,
+  moveType: InventoryMovementType
+): { updatedProducts: ProductMasterItem[]; movements: InventoryMovementItem[] } => {
+  const nowTs = Date.now();
+  const dateStr = formatMovementDateStr(nowTs);
+  const itemsToDeduct =
+    order.orderItems && order.orderItems.length > 0
+      ? order.orderItems
+      : getOrderTotalUnits(order) > 0
+      ? [
+          {
+            productId: 'PRD-01',
+            productName: order.items || 'Minyak Goreng Sunco 2L',
+            qty: getOrderTotalUnits(order),
+          },
+        ]
+      : [];
+
+  const movements: InventoryMovementItem[] = [];
+  const shouldReleaseAllocation = Boolean(order.allocatedQtyApplied);
+
+  const updatedProducts = products.map((prod) => {
+    const qtyToDeduct = itemsToDeduct
+      .filter((item) =>
+        matchesProductRef(prod, { productId: item.productId, name: item.productName })
+      )
+      .reduce((sum, item) => sum + (item.qty || 0), 0);
+
+    if (qtyToDeduct <= 0) return prod;
+
+    const prevPhysical = prod.stock;
+    const prevWarehouse = prod.stock_warehouse ?? prevPhysical;
+    const prevAllocated = prod.allocatedStock ?? 0;
+    const releaseQty = shouldReleaseAllocation ? Math.min(prevAllocated, qtyToDeduct) : 0;
+
+    const newPhysical = Math.max(0, prevPhysical - qtyToDeduct);
+    const newWarehouse = Math.max(0, prevWarehouse - qtyToDeduct);
+    const newAllocated = Math.max(0, prevAllocated - releaseQty);
+    const availableAfter = Math.max(0, newPhysical - newAllocated);
+
+    movements.push({
+      id: `MOV-${nowTs}-${prod.id}`,
+      timestamp: nowTs,
+      dateStr,
+      productId: prod.id,
+      productName: prod.name,
+      sku: prod.sku_code || prod.sku || prod.id,
+      unit: prod.mainUnit || prod.packaging || prod.unit,
+      type: moveType,
+      referenceId: `SJ-${order.id.replace('ORD-', '')}`,
+      customerOrSupplier: order.customerName,
+      qtyChange: -qtyToDeduct,
+      allocatedChange: -releaseQty,
+      previousPhysical: prevPhysical,
+      newPhysical,
+      previousAllocated: prevAllocated,
+      newAllocated,
+      availableAfter,
+      actor,
+      note: `Surat Jalan #${order.id} (${order.customerName}) • Stok gudang berkurang -${qtyToDeduct}${releaseQty > 0 ? ` • Lepas Allocated -${releaseQty}` : ''}`,
+    });
 
     return {
-      ...seed,
-      products:
-        Array.isArray(savedProducts) &&
-        savedProducts.some(
-          (p) =>
-            p.category === 'Food & Beverages' ||
-            p.category === 'Rokok / Tobacco' ||
-            p.category === 'Elektronik & Gadget'
-        )
-          ? savedProducts
-          : seed.products,
-      customers: Array.isArray(savedCustomers) ? savedCustomers : seed.customers,
-      purchaseOrders: Array.isArray(savedPOs) ? savedPOs : seed.purchaseOrders,
-      deliveryNotes: Array.isArray(savedOrders) ? savedOrders : seed.deliveryNotes,
-      invoices: Array.isArray(savedInvoices) ? savedInvoices : seed.invoices,
-      piutang: Array.isArray(savedPiutang) ? savedPiutang : seed.piutang,
-      armada: Array.isArray(savedArmada) ? savedArmada : seed.armada,
-      gallonCirculation: Array.isArray(savedGallons) ? savedGallons : seed.gallonCirculation,
-      storeSubmissions: Array.isArray(savedSubmissions) ? savedSubmissions : seed.storeSubmissions,
-      inboundDrops: Array.isArray(savedInbound) ? savedInbound : seed.inboundDrops,
-      dispatchAssignments: savedDispatch || seed.dispatchAssignments,
-      commissionConfig: savedComm || seed.commissionConfig,
-      pettyCashList: Array.isArray(savedPetty) ? savedPetty : seed.pettyCashList,
-      pettyCashPlafon: Number(localStorage.getItem('argus_petty_cash_plafon')) || seed.pettyCashPlafon,
-      suppliers: Array.isArray(savedSuppliers) && savedSuppliers.length > 0 ? savedSuppliers : seed.suppliers,
-      allowMultiDrop: localStorage.getItem('argus_allow_multi_drop') === 'true',
-      dailyReconciliationAddedCash: Number(localStorage.getItem('argus_daily_recon_cash')) || 0,
+      ...prod,
+      stock: newPhysical,
+      stock_warehouse: newWarehouse,
+      allocatedStock: newAllocated,
+      availableStock: availableAfter,
     };
-  } catch {
-    return seed;
+  });
+
+  return { updatedProducts, movements };
+};
+
+const applySuratJalanDispatch = (
+  state: OmniFlowState,
+  payload: {
+    orderId: string;
+    driverName?: string;
+    vehicleId?: string;
+    vehiclePlate?: string;
+    doNumber?: string;
+    fefoBatchAllocations?: OrderItem['fefoBatchAllocations'];
   }
+): OmniFlowState => {
+  const targetOrder = state.deliveryNotes.find((o) => o.id === payload.orderId);
+  if (!targetOrder) return state;
+
+  const matchedArmada =
+    state.armada.find((arm) =>
+      matchArmadaForOrder(arm, {
+        vehicleId: payload.vehicleId || targetOrder.vehicleId,
+        vehiclePlate: payload.vehiclePlate || targetOrder.vehiclePlate,
+        driverName: payload.driverName || targetOrder.driver,
+      })
+    ) ||
+    state.armada.find((arm) => arm.status === 'Siap Muat' || arm.status === 'Tersedia') ||
+    state.armada[0];
+
+  const effectiveDriver =
+    payload.driverName || matchedArmada?.driverName || targetOrder.driver || 'Pak Bambang Sukoco';
+  const effectiveVehicleId = payload.vehicleId || matchedArmada?.id || targetOrder.vehicleId;
+  const effectiveVehiclePlate =
+    payload.vehiclePlate || matchedArmada?.plateNumber || targetOrder.vehiclePlate;
+
+  const matchedEmp = state.employees.find((emp) =>
+    matchEmployeeDriverForOrder(emp, {
+      assignedDriverId: targetOrder.assignedDriverId,
+      driverName: effectiveDriver,
+      vehiclePlate: effectiveVehiclePlate,
+    })
+  );
+
+  // 1. Deduct physical warehouse stock ONCE (skip if already deducted at Gudang or Kasir)
+  let nextProducts = state.products;
+  let nextMovements = state.inventoryMovements;
+  const shouldDeductStock = !targetOrder.stockDeductedOnDispatch && !targetOrder.isKasirSettled;
+
+  const effectiveFefo = payload.fefoBatchAllocations || targetOrder.fefoBatchAllocations;
+  const effectiveDoNumber = payload.doNumber || targetOrder.doNumber || `DO-${targetOrder.id.replace('ORD-', '')}`;
+
+  if (shouldDeductStock) {
+    const { updatedProducts, movements } = deductOrderStockFromWarehouse(
+      state.products,
+      targetOrder,
+      'Kepala Gudang',
+      'OUTBOUND_SURAT_JALAN'
+    );
+    nextProducts = updatedProducts;
+    if (movements.length > 0) {
+      const fefoSuffix =
+        effectiveFefo && effectiveFefo.length > 0
+          ? ` • FEFO: ${effectiveFefo.map((b) => `${b.batchNumber}(ED:${b.expiredDate})x${b.qty}`).join(', ')}`
+          : '';
+      const enrichedMovements = movements.map((mv) => ({
+        ...mv,
+        referenceId: effectiveDoNumber,
+        note: `${mv.note || ''}${fefoSuffix}`,
+      }));
+      nextMovements = [...enrichedMovements, ...state.inventoryMovements];
+    }
+  }
+
+  // 2. Increment assigned Armada Koli load ONCE
+  const unitsToLoad = getOrderTotalUnits(targetOrder);
+  const shouldApplyArmadaLoad = !targetOrder.armadaLoadApplied && unitsToLoad > 0;
+
+  const nextArmada =
+    shouldApplyArmadaLoad && matchedArmada
+      ? state.armada.map((arm) => {
+          if (arm.id !== matchedArmada.id) return arm;
+          const prevLoad = arm.currentLoadKoli ?? arm.currentLoad ?? 0;
+          const nextLoad = prevLoad + unitsToLoad;
+          return {
+            ...arm,
+            currentLoad: nextLoad,
+            currentLoadKoli: nextLoad,
+            status: 'Dalam Pengantaran' as const,
+            currentRoute: `${targetOrder.customerName}${targetOrder.deliveryAddress ? ` (${targetOrder.deliveryAddress})` : ''}`,
+          };
+        })
+      : state.armada;
+
+  // 3. Update Delivery Note status to Dalam Pengiriman & lock dispatch + FEFO flags
+  const nextNotes = state.deliveryNotes.map((ord) => {
+    if (ord.id !== targetOrder.id) return ord;
+    return {
+      ...ord,
+      driver: effectiveDriver,
+      assignedDriverId: matchedEmp?.id || ord.assignedDriverId,
+      vehicleId: effectiveVehicleId,
+      vehiclePlate: effectiveVehiclePlate,
+      deliveryStatus: 'Dalam Pengiriman' as const,
+      status: 'Dalam Pengiriman' as const,
+      doNumber: effectiveDoNumber,
+      fefoBatchAllocations: effectiveFefo,
+      sjIssued: true,
+      stockDeductedOnDispatch: true,
+      armadaLoadApplied: true,
+      allocatedQtyApplied: false,
+    };
+  });
+
+  return {
+    ...state,
+    products: nextProducts,
+    armada: nextArmada,
+    deliveryNotes: nextNotes,
+    inventoryMovements: nextMovements,
+  };
 };
 
 export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): OmniFlowState {
@@ -561,7 +845,8 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       return { ...state, purchaseOrders: [action.payload, ...state.purchaseOrders] };
 
     case 'CONFIRM_INBOUND_PO': {
-      const { poId, inboundQty, truckPlate, driverName, notes } = action.payload;
+      const { poId, inboundQty, truckPlate, driverName, notes, batchNumber, expiredDate } =
+        action.payload;
       const targetPo = state.purchaseOrders.find((p) => p.id === poId);
       if (!targetPo || inboundQty <= 0) return state;
 
@@ -575,6 +860,9 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       const newStatus: PurchaseOrderStatus = isComplete
         ? 'Selesai Penuh (Closed)'
         : `Diterima Sebagian (${newTotalReceived}/${targetQty}) - Sisa ${remaining}`;
+
+      const cleanBatch = (batchNumber || '').trim().toUpperCase();
+      const cleanExp = (expiredDate || '').trim();
 
       const newLog: InboundReceiptLog = {
         id: `LOG-INB-${Date.now().toString().slice(-4)}`,
@@ -591,6 +879,8 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
         driverName: driverName.trim() || 'Driver Pabrik',
         notes: notes.trim() || 'Penerimaan bertahap reguler',
         receiverName: 'Kepala Gudang',
+        batchNumber: cleanBatch || undefined,
+        expiredDate: cleanExp || undefined,
       };
 
       const updatedPOs = state.purchaseOrders.map((p) => {
@@ -642,7 +932,7 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
             newAllocated: prevAlloc,
             availableAfter: newAvail,
             actor: 'Kepala Gudang',
-            note: `Penerimaan fisik PO Pabrik (${newStatus}) • Truk: ${truckPlate || '-'}`,
+            note: `Penerimaan fisik PO Pabrik (${newStatus}) • Truk: ${truckPlate || '-'}${cleanBatch ? ` • Batch: ${cleanBatch}` : ''}${cleanExp ? ` (ED: ${cleanExp})` : ''}`,
           });
           return {
             ...prod,
@@ -650,21 +940,44 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
             stock_warehouse: (prod.stock_warehouse ?? prevPhys) + inboundQty,
             allocatedStock: prevAlloc,
             availableStock: newAvail,
+            batchNumber: cleanBatch || prod.batchNumber,
+            expiredDate: cleanExp || prod.expiredDate,
           };
         }
         return prod;
       });
 
-      const isGallon =
-        (targetItem?.productName || '').toLowerCase().includes('galon') ||
-        (targetItem?.unit || '').toLowerCase().includes('tabung');
-      const updatedCirc = isGallon
-        ? state.gallonCirculation.map((g, idx) =>
-            idx === 0
-              ? { ...g, filled: g.filled + inboundQty, empty: Math.max(0, g.empty - inboundQty) }
-              : g
-          )
-        : state.gallonCirculation;
+      const updatedCirc = state.gallonCirculation;
+
+      // Auto-journal GRN / Penerimaan Fisik PO Gudang (Dr 1301 Persediaan, Cr 2101 Hutang AP)
+      const grnUnitPrice = targetItem ? Number(targetItem.unitPrice || 0) : 0;
+      const grnAmount = Math.round(inboundQty * grnUnitPrice);
+      const grnEntry =
+        grnAmount > 0
+          ? createJournalVoucher({
+              id: `AUTO-GRN-${targetPo.id}-${newTotalReceived}`,
+              voucherNumber: `JV-GRN-${targetPo.poNumber || targetPo.id}`,
+              date: getTodayIsoDate(),
+              source: 'PO_GRN',
+              reference: targetPo.poNumber || targetPo.id,
+              description: `Penerimaan Barang GRN ${targetPo.poNumber || targetPo.id} (${inboundQty} ${targetItem?.unit || 'Unit'}) - ${targetPo.supplier || 'Supplier'}`,
+              isAuto: true,
+              lines: [
+                {
+                  accountCode: '1301',
+                  accountName: resolveAccountName('1301', state.coaAccounts),
+                  debit: grnAmount,
+                  credit: 0,
+                },
+                {
+                  accountCode: '2101',
+                  accountName: resolveAccountName('2101', state.coaAccounts),
+                  debit: 0,
+                  credit: grnAmount,
+                },
+              ],
+            })
+          : null;
 
       return {
         ...state,
@@ -672,6 +985,7 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
         products: updatedProducts,
         gallonCirculation: updatedCirc,
         inventoryMovements: [...inboundMovements, ...state.inventoryMovements],
+        journalEntries: prependJournalIdempotent(state.journalEntries, grnEntry),
       };
     }
 
@@ -701,7 +1015,7 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
           ? [
               {
                 productId: 'PRD-01',
-                productName: newOrder.items || 'Aqua Galon 19L',
+                productName: newOrder.items || 'Minyak Goreng Sunco 2L',
                 qty: newOrder.totalGalon || newOrder.totalKoli || 1,
               },
             ]
@@ -763,77 +1077,206 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       };
     }
 
+    case 'ISSUE_SURAT_JALAN': {
+      return applySuratJalanDispatch(state, action.payload);
+    }
+
     case 'UPDATE_DELIVERY_STATUS': {
       const { orderId, status } = action.payload;
       const targetOrder = state.deliveryNotes.find((o) => o.id === orderId);
+      if (!targetOrder) return state;
 
+      // Transitioning to Dalam Pengiriman / DIANTAR triggers Surat Jalan dispatch (deduct stock + load armada)
+      if (status === 'Dalam Pengiriman' || status === 'DIANTAR') {
+        const dispatchedState = applySuratJalanDispatch(state, {
+          orderId,
+          driverName: targetOrder.driver,
+          vehicleId: targetOrder.vehicleId,
+          vehiclePlate: targetOrder.vehiclePlate,
+        });
+        return {
+          ...dispatchedState,
+          deliveryNotes: dispatchedState.deliveryNotes.map((ord) =>
+            ord.id === orderId ? { ...ord, deliveryStatus: status, status } : ord
+          ),
+        };
+      }
+
+      const wasAlreadyDelivered =
+        targetOrder.deliveryStatus === 'Terkirim' || targetOrder.deliveryStatus === 'SELESAI';
+      const isDelivered = status === 'Terkirim' || status === 'SELESAI';
+
+      if (!isDelivered) {
+        // When approving a Draft PO into 'PO Toko Terverifikasi', lock allocatedStock without deducting physical stock
+        const isBecomingVerifiedPo =
+          status === 'PO Toko Terverifikasi' && !targetOrder.allocatedQtyApplied && !targetOrder.stockDeductedOnDispatch;
+
+        if (isBecomingVerifiedPo) {
+          const nowTs = Date.now();
+          const dateStr = formatMovementDateStr(nowTs);
+          const allocItems =
+            targetOrder.orderItems && targetOrder.orderItems.length > 0
+              ? targetOrder.orderItems
+              : getOrderTotalUnits(targetOrder) > 0
+              ? [
+                  {
+                    productId: 'PRD-01',
+                    productName: targetOrder.items || 'Minyak Goreng Sunco 2L',
+                    qty: getOrderTotalUnits(targetOrder),
+                  },
+                ]
+              : [];
+
+          const allocMovements: InventoryMovementItem[] = [];
+          const nextProductsAlloc = state.products.map((prod) => {
+            const matchedQty = allocItems
+              .filter((item) => matchesProductRef(prod, { productId: item.productId, name: item.productName }))
+              .reduce((sum, item) => sum + (item.qty || 0), 0);
+
+            if (matchedQty <= 0) return prod;
+            const prevPhysical = prod.stock;
+            const prevAllocated = prod.allocatedStock ?? 0;
+            const newAllocated = prevAllocated + matchedQty;
+            const availableAfter = Math.max(0, prevPhysical - newAllocated);
+            allocMovements.push({
+              id: `MOV-${nowTs}-${prod.id}`,
+              timestamp: nowTs,
+              dateStr,
+              productId: prod.id,
+              productName: prod.name,
+              sku: prod.sku_code || prod.sku || prod.id,
+              unit: prod.mainUnit || prod.packaging || prod.unit,
+              type: 'ALLOCATE_PO',
+              referenceId: targetOrder.id,
+              customerOrSupplier: targetOrder.customerName,
+              qtyChange: 0,
+              allocatedChange: matchedQty,
+              previousPhysical: prevPhysical,
+              newPhysical: prevPhysical,
+              previousAllocated: prevAllocated,
+              newAllocated,
+              availableAfter,
+              actor: 'Kepala Toko',
+              note: `Verifikasi Draft PO #${targetOrder.id} (${targetOrder.customerName}) • Stok Ter-booking / Allocated`,
+            });
+            return {
+              ...prod,
+              allocatedStock: newAllocated,
+              availableStock: availableAfter,
+            };
+          });
+
+          return {
+            ...state,
+            products: nextProductsAlloc,
+            inventoryMovements: [...allocMovements, ...state.inventoryMovements],
+            deliveryNotes: state.deliveryNotes.map((ord) =>
+              ord.id === orderId
+                ? {
+                    ...ord,
+                    deliveryStatus: status,
+                    status,
+                    allocatedQtyApplied: true,
+                    orderNotes: ord.orderNotes?.includes('[PO Toko Terverifikasi]')
+                      ? ord.orderNotes
+                      : `[PO Toko Terverifikasi] ${ord.orderNotes || ''}`.trim(),
+                  }
+                : ord
+            ),
+          };
+        }
+
+        return {
+          ...state,
+          deliveryNotes: state.deliveryNotes.map((ord) =>
+            ord.id === orderId ? { ...ord, deliveryStatus: status, status } : ord
+          ),
+        };
+      }
+
+      // Guard: if already marked delivered earlier, avoid double-crediting commission or double-unloading
+      if (wasAlreadyDelivered) {
+        return state;
+      }
+
+      // Deduct warehouse stock if order bypassed Surat Jalan dispatch & Kasir settlement
+      let nextProducts = state.products;
+      let nextMovements = state.inventoryMovements;
+      if (!targetOrder.stockDeductedOnDispatch && !targetOrder.isKasirSettled) {
+        const { updatedProducts, movements } = deductOrderStockFromWarehouse(
+          state.products,
+          targetOrder,
+          'Kepala Gudang',
+          'OUTBOUND_SURAT_JALAN'
+        );
+        nextProducts = updatedProducts;
+        if (movements.length > 0) {
+          nextMovements = [...movements, ...state.inventoryMovements];
+        }
+      }
+
+      const unitsDelivered = getOrderTotalUnits(targetOrder) || 1;
       const updatedNotes = state.deliveryNotes.map((ord) => {
         if (ord.id !== orderId) return ord;
-        const isDelivered = status === 'Terkirim' || status === 'SELESAI';
-        const isSjDispatched =
-          isDelivered || status === 'Dalam Pengiriman' || status === 'DIANTAR';
         return {
           ...ord,
           deliveryStatus: status,
-          status: isDelivered ? ('Terkirim' as const) : status,
-          sjIssued: ord.sjIssued || isSjDispatched,
-          podCompletedTime: isDelivered
-            ? ord.podCompletedTime ||
-              new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
-            : ord.podCompletedTime,
+          status: 'Terkirim' as const,
+          sjIssued: true,
+          stockDeductedOnDispatch: true,
+          armadaLoadApplied: false,
+          allocatedQtyApplied: false,
+          podCompletedTime:
+            ord.podCompletedTime ||
+            new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
         };
       });
 
-      if (status !== 'Terkirim' && status !== 'SELESAI') {
-        return { ...state, deliveryNotes: updatedNotes };
-      }
-
-      const unitsDelivered = targetOrder
-        ? targetOrder.totalKoli || targetOrder.totalGalon || 10
-        : 10;
-      const courierRate = Math.round(
-        (state.commissionConfig?.gallonBaseRate || 2500) *
-          ((state.commissionConfig?.courierSharePercent || 75) / 100)
-      );
-      const earnedCommission = unitsDelivered * courierRate;
-
-      const orderDriverStr = (targetOrder?.driver || '').toLowerCase();
-
+      // Credit ONLY the specifically assigned driver in HRD
+      let driverCredited = false;
       const updatedEmployees = state.employees.map((emp) => {
-        const isDriver =
-          orderDriverStr &&
-          (emp.name.toLowerCase().includes(orderDriverStr) ||
-            orderDriverStr.includes(emp.name.toLowerCase().split(' ')[0]) ||
-            emp.assignedArmada?.toLowerCase().includes('carry') ||
-            emp.assignedArmada?.toLowerCase().includes('viar'));
-
+        if (driverCredited) return emp;
+        const isDriver = matchEmployeeDriverForOrder(emp, {
+          assignedDriverId: targetOrder.assignedDriverId,
+          driverName: targetOrder.driver,
+          vehiclePlate: targetOrder.vehiclePlate,
+        });
         if (isDriver) {
+          driverCredited = true;
+          const earnedCommission = computeDriverTripCommission(
+            emp,
+            unitsDelivered,
+            state.commissionConfig
+          );
           const updatedDelivered =
             (emp.deliveredGallons || emp.totalGallonsDeliveredToday || 0) + unitsDelivered;
-          const updatedCommission = (emp.dailyCommission || 0) + earnedCommission;
           return {
             ...emp,
             deliveredGallons: updatedDelivered,
             totalGallonsDeliveredToday: updatedDelivered,
             totalTripsToday: (emp.totalTripsToday || 0) + 1,
-            dailyCommission: updatedCommission,
+            dailyCommission: (emp.dailyCommission || 0) + earnedCommission,
           };
         }
         return emp;
       });
 
+      // Unload ONLY the assigned Armada if load was applied
       const updatedArmada = state.armada.map((arm) => {
-        const isMatchDriver =
-          orderDriverStr &&
-          (arm.driverName.toLowerCase().includes(orderDriverStr) ||
-            orderDriverStr.includes(arm.driverName.toLowerCase().split(' ')[0]));
-        if (isMatchDriver) {
-          const newLoad = Math.max(0, (arm.currentLoad || 0) - unitsDelivered);
+        const isMatchArmada = matchArmadaForOrder(arm, {
+          vehicleId: targetOrder.vehicleId,
+          vehiclePlate: targetOrder.vehiclePlate,
+          driverName: targetOrder.driver,
+        });
+        if (isMatchArmada && targetOrder.armadaLoadApplied !== false) {
+          const prevLoad = arm.currentLoadKoli ?? arm.currentLoad ?? 0;
+          const newLoad = Math.max(0, prevLoad - unitsDelivered);
           return {
             ...arm,
             currentLoad: newLoad,
             currentLoadKoli: newLoad,
             status: newLoad === 0 ? ('Siap Muat' as const) : arm.status,
+            currentRoute: newLoad === 0 ? 'Standby Depo Siap Muat' : arm.currentRoute,
           };
         }
         return arm;
@@ -841,6 +1284,8 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
 
       return {
         ...state,
+        products: nextProducts,
+        inventoryMovements: nextMovements,
         deliveryNotes: updatedNotes,
         employees: updatedEmployees,
         armada: updatedArmada,
@@ -849,14 +1294,25 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
 
     case 'ASSIGN_ORDER_DRIVER': {
       const { orderId, driverName, vehicleId } = action.payload;
+      const matchedArmada = state.armada.find((a) =>
+        matchArmadaForOrder(a, { vehicleId, driverName })
+      );
+      const matchedEmp = state.employees.find((emp) =>
+        matchEmployeeDriverForOrder(emp, {
+          driverName: driverName || matchedArmada?.driverName,
+          vehiclePlate: matchedArmada?.plateNumber,
+        })
+      );
       return {
         ...state,
         deliveryNotes: state.deliveryNotes.map((ord) =>
           ord.id === orderId
             ? {
                 ...ord,
-                driver: driverName,
-                vehicleId: vehicleId || ord.vehicleId,
+                driver: driverName || matchedArmada?.driverName || ord.driver,
+                assignedDriverId: matchedEmp?.id || ord.assignedDriverId,
+                vehicleId: vehicleId || matchedArmada?.id || ord.vehicleId,
+                vehiclePlate: matchedArmada?.plateNumber || ord.vehiclePlate,
               }
             : ord
         ),
@@ -883,14 +1339,37 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       const targetOrder = state.deliveryNotes.find((o) => o.id === orderId);
       if (!targetOrder) return state;
 
-      const gallonsDelivered = targetOrder.totalGalon || 0;
-      const orderTotal = targetOrder.totalAmount || targetOrder.orderItems?.reduce((s, i) => s + i.subtotal, 0) || 250000;
-      const courierRate = Math.round(
-        state.commissionConfig.gallonBaseRate *
-          (state.commissionConfig.courierSharePercent / 100)
-      );
-      const earnedCommission = gallonsDelivered * courierRate;
-      const orderDriverStr = (targetOrder.driver || '').toLowerCase();
+      const wasAlreadyDelivered =
+        targetOrder.deliveryStatus === 'Terkirim' || targetOrder.deliveryStatus === 'SELESAI';
+      if (wasAlreadyDelivered) return state;
+
+      const unitsDelivered = getOrderTotalUnits(targetOrder) || targetOrder.totalGalon || 1;
+      const gallonsDelivered = targetOrder.totalGalon || unitsDelivered;
+      const orderTotal =
+        targetOrder.totalAmount ||
+        targetOrder.orderItems?.reduce((s, i) => s + i.subtotal, 0) ||
+        250000;
+
+      // Deduct physical warehouse stock if order was never dispatched via Gudang nor settled via Kasir
+      let nextProducts = state.products;
+      let nextMovements = state.inventoryMovements;
+      if (!targetOrder.stockDeductedOnDispatch && !targetOrder.isKasirSettled) {
+        const { updatedProducts, movements } = deductOrderStockFromWarehouse(
+          state.products,
+          targetOrder,
+          'Kanvaser e-POD',
+          'OUTBOUND_SURAT_JALAN'
+        );
+        nextProducts = updatedProducts;
+        if (movements.length > 0) {
+          nextMovements = [...movements, ...state.inventoryMovements];
+        }
+      }
+
+      const trxId = `TRX-EPOD-${Date.now().toString().slice(-4)}`;
+      const isTempoPod = podData.paymentMode === 'tempo';
+      const nowTimeStr =
+        new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
 
       const updatedNotes = state.deliveryNotes.map((ord) => {
         if (ord.id !== orderId) return ord;
@@ -908,6 +1387,13 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
           ...ord,
           deliveryStatus: 'SELESAI' as const,
           status: 'Terkirim' as const,
+          sjIssued: true,
+          stockDeductedOnDispatch: true,
+          armadaLoadApplied: false,
+          allocatedQtyApplied: false,
+          paymentStatus: isTempoPod ? ('Tempo / Hutang' as const) : ('Lunas' as const),
+          isKasirSettled: true,
+          settledInvoiceId: ord.settledInvoiceId || trxId,
           emptyGallonsReturned: podData.emptyGallonsReturned,
           emptyGallonDebt: debt,
           damagedItemsNote: podData.damagedNotes || ord.damagedItemsNote,
@@ -932,38 +1418,49 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       });
 
       const updatedArmada = state.armada.map((arm) => {
-        const isMatchDriver =
-          orderDriverStr &&
-          (arm.driverName.toLowerCase().includes(orderDriverStr) ||
-            orderDriverStr.includes(arm.driverName.toLowerCase().split(' ')[0]));
-        if (isMatchDriver) {
-          const newLoad = Math.max(0, arm.currentLoad - gallonsDelivered);
+        const isMatchArmada = matchArmadaForOrder(arm, {
+          vehicleId: targetOrder.vehicleId,
+          vehiclePlate: targetOrder.vehiclePlate,
+          driverName: targetOrder.driver,
+        });
+        if (isMatchArmada && targetOrder.armadaLoadApplied !== false) {
+          const prevLoad = arm.currentLoadKoli ?? arm.currentLoad ?? 0;
+          const newLoad = Math.max(0, prevLoad - unitsDelivered);
           return {
             ...arm,
             currentLoad: newLoad,
-            status: newLoad === 0 ? ('Tersedia' as const) : arm.status,
+            currentLoadKoli: newLoad,
+            emptyGallonLoad: (arm.emptyGallonLoad || 0) + (podData.emptyGallonsReturned || 0),
+            status: newLoad === 0 ? ('Siap Muat' as const) : arm.status,
+            currentRoute: newLoad === 0 ? 'Standby Depo Siap Muat' : arm.currentRoute,
           };
         }
         return arm;
       });
 
+      let driverCredited = false;
       const updatedEmployees = state.employees.map((emp) => {
-        const isDriver =
-          orderDriverStr &&
-          (emp.name.toLowerCase().includes(orderDriverStr) ||
-            orderDriverStr.includes(emp.name.toLowerCase().split(' ')[0]) ||
-            emp.assignedArmada?.toLowerCase().includes('carry') ||
-            emp.assignedArmada?.toLowerCase().includes('viar'));
+        if (driverCredited) return emp;
+        const isDriver = matchEmployeeDriverForOrder(emp, {
+          assignedDriverId: targetOrder.assignedDriverId,
+          driverName: targetOrder.driver,
+          vehiclePlate: targetOrder.vehiclePlate,
+        });
         if (isDriver) {
+          driverCredited = true;
+          const earnedCommission = computeDriverTripCommission(
+            emp,
+            unitsDelivered,
+            state.commissionConfig
+          );
           const updatedDelivered =
-            (emp.deliveredGallons || emp.totalGallonsDeliveredToday || 0) + gallonsDelivered;
-          const updatedCommission = (emp.dailyCommission || 0) + earnedCommission;
+            (emp.deliveredGallons || emp.totalGallonsDeliveredToday || 0) + unitsDelivered;
           return {
             ...emp,
             deliveredGallons: updatedDelivered,
             totalGallonsDeliveredToday: updatedDelivered,
             totalTripsToday: (emp.totalTripsToday || 0) + 1,
-            dailyCommission: updatedCommission,
+            dailyCommission: (emp.dailyCommission || 0) + earnedCommission,
           };
         }
         return emp;
@@ -971,28 +1468,39 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
 
       let updatedInvoices = state.invoices;
       let updatedPiutang = state.piutang;
+      let updatedCustomers = state.customers;
 
-      if (podData.paymentMode === 'tunai' || podData.paymentMode === 'transfer') {
+      // Only issue a new invoice/receivable if the order wasn't already settled by Kasir
+      if (!targetOrder.isKasirSettled && podData.paymentMode) {
         const newTx: KasirTransaction = {
-          id: `TRX-EPOD-${Date.now().toString().slice(-4)}`,
+          id: trxId,
+          orderId: targetOrder.id,
           customerName: targetOrder.customerName,
           customerType: targetOrder.customerType || 'Agen / Pangkalan',
           customerPhone: targetOrder.phone || '081200000000',
-          deliveryAddress: targetOrder.residentialDetail || targetOrder.deliveryAddress || 'Area Rayon Distribusi',
-          items: targetOrder.items || `${targetOrder.totalGalon || 10} Galon`,
+          deliveryAddress:
+            targetOrder.residentialDetail || targetOrder.deliveryAddress || 'Area Rayon Distribusi',
+          items: targetOrder.items || `${unitsDelivered} Koli`,
           totalAmount: orderTotal,
-          paymentMethod: podData.paymentMode === 'tunai' ? 'Tunai' : 'Transfer/QRIS',
-          paymentStatus: 'Lunas',
-          cashReceived: podData.cashAmount || orderTotal,
+          subtotal: orderTotal,
+          paymentMethod:
+            podData.paymentMode === 'tunai'
+              ? 'Tunai'
+              : podData.paymentMode === 'transfer'
+              ? 'Transfer/QRIS'
+              : 'Tempo 7 Hari',
+          paymentStatus: isTempoPod ? 'Tempo / Hutang' : 'Lunas',
+          cashReceived: isTempoPod ? 0 : podData.cashAmount || orderTotal,
           changeAmount: 0,
-          time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+          time: nowTimeStr,
           timestamp: Date.now(),
+          deliveryType: 'armada',
           cartItems: (targetOrder.orderItems || []).map((oi) => ({
             id: oi.productId || `PROD-${Date.now()}`,
             productId: oi.productId || `PROD-${Date.now()}`,
             name: oi.productName,
-            category: 'Galon & Kemasan',
-            unit: oi.unit || 'Galon',
+            category: 'Food & Beverages',
+            unit: oi.unit || 'Tabung',
             unitPrice: oi.price,
             qty: oi.qty,
             subtotal: oi.subtotal,
@@ -1000,27 +1508,62 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
           notes: `e-POD Kanvaser Sukses - ${podData.recipientName || targetOrder.customerName}`,
         };
         updatedInvoices = [newTx, ...state.invoices];
-      } else if (podData.paymentMode === 'tempo') {
-        const newAr: ReceivableItem = {
-          id: `AR-EPOD-${Date.now().toString().slice(-4)}`,
-          customerName: targetOrder.customerName,
-          address: targetOrder.residentialDetail || targetOrder.customerName,
-          phone: targetOrder.phone || '081200000000',
-          amount: orderTotal,
-          dueDate: new Date(Date.now() + 7 * 86400000).toLocaleDateString('id-ID'),
-          status: 'BELUM LUNAS',
-          gallonsLoaned: gallonsDelivered,
-        };
-        updatedPiutang = [newAr, ...state.piutang];
+
+        if (isTempoPod) {
+          const alreadyHasAr = state.piutang.some((r) => r.orderId === targetOrder.id);
+          if (!alreadyHasAr) {
+            const newAr: ReceivableItem = {
+              id: `AR-EPOD-${Date.now().toString().slice(-4)}`,
+              orderId: targetOrder.id,
+              invoiceId: trxId,
+              customerName: targetOrder.customerName,
+              address: targetOrder.deliveryAddress || targetOrder.residentialDetail || targetOrder.customerName,
+              phone: targetOrder.phone || '081200000000',
+              amount: orderTotal,
+              dueDate: new Date(Date.now() + 7 * 86400000).toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              }),
+              transactionDate: new Date().toLocaleDateString('id-ID', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              }),
+              status: 'BELUM LUNAS',
+              gallonsLoaned: Math.max(0, gallonsDelivered - (podData.emptyGallonsReturned || 0)),
+            };
+            updatedPiutang = [newAr, ...state.piutang];
+
+            const matchedCust = findMatchingCustomer(state.customers, {
+              customerName: targetOrder.customerName,
+              phone: targetOrder.phone,
+            });
+            if (matchedCust) {
+              updatedCustomers = state.customers.map((c) =>
+                c.id === matchedCust.id
+                  ? {
+                      ...c,
+                      currentReceivable: (c.currentReceivable || 0) + orderTotal,
+                      emptyGallonDebt: (c.emptyGallonDebt || 0) + (newAr.gallonsLoaned || 0),
+                    }
+                  : c
+              );
+            }
+          }
+        }
       }
 
       return {
         ...state,
+        products: nextProducts,
+        inventoryMovements: nextMovements,
         deliveryNotes: updatedNotes,
         armada: updatedArmada,
         employees: updatedEmployees,
         invoices: updatedInvoices,
         piutang: updatedPiutang,
+        customers: updatedCustomers,
       };
     }
 
@@ -1156,24 +1699,27 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
         }
       }
 
-      const courierRate = Math.round(
-        state.commissionConfig.gallonBaseRate *
-          (state.commissionConfig.courierSharePercent / 100)
-      );
-      const earnedCommission = (targetOrder.totalGalon || 0) * courierRate;
-      const orderDriverStr = (targetOrder.driver || '').toLowerCase();
-
+      const unitsDelivered = getOrderTotalUnits(targetOrder) || targetOrder.totalGalon || 1;
+      let driverCredited = false;
       const updatedEmployees = state.employees.map((emp) => {
-        const isDriver =
-          orderDriverStr &&
-          (emp.name.toLowerCase().includes(orderDriverStr) ||
-            orderDriverStr.includes(emp.name.toLowerCase().split(' ')[0]));
+        if (driverCredited) return emp;
+        const isDriver = matchEmployeeDriverForOrder(emp, {
+          assignedDriverId: targetOrder.assignedDriverId,
+          driverName: targetOrder.driver,
+          vehiclePlate: targetOrder.vehiclePlate,
+        });
         if (isDriver) {
+          driverCredited = true;
+          const earnedCommission = computeDriverTripCommission(
+            emp,
+            unitsDelivered,
+            state.commissionConfig
+          );
           return {
             ...emp,
-            deliveredGallons: (emp.deliveredGallons || 0) + (targetOrder.totalGalon || 0),
+            deliveredGallons: (emp.deliveredGallons || 0) + unitsDelivered,
             totalGallonsDeliveredToday:
-              (emp.totalGallonsDeliveredToday || 0) + (targetOrder.totalGalon || 0),
+              (emp.totalGallonsDeliveredToday || 0) + unitsDelivered,
             totalTripsToday: (emp.totalTripsToday || 0) + 1,
             dailyCommission: (emp.dailyCommission || 0) + earnedCommission,
           };
@@ -1206,6 +1752,7 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
 
       const newTx: KasirTransaction = {
         id: data.trxId,
+        orderId: data.loadedOrderId || data.newOrder?.id,
         customerName: data.customerName,
         customerType: data.customerType || 'Pelanggan POS',
         customerPhone: data.customerPhone,
@@ -1230,56 +1777,15 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
         returnSummary: data.returnSummary,
       };
 
-      // Update gallonCirculation
-      let isAnyMatched = false;
-      const updatedGallons = state.gallonCirculation.map((stock) => {
-        let deduction = 0;
-        let emptyReturn = 0;
-        const catLower = stock.category.toLowerCase();
-
-        data.cart.forEach((item) => {
-          const nameLower = item.name.toLowerCase();
-          const isAqua = catLower.includes('aqua') && nameLower.includes('aqua');
-          const isLeMin =
-            (catLower.includes('le minerale') || catLower.includes('minerale')) &&
-            (nameLower.includes('minerale') || nameLower.includes('le min'));
-          const isVit = catLower.includes('vit') && nameLower.includes('vit');
-          const isCleo = catLower.includes('cleo') && nameLower.includes('cleo');
-
-          if (isAqua || isLeMin || isVit || isCleo) {
-            isAnyMatched = true;
-            deduction += item.qty;
-            if (item.emptyGallonsReturned !== undefined && item.emptyGallonsReturned > 0) {
-              emptyReturn += item.emptyGallonsReturned;
-            }
-          }
-        });
-
-        if (deduction > 0 || emptyReturn > 0) {
-          return {
-            ...stock,
-            filled: Math.max(0, stock.filled - deduction),
-            empty: stock.empty + emptyReturn,
-          };
-        }
-        return stock;
-      });
-
-      const unmatchedGallonQty = data.cart
-        .filter((item) => item.isGalonRefill || item.category === 'Galon 19L')
-        .reduce((sum, item) => sum + item.qty, 0);
-
-      if (!isAnyMatched && unmatchedGallonQty > 0 && updatedGallons.length > 0) {
-        updatedGallons[0] = {
-          ...updatedGallons[0],
-          filled: Math.max(0, updatedGallons[0].filled - unmatchedGallonQty),
-        };
-      }
-
-      // Deduct physical product stock real-time, release Allocated lock if settling PO Toko, and record InventoryMovements
+      // Check loadedOrder first so we NEVER double-deduct physical stock or gallon stock if already deducted at Gudang dispatch
       const loadedOrder = data.loadedOrderId
         ? state.deliveryNotes.find((o) => o.id === data.loadedOrderId)
         : undefined;
+      const alreadyDeductedAtGudang = Boolean(loadedOrder?.stockDeductedOnDispatch);
+
+      const updatedGallons = state.gallonCirculation;
+
+      // Deduct physical product stock real-time ONLY if not already deducted at Gudang dispatch
       const shouldReleaseAllocation = Boolean(
         loadedOrder &&
           !loadedOrder.isKasirSettled &&
@@ -1293,86 +1799,93 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       const movementDateStr = formatMovementDateStr(movementTs);
       const kasirMovements: InventoryMovementItem[] = [];
 
-      const updatedProducts = state.products.map((prod) => {
-        const matchingCartItems = data.cart.filter((c) =>
-          matchesProductRef(prod, { productId: c.productId, name: c.name, barcode: c.id })
-        );
-        const qtySold = matchingCartItems.reduce((sum, item) => sum + (item.qty || 1), 0);
+      const updatedProducts = alreadyDeductedAtGudang
+        ? state.products
+        : state.products.map((prod) => {
+            const matchingCartItems = data.cart.filter((c) =>
+              matchesProductRef(prod, { productId: c.productId, name: c.name, barcode: c.id })
+            );
+            const qtySold = matchingCartItems.reduce((sum, item) => sum + (item.qty || 1), 0);
 
-        let allocatedInOrder = 0;
-        if (shouldReleaseAllocation && loadedOrder) {
-          if (loadedOrder.orderItems && loadedOrder.orderItems.length > 0) {
-            allocatedInOrder = loadedOrder.orderItems
-              .filter((oi) => matchesProductRef(prod, { productId: oi.productId, name: oi.productName }))
-              .reduce((sum, oi) => sum + (oi.qty || 0), 0);
-          } else if (qtySold > 0) {
-            allocatedInOrder = qtySold;
-          }
-        }
+            let allocatedInOrder = 0;
+            if (shouldReleaseAllocation && loadedOrder) {
+              if (loadedOrder.orderItems && loadedOrder.orderItems.length > 0) {
+                allocatedInOrder = loadedOrder.orderItems
+                  .filter((oi) =>
+                    matchesProductRef(prod, { productId: oi.productId, name: oi.productName })
+                  )
+                  .reduce((sum, oi) => sum + (oi.qty || 0), 0);
+              } else if (qtySold > 0) {
+                allocatedInOrder = qtySold;
+              }
+            }
 
-        if (qtySold === 0 && allocatedInOrder === 0) {
-          return prod;
-        }
+            if (qtySold === 0 && allocatedInOrder === 0) {
+              return prod;
+            }
 
-        const prevPhysical = prod.stock;
-        const prevWarehouse = prod.stock_warehouse ?? prod.stock;
-        const prevAllocated = prod.allocatedStock ?? 0;
+            const prevPhysical = prod.stock;
+            const prevWarehouse = prod.stock_warehouse ?? prod.stock;
+            const prevAllocated = prod.allocatedStock ?? 0;
 
-        const releaseQty = shouldReleaseAllocation
-          ? Math.min(prevAllocated, allocatedInOrder > 0 ? allocatedInOrder : qtySold)
-          : 0;
+            const releaseQty = shouldReleaseAllocation
+              ? Math.min(prevAllocated, allocatedInOrder > 0 ? allocatedInOrder : qtySold)
+              : 0;
 
-        const newPhysical = Math.max(0, prevPhysical - qtySold);
-        const newWarehouse = Math.max(0, prevWarehouse - qtySold);
-        const newAllocated = Math.max(0, prevAllocated - releaseQty);
-        const availableAfter = Math.max(0, newPhysical - newAllocated);
+            const newPhysical = Math.max(0, prevPhysical - qtySold);
+            const newWarehouse = Math.max(0, prevWarehouse - qtySold);
+            const newAllocated = Math.max(0, prevAllocated - releaseQty);
+            const availableAfter = Math.max(0, newPhysical - newAllocated);
 
-        const moveType: InventoryMovementType =
-          qtySold > 0 ? 'OUTBOUND_KASIR' : 'RELEASE_ALLOCATE';
+            const moveType: InventoryMovementType =
+              qtySold > 0 ? 'OUTBOUND_KASIR' : 'RELEASE_ALLOCATE';
 
-        kasirMovements.push({
-          id: `MOV-${movementTs}-${prod.id}`,
-          timestamp: movementTs,
-          dateStr: movementDateStr,
-          productId: prod.id,
-          productName: prod.name,
-          sku: prod.sku_code || prod.sku || prod.id,
-          unit: prod.mainUnit || prod.packaging || prod.unit,
-          type: moveType,
-          referenceId: data.trxId,
-          customerOrSupplier: data.customerName,
-          qtyChange: -qtySold,
-          allocatedChange: -releaseQty,
-          previousPhysical: prevPhysical,
-          newPhysical,
-          previousAllocated: prevAllocated,
-          newAllocated,
-          availableAfter,
-          actor: 'Kasir POS',
-          note: loadedOrder
-            ? `Faktur #${data.trxId} • Pelunasan PO #${loadedOrder.id} (${data.paymentMethod})${releaseQty > 0 ? ` • Lepas Allocated -${releaseQty}` : ''}`
-            : `Faktur Kasir #${data.trxId} (${data.paymentMethod})`,
-        });
+            kasirMovements.push({
+              id: `MOV-${movementTs}-${prod.id}`,
+              timestamp: movementTs,
+              dateStr: movementDateStr,
+              productId: prod.id,
+              productName: prod.name,
+              sku: prod.sku_code || prod.sku || prod.id,
+              unit: prod.mainUnit || prod.packaging || prod.unit,
+              type: moveType,
+              referenceId: data.trxId,
+              customerOrSupplier: data.customerName,
+              qtyChange: -qtySold,
+              allocatedChange: -releaseQty,
+              previousPhysical: prevPhysical,
+              newPhysical,
+              previousAllocated: prevAllocated,
+              newAllocated,
+              availableAfter,
+              actor: 'Kasir POS',
+              note: loadedOrder
+                ? `Faktur #${data.trxId} • Pelunasan PO #${loadedOrder.id} (${data.paymentMethod})${releaseQty > 0 ? ` • Lepas Allocated -${releaseQty}` : ''}`
+                : `Faktur Kasir #${data.trxId} (${data.paymentMethod})`,
+            });
 
-        return {
-          ...prod,
-          stock: newPhysical,
-          stock_warehouse: newWarehouse,
-          allocatedStock: newAllocated,
-          availableStock: availableAfter,
-        };
-      });
+            return {
+              ...prod,
+              stock: newPhysical,
+              stock_warehouse: newWarehouse,
+              allocatedStock: newAllocated,
+              availableStock: availableAfter,
+            };
+          });
 
       let updatedNotes = state.deliveryNotes;
       if (data.loadedOrderId) {
         updatedNotes = updatedNotes.map((o) => {
           if (o.id !== data.loadedOrderId) return o;
           const alreadyDelivered = o.deliveryStatus === 'Terkirim' || o.deliveryStatus === 'SELESAI';
-          const nextDeliveryStatus = alreadyDelivered
-            ? o.deliveryStatus
-            : data.deliveryType === 'armada'
-            ? ('Dalam Pengiriman' as const)
-            : ('SELESAI' as const);
+          const alreadyInTransit =
+            o.deliveryStatus === 'Dalam Pengiriman' || o.deliveryStatus === 'DIANTAR';
+          const nextDeliveryStatus =
+            alreadyDelivered || alreadyInTransit
+              ? o.deliveryStatus
+              : data.deliveryType === 'armada'
+              ? ('Diproses' as const)
+              : ('SELESAI' as const);
           return {
             ...o,
             paymentStatus: isTempo ? ('Tempo / Hutang' as const) : ('Lunas' as const),
@@ -1380,6 +1893,7 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
             deliveryStatus: nextDeliveryStatus,
             status: nextDeliveryStatus,
             allocatedQtyApplied: false,
+            stockDeductedOnDispatch: true,
             isKasirSettled: true,
             settledInvoiceId: data.trxId,
           };
@@ -1392,7 +1906,12 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       ) {
         if (!updatedNotes.some((o) => o.id === data.newOrder!.id)) {
           updatedNotes = [
-            { ...data.newOrder, isKasirSettled: true, settledInvoiceId: data.trxId },
+            {
+              ...data.newOrder,
+              isKasirSettled: true,
+              stockDeductedOnDispatch: true,
+              settledInvoiceId: data.trxId,
+            },
             ...updatedNotes,
           ];
         }
@@ -1429,18 +1948,21 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
           return sum;
         }, 0);
 
-        const receivableToAdd: ReceivableItem = data.newReceivable || {
-          id: `PIU-${data.trxId.replace(/[^a-zA-Z0-9]/g, '')}`,
-          orderId: data.loadedOrderId || data.newOrder?.id || data.trxId,
-          customerName: data.customerName,
-          address: data.deliveryAddress || matchedCust?.address || 'Alamat Toko Mitra',
-          phone: data.customerPhone || matchedCust?.phone || '-',
-          amount: data.grandTotal,
-          gallonsLoaned: totalGallonsShortage,
-          dueDate: fallbackDueDateStr,
-          transactionDate: todayLabel,
-          status: 'BELUM LUNAS',
-        };
+        const receivableToAdd: ReceivableItem = data.newReceivable
+          ? { ...data.newReceivable, invoiceId: data.newReceivable.invoiceId || data.trxId }
+          : {
+              id: `PIU-${data.trxId.replace(/[^a-zA-Z0-9]/g, '')}`,
+              orderId: data.loadedOrderId || data.newOrder?.id || data.trxId,
+              invoiceId: data.trxId,
+              customerName: data.customerName,
+              address: data.deliveryAddress || matchedCust?.address || 'Alamat Toko Mitra',
+              phone: data.customerPhone || matchedCust?.phone || '-',
+              amount: data.grandTotal,
+              gallonsLoaned: totalGallonsShortage,
+              dueDate: fallbackDueDateStr,
+              transactionDate: todayLabel,
+              status: 'BELUM LUNAS',
+            };
 
         const alreadyExists = updatedPiutang.some(
           (r) =>
@@ -1485,6 +2007,87 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
         piutang: updatedPiutang,
         customers: updatedCustomers,
         inventoryMovements: [...kasirMovements, ...state.inventoryMovements],
+        journalEntries: (() => {
+          let nextJournals = state.journalEntries;
+          const totalAmt = Math.round(Number(data.grandTotal) || 0);
+          if (totalAmt > 0) {
+            const ppnAmt = Math.max(0, Math.round(Number(data.ppnAmount) || 0));
+            const netSalesAmt = Math.max(0, totalAmt - ppnAmt);
+            const isBankMethod = /transfer|qris|giro|edc/i.test(data.paymentMethod || '');
+            const debitCode = isTempo ? '1201' : /qris/i.test(data.paymentMethod || '') ? '1103' : isBankMethod ? '1102' : '1101';
+            const saleLines = [
+              {
+                accountCode: debitCode,
+                accountName: resolveAccountName(debitCode, state.coaAccounts),
+                debit: totalAmt,
+                credit: 0,
+              },
+              {
+                accountCode: '4101',
+                accountName: resolveAccountName('4101', state.coaAccounts),
+                debit: 0,
+                credit: ppnAmt > 0 && netSalesAmt > 0 ? netSalesAmt : totalAmt,
+              },
+            ];
+            if (ppnAmt > 0 && netSalesAmt > 0) {
+              saleLines.push({
+                accountCode: '2201',
+                accountName: resolveAccountName('2201', state.coaAccounts),
+                debit: 0,
+                credit: ppnAmt,
+              });
+            }
+            const saleEntry = createJournalVoucher({
+              id: `AUTO-SALE-${data.trxId}`,
+              voucherNumber: `JV-INV-${data.trxId}`,
+              date: getTodayIsoDate(),
+              source: 'SALES_ORDER',
+              reference: data.trxId,
+              description: `Penjualan ${isTempo ? 'Tempo' : data.paymentMethod} - ${data.customerName}`,
+              isAuto: true,
+              lines: saleLines,
+            });
+            nextJournals = prependJournalIdempotent(nextJournals, saleEntry);
+
+            // Auto-journal HPP & Persediaan jika modal SKU tersedia
+            const hppTotal = Math.round(
+              data.cart.reduce((sum, ci) => {
+                const matchedProd = state.products.find(
+                  (p) => p.id === ci.productId || p.name.toLowerCase() === (ci.name || '').toLowerCase()
+                );
+                const cost = Number(matchedProd?.hpp ?? 0);
+                return sum + Math.max(0, ci.qty) * Math.max(0, cost);
+              }, 0)
+            );
+            if (hppTotal > 0) {
+              const hppEntry = createJournalVoucher({
+                id: `AUTO-HPP-${data.trxId}`,
+                voucherNumber: `JV-HPP-${data.trxId}`,
+                date: getTodayIsoDate(),
+                source: 'SALES_ORDER',
+                reference: data.trxId,
+                description: `HPP & Pengurangan Persediaan - ${data.customerName}`,
+                isAuto: true,
+                lines: [
+                  {
+                    accountCode: '5101',
+                    accountName: resolveAccountName('5101', state.coaAccounts),
+                    debit: hppTotal,
+                    credit: 0,
+                  },
+                  {
+                    accountCode: '1301',
+                    accountName: resolveAccountName('1301', state.coaAccounts),
+                    debit: 0,
+                    credit: hppTotal,
+                  },
+                ],
+              });
+              nextJournals = prependJournalIdempotent(nextJournals, hppEntry);
+            }
+          }
+          return nextJournals;
+        })(),
       };
     }
 
@@ -1533,17 +2136,51 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       if (!target) return state;
 
       const effectivePaid = Math.min(target.amount, Math.max(0, amountPaid));
+      const remainingAfter = Math.max(0, target.amount - amountPaid);
+      const isNowLunas = remainingAfter === 0;
 
       const updatedPiutang = state.piutang.map((r) => {
         if (r.id !== id) return r;
-        const remaining = Math.max(0, r.amount - amountPaid);
         return {
           ...r,
-          amount: remaining,
+          amount: remainingAfter,
           paidAmount: (r.paidAmount || 0) + effectivePaid,
-          status: (remaining === 0 ? 'LUNAS' : r.status) as ReceivableItem['status'],
+          status: (isNowLunas ? 'LUNAS' : r.status) as ReceivableItem['status'],
         };
       });
+
+      // Synchronize matching Tempo invoice & order to Lunas when fully paid
+      let invoiceMatched = false;
+      const updatedInvoices = isNowLunas
+        ? state.invoices.map((inv) => {
+            if (invoiceMatched) return inv;
+            const isMatch =
+              (target.invoiceId && inv.id === target.invoiceId) ||
+              (target.orderId && inv.orderId === target.orderId) ||
+              (inv.paymentStatus === 'Tempo / Hutang' &&
+                inv.customerName.trim().toLowerCase() === target.customerName.trim().toLowerCase() &&
+                inv.totalAmount === target.amount + (target.paidAmount || 0));
+            if (isMatch) {
+              invoiceMatched = true;
+              return {
+                ...inv,
+                paymentStatus: 'Lunas' as const,
+                paymentMethod: 'Pelunasan Tempo',
+                cashReceived: inv.totalAmount,
+              };
+            }
+            return inv;
+          })
+        : state.invoices;
+
+      const updatedNotes =
+        isNowLunas && target.orderId
+          ? state.deliveryNotes.map((ord) =>
+              ord.id === target.orderId
+                ? { ...ord, paymentStatus: 'Lunas' as const }
+                : ord
+            )
+          : state.deliveryNotes;
 
       const matchedCust = findMatchingCustomer(state.customers, {
         customerName: target.customerName,
@@ -1564,8 +2201,41 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       return {
         ...state,
         piutang: updatedPiutang,
+        invoices: updatedInvoices,
+        deliveryNotes: updatedNotes,
         customers: updatedCustomers,
         dailyReconciliationAddedCash: state.dailyReconciliationAddedCash + effectivePaid,
+        journalEntries: (() => {
+          const amt = Math.round(effectivePaid);
+          if (amt <= 0) return state.journalEntries;
+          const isBank = /transfer|bank/i.test(action.payload.note || '');
+          const isQris = /qris/i.test(action.payload.note || '');
+          const debitCode = isQris ? '1103' : isBank ? '1102' : '1101';
+          const entry = createJournalVoucher({
+            id: `AUTO-AR-${id}-${amt}-${Date.now()}`,
+            voucherNumber: `JV-AR-${id}`,
+            date: getTodayIsoDate(),
+            source: 'AR_PAYMENT',
+            reference: target?.invoiceId || target?.orderId || id,
+            description: `Pelunasan Piutang AR - ${target?.customerName || 'Pelanggan'}`,
+            isAuto: true,
+            lines: [
+              {
+                accountCode: debitCode,
+                accountName: resolveAccountName(debitCode, state.coaAccounts),
+                debit: amt,
+                credit: 0,
+              },
+              {
+                accountCode: '1201',
+                accountName: resolveAccountName('1201', state.coaAccounts),
+                debit: 0,
+                credit: amt,
+              },
+            ],
+          });
+          return prependJournalIdempotent(state.journalEntries, entry);
+        })(),
       };
     }
 
@@ -1573,17 +2243,50 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       const { receivableId, amount } = action.payload;
       const target = state.piutang.find((r) => r.id === receivableId);
       const effectivePaid = target ? Math.min(target.amount, Math.max(0, amount)) : Math.max(0, amount);
+      const remainingAfter = target ? Math.max(0, target.amount - amount) : 0;
+      const isNowLunas = Boolean(target && remainingAfter === 0);
 
       const updatedPiutang = state.piutang.map((r) => {
         if (r.id !== receivableId) return r;
-        const remaining = Math.max(0, r.amount - amount);
         return {
           ...r,
-          amount: remaining,
+          amount: remainingAfter,
           paidAmount: (r.paidAmount || 0) + effectivePaid,
-          status: remaining === 0 ? ('LUNAS' as const) : r.status,
+          status: isNowLunas ? ('LUNAS' as const) : r.status,
         };
       });
+
+      let invoiceMatched = false;
+      const updatedInvoices =
+        isNowLunas && target
+          ? state.invoices.map((inv) => {
+              if (invoiceMatched) return inv;
+              const isMatch =
+                (target.invoiceId && inv.id === target.invoiceId) ||
+                (target.orderId && inv.orderId === target.orderId) ||
+                (inv.paymentStatus === 'Tempo / Hutang' &&
+                  inv.customerName.trim().toLowerCase() === target.customerName.trim().toLowerCase());
+              if (isMatch) {
+                invoiceMatched = true;
+                return {
+                  ...inv,
+                  paymentStatus: 'Lunas' as const,
+                  paymentMethod: 'Pelunasan Tempo (Driver)',
+                  cashReceived: inv.totalAmount,
+                };
+              }
+              return inv;
+            })
+          : state.invoices;
+
+      const updatedNotes =
+        isNowLunas && target?.orderId
+          ? state.deliveryNotes.map((ord) =>
+              ord.id === target.orderId
+                ? { ...ord, paymentStatus: 'Lunas' as const }
+                : ord
+            )
+          : state.deliveryNotes;
 
       const matchedCust = target
         ? findMatchingCustomer(state.customers, {
@@ -1606,8 +2309,38 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       return {
         ...state,
         piutang: updatedPiutang,
+        invoices: updatedInvoices,
+        deliveryNotes: updatedNotes,
         customers: updatedCustomers,
         dailyReconciliationAddedCash: state.dailyReconciliationAddedCash + effectivePaid,
+        journalEntries: (() => {
+          const amt = Math.round(effectivePaid);
+          if (amt <= 0) return state.journalEntries;
+          const entry = createJournalVoucher({
+            id: `AUTO-ARDRV-${receivableId}-${amt}-${Date.now()}`,
+            voucherNumber: `JV-AR-${receivableId}`,
+            date: getTodayIsoDate(),
+            source: 'AR_PAYMENT',
+            reference: target?.invoiceId || target?.orderId || receivableId,
+            description: `Setoran Piutang Tempo via Supir (${action.payload.driverName}) - ${target?.customerName || 'Pelanggan'}`,
+            isAuto: true,
+            lines: [
+              {
+                accountCode: '1101',
+                accountName: resolveAccountName('1101', state.coaAccounts),
+                debit: amt,
+                credit: 0,
+              },
+              {
+                accountCode: '1201',
+                accountName: resolveAccountName('1201', state.coaAccounts),
+                debit: 0,
+                credit: amt,
+              },
+            ],
+          });
+          return prependJournalIdempotent(state.journalEntries, entry);
+        })(),
       };
     }
 
@@ -1634,7 +2367,7 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
           return {
             ...arm,
             driverName: updated.driverName,
-            currentLoad: updated.currentLoadGallons,
+            currentLoad: updated.currentLoadKoli ?? updated.currentLoadGallons ?? 0,
             currentRoute: updated.priorityNote,
           };
         }
@@ -1886,40 +2619,33 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
       } = action.payload;
 
       const updatedArmada = state.armada.map((arm) => {
-        if (
-          arm.id === vehicleId ||
-          arm.driverName.toLowerCase().includes(driverName.toLowerCase().split(' ')[0])
-        ) {
-          const newLoad = Math.max(0, arm.currentLoad - totalGalon);
+        if (matchArmadaForOrder(arm, { vehicleId, driverName })) {
+          const prevLoad = arm.currentLoadKoli ?? arm.currentLoad ?? 0;
+          const newLoad = Math.max(0, prevLoad - totalGalon);
           return {
             ...arm,
             currentLoad: newLoad,
-            status: newLoad === 0 ? ('Tersedia' as const) : arm.status,
+            currentLoadKoli: newLoad,
+            status: newLoad === 0 ? ('Siap Muat' as const) : arm.status,
           };
         }
         return arm;
       });
 
-      const gallonRate = Math.round(
-        state.commissionConfig.gallonBaseRate *
-          (state.commissionConfig.courierSharePercent / 100)
-      );
-      const bottleRate = Math.round(
-        state.commissionConfig.bottleBaseRate *
-          (state.commissionConfig.courierSharePercent / 100)
-      );
-      const cupRate = Math.round(
-        state.commissionConfig.cupBaseRate *
-          (state.commissionConfig.courierSharePercent / 100)
-      );
-      const earnedCommission =
-        totalGalon * gallonRate + totalBottles * bottleRate + totalCups * cupRate;
-
+      let driverCredited = false;
       const updatedEmployees = state.employees.map((emp) => {
-        const matchDriver =
-          emp.id === driverId ||
-          emp.name.toLowerCase().includes(driverName.toLowerCase().split(' ')[0]);
+        if (driverCredited) return emp;
+        const matchDriver = matchEmployeeDriverForOrder(emp, {
+          assignedDriverId: driverId,
+          driverName,
+        });
         if (matchDriver) {
+          driverCredited = true;
+          const earnedCommission = computeDriverTripCommission(
+            emp,
+            totalGalon + totalBottles + totalCups,
+            state.commissionConfig
+          );
           return {
             ...emp,
             deliveredGallons: (emp.deliveredGallons || 0) + totalGalon,
@@ -2051,8 +2777,40 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
         ),
       };
 
-    case 'SET_PETTY_CASH_LIST':
-      return { ...state, pettyCashList: action.payload };
+    case 'SET_PETTY_CASH_LIST': {
+      let nextJournals = state.journalEntries;
+      action.payload.forEach((pc) => {
+        if (pc.status === 'DISETUJUI' && Number(pc.amount) > 0) {
+          const expCode = mapPettyCashCategoryToExpenseAccount(pc.category);
+          const amt = Math.round(Number(pc.amount));
+          const entry = createJournalVoucher({
+            id: `AUTO-PC-${pc.id}`,
+            voucherNumber: `JV-PC-${pc.id}`,
+            date: getTodayIsoDate(),
+            source: 'PETTY_CASH',
+            reference: pc.id,
+            description: `Kas Kecil (${pc.category}): ${pc.description || '-'}`,
+            isAuto: true,
+            lines: [
+              {
+                accountCode: expCode,
+                accountName: resolveAccountName(expCode, state.coaAccounts),
+                debit: amt,
+                credit: 0,
+              },
+              {
+                accountCode: '1101',
+                accountName: resolveAccountName('1101', state.coaAccounts),
+                debit: 0,
+                credit: amt,
+              },
+            ],
+          });
+          nextJournals = prependJournalIdempotent(nextJournals, entry);
+        }
+      });
+      return { ...state, pettyCashList: action.payload, journalEntries: nextJournals };
+    }
 
     case 'SET_PETTY_CASH_PLAFON':
       return { ...state, pettyCashPlafon: action.payload };
@@ -2087,14 +2845,959 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
     case 'SET_DRIVER_CARGO_MAP':
       return { ...state, driverCargoMap: action.payload };
 
+    case 'SET_DISPATCH_ASSIGNMENTS':
+      return { ...state, dispatchAssignments: action.payload };
+
     case 'SET_INVENTORY_MOVEMENTS':
       return { ...state, inventoryMovements: action.payload };
+
+    case 'ADJUST_DO_SHORT_SHIP': {
+      const {
+        orderId,
+        deliveredItems,
+        updatedTotalAmount,
+        lockedPromoCodes,
+        lockedPromoDiscountRp,
+        lockedPromoBonusRp,
+        lockedPrincipalClaimRp,
+        promoRecalculationNote,
+        updatedFefoAllocations,
+        shortShippedNote,
+        actor = 'Kepala Gudang',
+      } = action.payload;
+
+      const targetOrder = state.deliveryNotes.find((o) => o.id === orderId);
+      if (!targetOrder || targetOrder.isKasirSettled) return state;
+
+      const adjTs = Date.now();
+      const adjDateStr = formatMovementDateStr(adjTs);
+      const adjMovements: InventoryMovementItem[] = [];
+
+      const totalOrderedUnits = deliveredItems.reduce((s, i) => s + Math.max(0, i.orderedQty), 0);
+      const totalDeliveredUnits = deliveredItems.reduce((s, i) => s + Math.max(0, i.deliveredQty), 0);
+      const totalShortUnits = Math.max(0, totalOrderedUnits - totalDeliveredUnits);
+
+      const updatedProducts = state.products.map((prod) => {
+        const line = deliveredItems.find((d) =>
+          matchesProductRef(prod, { productId: d.productId, name: d.productName })
+        );
+        if (!line) return prod;
+        const shortQty = Math.max(0, line.orderedQty - line.deliveredQty);
+        if (shortQty <= 0) return prod;
+
+        const prevPhys = prod.stock;
+        const prevWh = prod.stock_warehouse ?? prevPhys;
+        const prevAlloc = prod.allocatedStock ?? 0;
+
+        if (targetOrder.stockDeductedOnDispatch) {
+          // Physical stock was already deducted when SJ dispatched: return shortQty back to Active WH
+          const newPhys = prevPhys + shortQty;
+          const newWh = prevWh + shortQty;
+          const newAvail = Math.max(0, newPhys - prevAlloc);
+
+          adjMovements.push({
+            id: `MOV-SHRT-${adjTs}-${prod.id}`,
+            timestamp: adjTs,
+            dateStr: adjDateStr,
+            productId: prod.id,
+            productName: prod.name,
+            sku: prod.sku_code || prod.sku || prod.id,
+            unit: prod.mainUnit || prod.packaging || prod.unit,
+            type: 'ADJUSTMENT',
+            referenceId: targetOrder.doNumber || `SJ-${targetOrder.id.replace('ORD-', '')}`,
+            customerOrSupplier: targetOrder.customerName,
+            qtyChange: shortQty,
+            allocatedChange: 0,
+            previousPhysical: prevPhys,
+            newPhysical: newPhys,
+            previousAllocated: prevAlloc,
+            newAllocated: prevAlloc,
+            availableAfter: newAvail,
+            actor,
+            note: `Selisih Bongkar DO (+${shortQty} retur ke Gudang Aktif) • ${promoRecalculationNote}`,
+          });
+
+          return {
+            ...prod,
+            stock: newPhys,
+            stock_warehouse: newWh,
+            availableStock: newAvail,
+          };
+        } else if (targetOrder.allocatedQtyApplied) {
+          // Order not dispatched yet, only allocatedStock was locked: release unused shortQty allocation
+          const releaseAlloc = Math.min(prevAlloc, shortQty);
+          const newAlloc = Math.max(0, prevAlloc - releaseAlloc);
+          const newAvail = Math.max(0, prevPhys - newAlloc);
+
+          if (releaseAlloc > 0) {
+            adjMovements.push({
+              id: `MOV-SHRT-REL-${adjTs}-${prod.id}`,
+              timestamp: adjTs,
+              dateStr: adjDateStr,
+              productId: prod.id,
+              productName: prod.name,
+              sku: prod.sku_code || prod.sku || prod.id,
+              unit: prod.mainUnit || prod.packaging || prod.unit,
+              type: 'RELEASE_ALLOCATE',
+              referenceId: targetOrder.id,
+              customerOrSupplier: targetOrder.customerName,
+              qtyChange: 0,
+              allocatedChange: -releaseAlloc,
+              previousPhysical: prevPhys,
+              newPhysical: prevPhys,
+              previousAllocated: prevAlloc,
+              newAllocated: newAlloc,
+              availableAfter: newAvail,
+              actor,
+              note: `Selisih Bongkar Pre-Dispatch (Lepas Alokasi -${releaseAlloc}) • ${promoRecalculationNote}`,
+            });
+          }
+
+          return {
+            ...prod,
+            allocatedStock: newAlloc,
+            availableStock: newAvail,
+          };
+        }
+        return prod;
+      });
+
+      const updatedArmada =
+        targetOrder.armadaLoadApplied && totalShortUnits > 0
+          ? state.armada.map((arm) => {
+              const isMatchArm = matchArmadaForOrder(arm, {
+                vehicleId: targetOrder.vehicleId,
+                vehiclePlate: targetOrder.vehiclePlate,
+                driverName: targetOrder.driver,
+              });
+              if (!isMatchArm) return arm;
+              const prevLoad = arm.currentLoadKoli ?? arm.currentLoad ?? 0;
+              const nextLoad = Math.max(0, prevLoad - totalShortUnits);
+              return {
+                ...arm,
+                currentLoad: nextLoad,
+                currentLoadKoli: nextLoad,
+              };
+            })
+          : state.armada;
+
+      const updatedDeliveryNotes = state.deliveryNotes.map((ord) => {
+        if (ord.id !== orderId) return ord;
+        const nextOrderItems = deliveredItems
+          .filter((i) => i.deliveredQty > 0)
+          .map((i) => ({
+            productId: i.productId,
+            productName: i.productName,
+            qty: i.deliveredQty,
+            unit: i.unit,
+            price: i.price,
+            subtotal: i.deliveredQty * i.price,
+          }));
+        const nextItemsSummary =
+          nextOrderItems.length > 0
+            ? nextOrderItems.map((i) => `${i.qty}x ${i.productName}`).join(', ')
+            : '0 Unit (Retur Penuh)';
+
+        return {
+          ...ord,
+          originalOrderItems: ord.originalOrderItems || ord.orderItems,
+          orderItems: nextOrderItems,
+          items: nextItemsSummary,
+          totalGalon: totalDeliveredUnits,
+          totalKoli: totalDeliveredUnits,
+          totalAmount: updatedTotalAmount,
+          lockedPromoCodes,
+          lockedPromoDiscountRp,
+          lockedPromoBonusRp,
+          lockedPrincipalClaimRp,
+          promoRecalculationNote,
+          fefoBatchAllocations: updatedFefoAllocations ?? ord.fefoBatchAllocations,
+          isShortShipped: true,
+          shortShippedNote,
+        };
+      });
+
+      return {
+        ...state,
+        products: updatedProducts,
+        armada: updatedArmada,
+        deliveryNotes: updatedDeliveryNotes,
+        inventoryMovements: [...adjMovements, ...state.inventoryMovements],
+      };
+    }
+
+    case 'QUARANTINE_STOCK_MUTATION': {
+      const { mode, productId, qty, batchNumber, reason, actor = 'Kepala Gudang' } = action.payload;
+      if (qty <= 0) return state;
+
+      const qTs = Date.now();
+      const qDateStr = formatMovementDateStr(qTs);
+      const qMovements: InventoryMovementItem[] = [];
+
+      const updatedProducts = state.products.map((prod) => {
+        if (prod.id !== productId) return prod;
+        const prevPhys = prod.stock;
+        const prevWh = prod.stock_warehouse ?? prevPhys;
+        const prevAlloc = prod.allocatedStock ?? 0;
+        const prevQuar = prod.quarantineStock ?? 0;
+
+        if (mode === 'MOVE_TO_QUARANTINE') {
+          const moveQty = Math.min(prevPhys, qty);
+          const newPhys = Math.max(0, prevPhys - moveQty);
+          const newWh = Math.max(0, prevWh - moveQty);
+          const newAvail = Math.max(0, newPhys - prevAlloc);
+          const newQuar = prevQuar + moveQty;
+
+          qMovements.push({
+            id: `MOV-QIN-${qTs}-${prod.id}`,
+            timestamp: qTs,
+            dateStr: qDateStr,
+            productId: prod.id,
+            productName: prod.name,
+            sku: prod.sku_code || prod.sku || prod.id,
+            unit: prod.mainUnit || prod.packaging || prod.unit,
+            type: 'ADJUSTMENT',
+            referenceId: `QUAR-${batchNumber}`,
+            customerOrSupplier: 'QUARANTINE_WH (Gudang Karantina)',
+            qtyChange: -moveQty,
+            allocatedChange: 0,
+            previousPhysical: prevPhys,
+            newPhysical: newPhys,
+            previousAllocated: prevAlloc,
+            newAllocated: prevAlloc,
+            availableAfter: newAvail,
+            actor,
+            note: `Pindah ke QUARANTINE_WH (-${moveQty} dari Active WH) • Batch ${batchNumber} • ${reason || 'Isolasi QC'}`,
+          });
+
+          return {
+            ...prod,
+            stock: newPhys,
+            stock_warehouse: newWh,
+            availableStock: newAvail,
+            quarantineStock: newQuar,
+          };
+        }
+
+        if (mode === 'RELEASE_FROM_QUARANTINE') {
+          const newPhys = prevPhys + qty;
+          const newWh = prevWh + qty;
+          const newAvail = Math.max(0, newPhys - prevAlloc);
+          const newQuar = Math.max(0, prevQuar - qty);
+
+          qMovements.push({
+            id: `MOV-QREL-${qTs}-${prod.id}`,
+            timestamp: qTs,
+            dateStr: qDateStr,
+            productId: prod.id,
+            productName: prod.name,
+            sku: prod.sku_code || prod.sku || prod.id,
+            unit: prod.mainUnit || prod.packaging || prod.unit,
+            type: 'ADJUSTMENT',
+            referenceId: `REL-${batchNumber}`,
+            customerOrSupplier: 'ACTIVE_WH (Lolos QC Karantina)',
+            qtyChange: qty,
+            allocatedChange: 0,
+            previousPhysical: prevPhys,
+            newPhysical: newPhys,
+            previousAllocated: prevAlloc,
+            newAllocated: prevAlloc,
+            availableAfter: newAvail,
+            actor,
+            note: `Lolos QC dari QUARANTINE_WH (+${qty} kembali ke Active WH) • Batch ${batchNumber}`,
+          });
+
+          return {
+            ...prod,
+            stock: newPhys,
+            stock_warehouse: newWh,
+            availableStock: newAvail,
+            quarantineStock: newQuar,
+          };
+        }
+
+        // DISPOSE_QUARANTINE: physical active stock already excluded, only update quarantine counter & audit
+        const newQuar = Math.max(0, prevQuar - qty);
+        qMovements.push({
+          id: `MOV-QDSP-${qTs}-${prod.id}`,
+          timestamp: qTs,
+          dateStr: qDateStr,
+          productId: prod.id,
+          productName: prod.name,
+          sku: prod.sku_code || prod.sku || prod.id,
+          unit: prod.mainUnit || prod.packaging || prod.unit,
+          type: 'ADJUSTMENT',
+          referenceId: `AFKIR-${batchNumber}`,
+          customerOrSupplier: 'Pemusnahan / Afkir Karantina',
+          qtyChange: 0,
+          allocatedChange: 0,
+          previousPhysical: prevPhys,
+          newPhysical: prevPhys,
+          previousAllocated: prevAlloc,
+          newAllocated: prevAlloc,
+          availableAfter: Math.max(0, prevPhys - prevAlloc),
+          actor,
+          note: `Afkir / Musnahkan ${qty} unit dari QUARANTINE_WH • Batch ${batchNumber} (Stok aktif tetap aman)`,
+        });
+
+        return {
+          ...prod,
+          quarantineStock: newQuar,
+        };
+      });
+
+      return {
+        ...state,
+        products: updatedProducts,
+        inventoryMovements: [...qMovements, ...state.inventoryMovements],
+      };
+    }
+
+    case 'RECORD_SALES_RETURN_QUARANTINE': {
+      const {
+        returnId,
+        invoiceId,
+        customerName,
+        productId,
+        qty,
+        batchNumber,
+        reason,
+        actor = 'AR & Penagihan',
+      } = action.payload;
+      if (qty <= 0) return state;
+
+      const ts = Date.now();
+      const dateStr = formatMovementDateStr(ts);
+      const movements: InventoryMovementItem[] = [];
+
+      const updatedProducts = state.products.map((prod) => {
+        if (prod.id !== productId) return prod;
+        const prevPhys = prod.stock;
+        const prevAlloc = prod.allocatedStock ?? 0;
+        const prevQuar = prod.quarantineStock ?? 0;
+        const newQuar = prevQuar + qty;
+
+        movements.push({
+          id: `MOV-SRET-${ts}-${prod.id}`,
+          timestamp: ts,
+          dateStr,
+          productId: prod.id,
+          productName: prod.name,
+          sku: prod.sku_code || prod.sku || prod.id,
+          unit: prod.mainUnit || prod.packaging || prod.unit,
+          type: 'ADJUSTMENT',
+          referenceId: returnId,
+          customerOrSupplier: `${customerName} → QUARANTINE_WH`,
+          qtyChange: 0,
+          allocatedChange: 0,
+          previousPhysical: prevPhys,
+          newPhysical: prevPhys,
+          previousAllocated: prevAlloc,
+          newAllocated: prevAlloc,
+          availableAfter: Math.max(0, prevPhys - prevAlloc),
+          actor,
+          note: `Retur Penjualan Faktur ${invoiceId} (+${qty} masuk QUARANTINE_WH untuk QC) • Batch ${batchNumber} • ${reason}`,
+        });
+
+        return {
+          ...prod,
+          quarantineStock: newQuar,
+        };
+      });
+
+      // Invoice state.invoices MUST remain strictly immutable
+      return {
+        ...state,
+        products: updatedProducts,
+        inventoryMovements: [...movements, ...state.inventoryMovements],
+      };
+    }
+
+    case 'INSPECT_RETURN_AND_APPLY_CN': {
+      const {
+        returnId,
+        cnNumber,
+        invoiceId,
+        customerName,
+        productId,
+        goodQty,
+        badQty,
+        batchNumber,
+        matchedReceivableId,
+        appliedArAmount,
+        actor = 'Kepala Gudang (QC)',
+      } = action.payload;
+
+      const ts = Date.now();
+      const dateStr = formatMovementDateStr(ts);
+      const movements: InventoryMovementItem[] = [];
+      const totalProcessed = Math.max(0, goodQty) + Math.max(0, badQty);
+
+      const updatedProducts = state.products.map((prod) => {
+        if (prod.id !== productId) return prod;
+        const prevPhys = prod.stock;
+        const prevWh = prod.stock_warehouse ?? prevPhys;
+        const prevAlloc = prod.allocatedStock ?? 0;
+        const prevQuar = prod.quarantineStock ?? 0;
+        const safeGood = Math.max(0, goodQty);
+        const safeBad = Math.max(0, badQty);
+
+        const newPhys = prevPhys + safeGood;
+        const newWh = prevWh + safeGood;
+        const newAvail = Math.max(0, newPhys - prevAlloc);
+        const newQuar = Math.max(0, prevQuar - totalProcessed);
+
+        if (safeGood > 0) {
+          movements.push({
+            id: `MOV-QCGOOD-${ts}-${prod.id}`,
+            timestamp: ts,
+            dateStr,
+            productId: prod.id,
+            productName: prod.name,
+            sku: prod.sku_code || prod.sku || prod.id,
+            unit: prod.mainUnit || prod.packaging || prod.unit,
+            type: 'INBOUND_BONGKAR',
+            referenceId: cnNumber,
+            customerOrSupplier: `QC Lolos Good Stock (${returnId} / ${invoiceId})`,
+            qtyChange: safeGood,
+            allocatedChange: 0,
+            previousPhysical: prevPhys,
+            newPhysical: newPhys,
+            previousAllocated: prevAlloc,
+            newAllocated: prevAlloc,
+            availableAfter: newAvail,
+            actor,
+            note: `Inspeksi QC ${returnId}: ${safeGood} Good Stock kembali ke ACTIVE_WH (Batch ${batchNumber}) • Terbit ${cnNumber}`,
+          });
+        }
+
+        if (safeBad > 0) {
+          movements.push({
+            id: `MOV-QCBAD-${ts + 1}-${prod.id}`,
+            timestamp: ts + 1,
+            dateStr,
+            productId: prod.id,
+            productName: prod.name,
+            sku: prod.sku_code || prod.sku || prod.id,
+            unit: prod.mainUnit || prod.packaging || prod.unit,
+            type: 'ADJUSTMENT',
+            referenceId: cnNumber,
+            customerOrSupplier: `QC Bad Stock / Afkir (${returnId} / ${invoiceId})`,
+            qtyChange: 0,
+            allocatedChange: 0,
+            previousPhysical: newPhys,
+            newPhysical: newPhys,
+            previousAllocated: prevAlloc,
+            newAllocated: prevAlloc,
+            availableAfter: newAvail,
+            actor,
+            note: `Inspeksi QC ${returnId}: ${safeBad} Bad Stock diafkir/musnahkan dari QUARANTINE_WH (Stok Aktif aman) • Terbit ${cnNumber}`,
+          });
+        }
+
+        return {
+          ...prod,
+          stock: newPhys,
+          stock_warehouse: newWh,
+          availableStock: newAvail,
+          quarantineStock: newQuar,
+        };
+      });
+
+      const effectiveArCut = Math.max(0, appliedArAmount || 0);
+      const updatedPiutang =
+        effectiveArCut > 0
+          ? state.piutang.map((r) => {
+              const isMatch =
+                (matchedReceivableId && r.id === matchedReceivableId) ||
+                (!matchedReceivableId &&
+                  r.status !== 'LUNAS' &&
+                  r.amount > 0 &&
+                  (r.invoiceId === invoiceId ||
+                    r.customerName.trim().toLowerCase() === customerName.trim().toLowerCase()));
+              if (!isMatch) return r;
+              const remainingAfter = Math.max(0, r.amount - effectiveArCut);
+              const existingCnNums = r.creditNoteNumbers || [];
+              return {
+                ...r,
+                amount: remainingAfter,
+                creditNoteOffset: (r.creditNoteOffset || 0) + effectiveArCut,
+                creditNoteNumbers: existingCnNums.includes(cnNumber)
+                  ? existingCnNums
+                  : [...existingCnNums, cnNumber],
+                status: (remainingAfter === 0 ? 'LUNAS' : r.status) as ReceivableItem['status'],
+              };
+            })
+          : state.piutang;
+
+      const matchedCust = findMatchingCustomer(state.customers, {
+        customerName,
+      });
+
+      const updatedCustomers =
+        matchedCust && effectiveArCut > 0
+          ? state.customers.map((c) =>
+              c.id === matchedCust.id
+                ? {
+                    ...c,
+                    currentReceivable: Math.max(0, (c.currentReceivable || 0) - effectiveArCut),
+                  }
+                : c
+            )
+          : state.customers;
+
+      // Critical Immutability Rule: state.invoices is NEVER altered or deleted on Credit Note issuance!
+      const cnAmount = Math.round(Math.max(0, effectiveArCut));
+      const cnEntry =
+        cnAmount > 0
+          ? createJournalVoucher({
+              id: `AUTO-CN-${cnNumber || returnId}`,
+              voucherNumber: `JV-CN-${cnNumber || returnId}`,
+              date: getTodayIsoDate(),
+              source: 'CREDIT_NOTE',
+              reference: cnNumber || returnId,
+              description: `Retur / Credit Note ${cnNumber || returnId} atas Faktur ${invoiceId} - ${customerName}`,
+              isAuto: true,
+              lines: [
+                {
+                  accountCode: '4201',
+                  accountName: resolveAccountName('4201', state.coaAccounts),
+                  debit: cnAmount,
+                  credit: 0,
+                },
+                {
+                  accountCode: '1201',
+                  accountName: resolveAccountName('1201', state.coaAccounts),
+                  debit: 0,
+                  credit: cnAmount,
+                },
+              ],
+            })
+          : null;
+
+      return {
+        ...state,
+        products: updatedProducts,
+        inventoryMovements: [...movements, ...state.inventoryMovements],
+        piutang: updatedPiutang,
+        customers: updatedCustomers,
+        journalEntries: prependJournalIdempotent(state.journalEntries, cnEntry),
+      };
+    }
+
+    case 'APPLY_MULTI_INVOICE_SETTLEMENT': {
+      const {
+        collectionNumber,
+        customerName,
+        paymentMethod,
+        isPending,
+        referenceId,
+        allocations,
+        totalAmount,
+        actor = 'AR & Penagihan',
+      } = action.payload;
+
+      const allocMap = new Map<string, number>();
+      allocations.forEach((a) => {
+        if (a.amountApplied > 0) {
+          allocMap.set(a.receivableId, (allocMap.get(a.receivableId) || 0) + Math.round(a.amountApplied));
+        }
+      });
+
+      const settledInvoiceIds = new Set<string>();
+      const settledOrderIds = new Set<string>();
+      const nowLabel = new Date().toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+
+      const updatedPiutang = state.piutang.map((r) => {
+        const applied = allocMap.get(r.id) || 0;
+        if (applied <= 0) return r;
+
+        const effectiveApplied = Math.min(r.amount, applied);
+        const remainingAfter = Math.max(0, r.amount - effectiveApplied);
+
+        if (isPending) {
+          return {
+            ...r,
+            amount: remainingAfter,
+            pendingSettlementAmount: (r.pendingSettlementAmount || 0) + effectiveApplied,
+            settlementPendingMethod: (paymentMethod === 'BILYET_GIRO' ? 'BILYET_GIRO' : 'QRIS') as
+              | 'BILYET_GIRO'
+              | 'QRIS',
+            pendingSettlementRef: referenceId,
+            lastPaymentMethod: paymentMethod,
+          };
+        }
+
+        const isNowLunas = remainingAfter === 0 && (r.pendingSettlementAmount || 0) === 0;
+        if (isNowLunas) {
+          if (r.invoiceId) settledInvoiceIds.add(r.invoiceId);
+          if (r.orderId) settledOrderIds.add(r.orderId);
+        }
+
+        return {
+          ...r,
+          amount: remainingAfter,
+          paidAmount: (r.paidAmount || 0) + effectiveApplied,
+          paidAt: isNowLunas ? nowLabel : r.paidAt,
+          paymentMethod,
+          lastPaymentMethod: paymentMethod,
+          status: (isNowLunas ? 'LUNAS' : r.status) as ReceivableItem['status'],
+        };
+      });
+
+      const updatedInvoices =
+        !isPending && (settledInvoiceIds.size > 0 || settledOrderIds.size > 0)
+          ? state.invoices.map((inv) => {
+              if (settledInvoiceIds.has(inv.id) || (inv.orderId && settledOrderIds.has(inv.orderId))) {
+                return {
+                  ...inv,
+                  paymentStatus: 'Lunas' as const,
+                  paymentMethod: `AR ${paymentMethod} (${collectionNumber})`,
+                  cashReceived: inv.totalAmount,
+                };
+              }
+              return inv;
+            })
+          : state.invoices;
+
+      const updatedNotes =
+        !isPending && settledOrderIds.size > 0
+          ? state.deliveryNotes.map((ord) =>
+              settledOrderIds.has(ord.id) ? { ...ord, paymentStatus: 'Lunas' as const } : ord
+            )
+          : state.deliveryNotes;
+
+      const matchedCust = findMatchingCustomer(state.customers, { customerName });
+      const updatedCustomers =
+        !isPending && matchedCust
+          ? state.customers.map((c) =>
+              c.id === matchedCust.id
+                ? {
+                    ...c,
+                    currentReceivable: Math.max(0, (c.currentReceivable || 0) - totalAmount),
+                  }
+                : c
+            )
+          : state.customers;
+
+      const logEntry: SystemLogItem = {
+        id: `LOG-AR-${Date.now()}`,
+        timestamp: new Date().toLocaleString('id-ID'),
+        user: actor,
+        role: 'AR_BILLING',
+        action: isPending ? `AR_PENDING_${paymentMethod}` : `AR_SETTLED_${paymentMethod}`,
+        category: 'Piutang',
+        details: `${collectionNumber} • ${customerName} • ${paymentMethod} (${referenceId}) Rp ${totalAmount.toLocaleString('id-ID')} (${allocations.length} faktur)`,
+        ipAddress: '127.0.0.1',
+      };
+
+      const settleAmt = Math.round(Number(totalAmount) || 0);
+      const settleDebitCode =
+        paymentMethod === 'BILYET_GIRO'
+          ? '1202'
+          : paymentMethod === 'QRIS'
+          ? '1103'
+          : paymentMethod === 'TRANSFER_BANK'
+          ? '1102'
+          : '1101';
+      const arSettleEntry =
+        settleAmt > 0
+          ? createJournalVoucher({
+              id: `AUTO-ARSET-${collectionNumber}-${referenceId}`,
+              voucherNumber: `JV-AR-${collectionNumber}`,
+              date: getTodayIsoDate(),
+              source: 'AR_PAYMENT',
+              reference: `${collectionNumber} (${referenceId})`,
+              description: `Settlement AR ${paymentMethod}${isPending ? ' (Pending)' : ''} - ${customerName}`,
+              isAuto: true,
+              lines: [
+                {
+                  accountCode: settleDebitCode,
+                  accountName: resolveAccountName(settleDebitCode, state.coaAccounts),
+                  debit: settleAmt,
+                  credit: 0,
+                },
+                {
+                  accountCode: '1201',
+                  accountName: resolveAccountName('1201', state.coaAccounts),
+                  debit: 0,
+                  credit: settleAmt,
+                },
+              ],
+            })
+          : null;
+
+      return {
+        ...state,
+        piutang: updatedPiutang,
+        invoices: updatedInvoices,
+        deliveryNotes: updatedNotes,
+        customers: updatedCustomers,
+        dailyReconciliationAddedCash: isPending
+          ? state.dailyReconciliationAddedCash
+          : state.dailyReconciliationAddedCash + totalAmount,
+        systemLogs: [logEntry, ...state.systemLogs],
+        journalEntries: prependJournalIdempotent(state.journalEntries, arSettleEntry),
+      };
+    }
+
+    case 'FINALIZE_PENDING_SETTLEMENT': {
+      const {
+        referenceId,
+        customerName,
+        paymentMethod,
+        allocations,
+        totalAmount,
+        actor = 'AR & Penagihan',
+      } = action.payload;
+
+      const allocMap = new Map<string, number>();
+      allocations.forEach((a) => {
+        if (a.amountApplied > 0) {
+          allocMap.set(a.receivableId, (allocMap.get(a.receivableId) || 0) + Math.round(a.amountApplied));
+        }
+      });
+
+      const settledInvoiceIds = new Set<string>();
+      const settledOrderIds = new Set<string>();
+      const nowLabel = new Date().toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+
+      const updatedPiutang = state.piutang.map((r) => {
+        const applied = allocMap.get(r.id) || 0;
+        if (applied <= 0) return r;
+
+        const nextPending = Math.max(0, (r.pendingSettlementAmount || 0) - applied);
+        const isNowLunas = r.amount === 0 && nextPending === 0;
+        if (isNowLunas) {
+          if (r.invoiceId) settledInvoiceIds.add(r.invoiceId);
+          if (r.orderId) settledOrderIds.add(r.orderId);
+        }
+
+        return {
+          ...r,
+          pendingSettlementAmount: nextPending,
+          settlementPendingMethod: nextPending > 0 ? r.settlementPendingMethod : undefined,
+          pendingSettlementRef: nextPending > 0 ? r.pendingSettlementRef : undefined,
+          paidAmount: (r.paidAmount || 0) + applied,
+          paidAt: isNowLunas ? nowLabel : r.paidAt,
+          paymentMethod: `${paymentMethod} (${referenceId})`,
+          lastPaymentMethod: paymentMethod,
+          status: (isNowLunas ? 'LUNAS' : r.status) as ReceivableItem['status'],
+        };
+      });
+
+      const updatedInvoices =
+        settledInvoiceIds.size > 0 || settledOrderIds.size > 0
+          ? state.invoices.map((inv) => {
+              if (settledInvoiceIds.has(inv.id) || (inv.orderId && settledOrderIds.has(inv.orderId))) {
+                return {
+                  ...inv,
+                  paymentStatus: 'Lunas' as const,
+                  paymentMethod: `${paymentMethod} (${referenceId})`,
+                  cashReceived: inv.totalAmount,
+                };
+              }
+              return inv;
+            })
+          : state.invoices;
+
+      const updatedNotes =
+        settledOrderIds.size > 0
+          ? state.deliveryNotes.map((ord) =>
+              settledOrderIds.has(ord.id) ? { ...ord, paymentStatus: 'Lunas' as const } : ord
+            )
+          : state.deliveryNotes;
+
+      const matchedCust = findMatchingCustomer(state.customers, { customerName });
+      const updatedCustomers = matchedCust
+        ? state.customers.map((c) =>
+            c.id === matchedCust.id
+              ? {
+                  ...c,
+                  currentReceivable: Math.max(0, (c.currentReceivable || 0) - totalAmount),
+                }
+              : c
+          )
+        : state.customers;
+
+      const logEntry: SystemLogItem = {
+        id: `LOG-ARFIN-${Date.now()}`,
+        timestamp: new Date().toLocaleString('id-ID'),
+        user: actor,
+        role: 'AR_BILLING',
+        action: `${paymentMethod}_SETTLED`,
+        category: 'Piutang',
+        details: `${paymentMethod} ${referenceId} (${customerName}) CAIR/SETTLED Rp ${totalAmount.toLocaleString('id-ID')}`,
+        ipAddress: '127.0.0.1',
+      };
+
+      const finAmt = Math.round(Number(totalAmount) || 0);
+      const pendingCreditCode = paymentMethod === 'BILYET_GIRO' ? '1202' : '1103';
+      const finEntry =
+        finAmt > 0
+          ? createJournalVoucher({
+              id: `AUTO-ARFIN-${referenceId}`,
+              voucherNumber: `JV-CLR-${referenceId}`,
+              date: getTodayIsoDate(),
+              source: 'AR_PAYMENT',
+              reference: referenceId,
+              description: `Pencairan / Kliring ${paymentMethod} ${referenceId} - ${customerName}`,
+              isAuto: true,
+              lines: [
+                {
+                  accountCode: '1102',
+                  accountName: resolveAccountName('1102', state.coaAccounts),
+                  debit: finAmt,
+                  credit: 0,
+                },
+                {
+                  accountCode: pendingCreditCode,
+                  accountName: resolveAccountName(pendingCreditCode, state.coaAccounts),
+                  debit: 0,
+                  credit: finAmt,
+                },
+              ],
+            })
+          : null;
+
+      return {
+        ...state,
+        piutang: updatedPiutang,
+        invoices: updatedInvoices,
+        deliveryNotes: updatedNotes,
+        customers: updatedCustomers,
+        dailyReconciliationAddedCash: state.dailyReconciliationAddedCash + totalAmount,
+        systemLogs: [logEntry, ...state.systemLogs],
+        journalEntries: prependJournalIdempotent(state.journalEntries, finEntry),
+      };
+    }
+
+    case 'REACTIVATE_BOUNCED_OR_EXPIRED_SETTLEMENT': {
+      const {
+        referenceId,
+        customerName,
+        outcome,
+        allocations,
+        totalAmount,
+        reason,
+        actor = 'AR & Penagihan',
+      } = action.payload;
+
+      const allocMap = new Map<string, number>();
+      allocations.forEach((a) => {
+        if (a.amountApplied > 0) {
+          allocMap.set(a.receivableId, (allocMap.get(a.receivableId) || 0) + Math.round(a.amountApplied));
+        }
+      });
+
+      const reactivatedInvoiceIds = new Set<string>();
+      const reactivatedOrderIds = new Set<string>();
+
+      const updatedPiutang = state.piutang.map((r) => {
+        const applied = allocMap.get(r.id) || 0;
+        if (applied <= 0) return r;
+
+        if (r.invoiceId) reactivatedInvoiceIds.add(r.invoiceId);
+        if (r.orderId) reactivatedOrderIds.add(r.orderId);
+
+        const nextPending = Math.max(0, (r.pendingSettlementAmount || 0) - applied);
+        const restoredAmount = r.amount + applied;
+
+        return {
+          ...r,
+          amount: restoredAmount,
+          pendingSettlementAmount: nextPending,
+          settlementPendingMethod: nextPending > 0 ? r.settlementPendingMethod : undefined,
+          pendingSettlementRef: nextPending > 0 ? r.pendingSettlementRef : undefined,
+          status: (outcome === 'BOUNCED' ? 'Lewat Tempo' : 'BELUM LUNAS') as ReceivableItem['status'],
+        };
+      });
+
+      const updatedInvoices =
+        reactivatedInvoiceIds.size > 0 || reactivatedOrderIds.size > 0
+          ? state.invoices.map((inv) => {
+              if (
+                reactivatedInvoiceIds.has(inv.id) ||
+                (inv.orderId && reactivatedOrderIds.has(inv.orderId))
+              ) {
+                return {
+                  ...inv,
+                  paymentStatus: 'Tempo / Hutang' as const,
+                };
+              }
+              return inv;
+            })
+          : state.invoices;
+
+      const updatedNotes =
+        reactivatedOrderIds.size > 0
+          ? state.deliveryNotes.map((ord) =>
+              reactivatedOrderIds.has(ord.id) ? { ...ord, paymentStatus: 'Tempo / Hutang' as const } : ord
+            )
+          : state.deliveryNotes;
+
+      const logEntry: SystemLogItem = {
+        id: `LOG-ARREV-${Date.now()}`,
+        timestamp: new Date().toLocaleString('id-ID'),
+        user: actor,
+        role: 'AR_BILLING',
+        action: outcome === 'BOUNCED' ? 'GIRO_BOUNCED_INVOICE_REACTIVATED' : 'QRIS_EXPIRED_INVOICE_REACTIVATED',
+        category: 'Piutang',
+        details: `${referenceId} (${customerName}) ${outcome}: Rp ${totalAmount.toLocaleString('id-ID')} diaktifkan kembali ke faktur piutang.${reason ? ` Alasan: ${reason}` : ''}`,
+        ipAddress: '127.0.0.1',
+      };
+
+      const revAmt = Math.round(Number(totalAmount) || 0);
+      const revCreditCode = outcome === 'BOUNCED' ? '1202' : '1103';
+      const revEntry =
+        revAmt > 0
+          ? createJournalVoucher({
+              id: `AUTO-ARREV-${referenceId}-${outcome}`,
+              voucherNumber: `JV-REV-${referenceId}`,
+              date: getTodayIsoDate(),
+              source: 'AR_PAYMENT',
+              reference: referenceId,
+              description: `Reversal ${outcome} ${referenceId} - ${customerName}`,
+              isAuto: true,
+              lines: [
+                {
+                  accountCode: '1201',
+                  accountName: resolveAccountName('1201', state.coaAccounts),
+                  debit: revAmt,
+                  credit: 0,
+                },
+                {
+                  accountCode: revCreditCode,
+                  accountName: resolveAccountName(revCreditCode, state.coaAccounts),
+                  debit: 0,
+                  credit: revAmt,
+                },
+              ],
+            })
+          : null;
+
+      return {
+        ...state,
+        piutang: updatedPiutang,
+        invoices: updatedInvoices,
+        deliveryNotes: updatedNotes,
+        systemLogs: [logEntry, ...state.systemLogs],
+        journalEntries: prependJournalIdempotent(state.journalEntries, revEntry),
+      };
+    }
 
     case 'TOGGLE_MULTI_DROP':
       return { ...state, allowMultiDrop: !state.allowMultiDrop };
 
     case 'RESET_OPERATIONAL_DATA': {
-      const preserveMasterSku = action.payload?.preserveMasterSku ?? true;
       return {
         ...state,
         deliveryNotes: [],
@@ -2104,47 +3807,74 @@ export function omniFlowReducer(state: OmniFlowState, action: OmniFlowAction): O
         purchaseOrders: [],
         inventoryMovements: [],
         dailyReconciliationAddedCash: 0,
-        storeSubmissions: state.storeSubmissions.map((s) =>
-          s.status === 'MENUNGGU_KONFIRMASI_ADMIN' ? { ...s, status: 'DISETUJUI' } : s
-        ),
-        armada: state.armada.map((a) => ({
-          ...a,
-          status: 'Tersedia',
-          currentLoad: 0,
-          emptyGallonLoad: 0,
-          currentRoute: 'Standby Depo',
-        })),
-        employees: state.employees.map((emp) => ({
-          ...emp,
-          attendanceStatus: 'Libur',
-          checkInTime: undefined,
-          totalTripsToday: 0,
-          totalGallonsDeliveredToday: 0,
-          deliveredGallons: 0,
-          deliveredBottles: 0,
-          deliveredCups: 0,
-          dailyCommission: 0,
-        })),
-        gallonCirculation: state.gallonCirculation.map((g) => ({
-          ...g,
-          filled: 0,
-          empty: 0,
-          atStores: 0,
-          loanedHousehold: 0,
-          soldOutright: 0,
-          damaged: 0,
-        })),
-        products: preserveMasterSku
-          ? state.products.map((p) => ({
-              ...p,
-              stock: 0,
-              stock_warehouse: 0,
-              allocatedStock: 0,
-              availableStock: 0,
-            }))
-          : [],
+        storeSubmissions: [],
+        armada: [],
+        employees: [],
+        dispatchAssignments: {},
+        driverCargoMap: {},
+        gallonCirculation: [],
+        products: [],
+        customers: [],
+        coaAccounts: createDefaultB2bCoa(),
+        journalEntries: [],
       };
     }
+
+    case 'ADD_COA_ACCOUNT': {
+      if (state.coaAccounts.some((a) => a.code === action.payload.code)) return state;
+      return {
+        ...state,
+        coaAccounts: [...state.coaAccounts, action.payload].sort((a, b) => a.code.localeCompare(b.code)),
+      };
+    }
+
+    case 'UPDATE_COA_ACCOUNT':
+      return {
+        ...state,
+        coaAccounts: state.coaAccounts
+          .map((a) => (a.id === action.payload.id ? action.payload : a))
+          .sort((a, b) => a.code.localeCompare(b.code)),
+      };
+
+    case 'DELETE_COA_ACCOUNT':
+      return {
+        ...state,
+        coaAccounts: state.coaAccounts.filter((a) => a.id !== action.payload || a.isSystem),
+      };
+
+    case 'RESET_DEFAULT_COA':
+      return {
+        ...state,
+        coaAccounts: createDefaultB2bCoa(),
+      };
+
+    case 'ADD_JOURNAL_ENTRY':
+      return {
+        ...state,
+        journalEntries: prependJournalIdempotent(state.journalEntries, action.payload),
+      };
+
+    case 'UPDATE_JOURNAL_APPROVAL':
+      return {
+        ...state,
+        journalEntries: state.journalEntries.map((j) =>
+          j.id === action.payload.id
+            ? {
+                ...j,
+                approvalStatus: action.payload.approvalStatus,
+                approvedBy: action.payload.approvedBy,
+                approvedAt: action.payload.approvedAt,
+                rejectionReason: action.payload.rejectionReason,
+              }
+            : j
+        ),
+      };
+
+    case 'DELETE_JOURNAL_ENTRY':
+      return {
+        ...state,
+        journalEntries: state.journalEntries.filter((j) => j.id !== action.payload || j.isAuto),
+      };
 
     case 'HYDRATE_STATE':
       return action.payload;
@@ -2163,14 +3893,29 @@ const OmniFlowContext = createContext<OmniFlowContextValue | null>(null);
 
 export const OmniFlowProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, dispatch] = useReducer(omniFlowReducer, undefined, loadInitialOmniFlowState);
+  const skipNextRemoteSaveRef = useRef<boolean>(false);
 
-  // Persist centralized state to localStorage as Single Source of Truth
+  // Async hydration from Supabase when VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY are configured
   useEffect(() => {
-    try {
-      localStorage.setItem(OMNIFLOW_STORAGE_KEY, JSON.stringify(state));
-    } catch (err) {
-      console.error('[OmniFlowContext] Failed to persist store to localStorage:', err);
+    if (omniFlowRepository.driver !== 'supabase') return;
+    let cancelled = false;
+    void omniFlowRepository.load(createSeedState).then((remoteState) => {
+      if (cancelled) return;
+      skipNextRemoteSaveRef.current = true;
+      dispatch({ type: 'HYDRATE_STATE', payload: remoteState });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist centralized state via Data Repository Layer (auto-routes to Supabase or localStorage)
+  useEffect(() => {
+    if (skipNextRemoteSaveRef.current) {
+      skipNextRemoteSaveRef.current = false;
+      return;
     }
+    omniFlowRepository.saveSync(state);
   }, [state]);
 
   // Listen to global depo_data_reset event from SuperAdmin reset controls
@@ -2184,21 +3929,29 @@ export const OmniFlowProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => window.removeEventListener('depo_data_reset', handleDataReset);
   }, []);
 
-  // Cross-tab synchronization via storage event
+  // Cross-tab localStorage & Supabase Realtime synchronization
   useEffect(() => {
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.key === OMNIFLOW_STORAGE_KEY && event.newValue) {
-        try {
-          const nextState = JSON.parse(event.newValue) as OmniFlowState;
-          dispatch({ type: 'HYDRATE_STATE', payload: nextState });
-        } catch {
-          // ignore malformed payload
-        }
-      }
-    };
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
+    return omniFlowRepository.subscribe((nextState) => {
+      skipNextRemoteSaveRef.current = true;
+      dispatch({ type: 'HYDRATE_STATE', payload: nextState });
+    });
   }, []);
+
+  // Auto-generate Principal Claim Receivables (dist_principal_claims) when any new invoice is issued
+  const seenInvoiceIdsRef = useRef<Set<string>>(new Set(state.invoices.map((inv) => inv.id)));
+  useEffect(() => {
+    const newInvoices = state.invoices.filter((inv) => !seenInvoiceIdsRef.current.has(inv.id));
+    if (newInvoices.length === 0) return;
+
+    newInvoices.forEach((inv) => {
+      seenInvoiceIdsRef.current.add(inv.id);
+      void issuePrincipalClaimsForInvoice({
+        invoice: inv,
+        products: state.products,
+        actor: 'OmniFlow Auto-Billing',
+      });
+    });
+  }, [state.invoices, state.products]);
 
   return (
     <OmniFlowContext.Provider value={{ state, dispatch }}>

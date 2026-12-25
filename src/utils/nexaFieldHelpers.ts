@@ -146,43 +146,7 @@ export interface VisitLogEntry {
   integratedReceipt?: IntegratedVisitReceipt;
 }
 
-export const INITIAL_VISIT_LOGS: VisitLogEntry[] = [
-  {
-    id: 'VISIT-001',
-    orderId: 'ORD-7712',
-    storeName: 'Pangkalan Berkah Sejahtera',
-    customerAddress: 'Jl. AP Pettarani No. 88, Makassar',
-    time: '08:45 WIB',
-    status: 'Drop Galon',
-    galonIsiTurun: 40,
-    galonKosongTarik: 40,
-    notes: 'Serah terima 40 galon Aqua 19L segel pabrik, tabung kosong ditarik 40 pcs lengkap.',
-    driverName: 'Pak Bambang Sukoco',
-  },
-  {
-    id: 'VISIT-002',
-    orderId: 'ORD-7713',
-    storeName: 'Toko Berkah Rezeki Bu Siti',
-    customerAddress: 'Jl. Pengayoman No. 12, Panakkukang',
-    time: '09:30 WIB',
-    status: 'Follow Up Tagihan',
-    galonIsiTurun: 0,
-    galonKosongTarik: 5,
-    notes: 'Follow up nota tempo Rp 1.125.000, pemilik toko konfirmasi pelunasan transfer hari ini.',
-    driverName: 'Pak Bambang Sukoco',
-  },
-  {
-    id: 'VISIT-003',
-    storeName: 'Agen Tirta Celebes Pak Mamat',
-    customerAddress: 'Jl. Dr. Ratulangi No. 56, Makassar',
-    time: '10:15 WIB',
-    status: 'Order Baru',
-    galonIsiTurun: 25,
-    galonKosongTarik: 25,
-    notes: 'Kunjungan rutin, toko memesan tambahan 25 galon Le Minerale untuk akhir pekan.',
-    driverName: 'Pak Bambang Sukoco',
-  },
-];
+export const INITIAL_VISIT_LOGS: VisitLogEntry[] = [];
 
 export interface DayPerformanceItem {
   day: string;
@@ -193,12 +157,4 @@ export interface DayPerformanceItem {
   isToday?: boolean;
 }
 
-export const WEEKLY_PERFORMANCE_DATA: DayPerformanceItem[] = [
-  { day: 'Sen', date: '01 Okt', gallons: 75, omzet: 1425000, trips: 1 },
-  { day: 'Sel', date: '02 Okt', gallons: 90, omzet: 1710000, trips: 2 },
-  { day: 'Rab', date: '03 Okt', gallons: 85, omzet: 1615000, trips: 1 },
-  { day: 'Kam', date: '04 Okt', gallons: 110, omzet: 2090000, trips: 2 },
-  { day: 'Jum', date: '05 Okt', gallons: 65, omzet: 1235000, trips: 1 },
-  { day: 'Sab', date: '06 Okt', gallons: 120, omzet: 2280000, trips: 2 },
-  { day: 'Min', date: '07 Okt', gallons: 80, omzet: 1520000, trips: 1, isToday: true },
-];
+export const WEEKLY_PERFORMANCE_DATA: DayPerformanceItem[] = [];

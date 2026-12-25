@@ -21,6 +21,7 @@ import { CustomerModal } from '../CustomerModal';
 import { ThermalReceiptModal } from '../ThermalReceiptModal';
 import { getNextReceiptNumber, getNextOrderNumber, getNextPiutangNumber } from '../../utils/receiptCounter';
 import { getActiveHrdArmadaOptions, getCustomerCreditInfo } from '../../utils/hrdDrivers';
+import { OMNIFLOW_FEATURE_FLAGS } from '../../config/featureFlags';
 import {
   Receipt,
   Smartphone,
@@ -47,9 +48,21 @@ import {
   Barcode,
   Layers,
   ArrowRight,
+  RotateCcw,
+  ShieldAlert,
+  X,
+  FileText,
 } from 'lucide-react';
+import {
+  DIST_CREDIT_NOTES_UPDATED_EVENT,
+  DistCreditNoteRecord,
+  getCachedDistCreditNotesSync,
+  loadDistCreditNotes,
+  submitSalesReturnToQuarantine,
+} from '../../services/salesReturnCreditNoteStore';
+import { MultiInvoiceArSettlementPanel } from './MultiInvoiceArSettlementPanel';
 
-export type KasirTab = 'kasir' | 'order_barang' | 'whatsapp';
+export type KasirTab = 'kasir' | 'order_barang' | 'retur_cn' | 'whatsapp' | 'efaktur';
 
 export interface KasirHubModuleProps {
   initialTab?: KasirTab;
@@ -177,6 +190,109 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
     if (onShowToast) onShowToast(msg);
   };
 
+  // Sales Return & Credit Note (dist_credit_notes) State
+  const [creditNotes, setCreditNotes] = useState<DistCreditNoteRecord[]>(() =>
+    getCachedDistCreditNotesSync()
+  );
+  const [cnSearch, setCnSearch] = useState('');
+  const [showReturnIntakeModal, setShowReturnIntakeModal] = useState(false);
+  const [retInvoiceId, setRetInvoiceId] = useState('');
+  const [retProductId, setRetProductId] = useState('');
+  const [retQty, setRetQty] = useState(1);
+  const [retReason, setRetReason] = useState('Kemasan dus rusak / bocor saat diterima outlet');
+  const [isSubmittingRet, setIsSubmittingRet] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const syncCn = async () => {
+      const list = await loadDistCreditNotes();
+      if (mounted) setCreditNotes(list);
+    };
+    void syncCn();
+    const onUpdate = () => void syncCn();
+    window.addEventListener(DIST_CREDIT_NOTES_UPDATED_EVENT, onUpdate);
+    return () => {
+      mounted = false;
+      window.removeEventListener(DIST_CREDIT_NOTES_UPDATED_EVENT, onUpdate);
+    };
+  }, []);
+
+  const effectiveInvoices = useMemo(
+    () => (kasirTransactions && kasirTransactions.length > 0 ? kasirTransactions : state.invoices),
+    [kasirTransactions, state.invoices]
+  );
+
+  const pendingQcCount = useMemo(
+    () => creditNotes.filter((c) => c.sales_return_status === 'IN_QUARANTINE_QC').length,
+    [creditNotes]
+  );
+
+  const handleOpenReturnIntakeModal = () => {
+    const firstInv = effectiveInvoices[0];
+    setRetInvoiceId(firstInv?.id || '');
+    const firstLine = firstInv?.cartItems?.[0];
+    setRetProductId(firstLine?.productId || products[0]?.id || state.products[0]?.id || 'PRD-01');
+    setRetQty(1);
+    setRetReason('Barang retur outlet (rusak pengiriman / segel bocor)');
+    setShowReturnIntakeModal(true);
+  };
+
+  const handleSubmitReturnToQuarantine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const inv = effectiveInvoices.find((i) => i.id === retInvoiceId);
+    if (!inv) {
+      showLocalToast('⚠️ Pilih faktur terbit terlebih dahulu.');
+      return;
+    }
+    const activeProducts = products.length > 0 ? products : state.products;
+    const lineItem = inv.cartItems?.find((ci) => ci.productId === retProductId);
+    const prod = activeProducts.find((p) => p.id === retProductId);
+    const unitPrice = lineItem?.unitPrice || prod?.priceToko || prod?.priceRetail || 19000;
+    const unitName = lineItem?.unit || prod?.unit || 'Unit';
+    const prodName = lineItem?.name || prod?.name || retProductId;
+
+    setIsSubmittingRet(true);
+    try {
+      const res = await submitSalesReturnToQuarantine({
+        invoice: inv,
+        productId: retProductId,
+        productName: prodName,
+        sku: prod?.sku_code || prod?.sku || retProductId,
+        unit: unitName,
+        unitPrice,
+        returnQty: retQty,
+        reason: retReason,
+        batchNumber: lineItem?.batchNumber || prod?.batchNumber,
+        expiredDate: lineItem?.expiredDate || prod?.expiredDate,
+        actor: 'AR & Penagihan',
+      });
+      if (!res.ok || !res.record) {
+        showLocalToast(`⚠️ ${res.error || 'Gagal mengajukan retur.'}`);
+        return;
+      }
+      setCreditNotes(res.allRecords);
+      dispatch({
+        type: 'RECORD_SALES_RETURN_QUARANTINE',
+        payload: {
+          returnId: res.record.return_id,
+          invoiceId: inv.id,
+          customerName: inv.customerName,
+          productId: retProductId,
+          qty: res.record.total_return_qty,
+          batchNumber: res.record.items[0]?.batchNumber || 'RET-Q',
+          reason: retReason,
+          actor: 'AR & Penagihan',
+        },
+      });
+      setShowReturnIntakeModal(false);
+      showLocalToast(
+        `🔒 Retur ${res.record.return_id} dikirim ke QUARANTINE_WH Gudang. Faktur ${inv.id} tetap Immutable (tidak diubah); Credit Note terbit pasca-QC!`
+      );
+    } finally {
+      setIsSubmittingRet(false);
+    }
+  };
+
   // + Order Barang (PO / Direct) Tab State
   const [orderCustomer, setOrderCustomer] = useState<CustomerMasterItem | null>(null);
   const [orderCart, setOrderCart] = useState<Array<{ product: ProductMasterItem; qty: number; unit: string; price: number }>>([]);
@@ -232,10 +348,16 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
     const trxId = `TRX-KSR-${Date.now().toString().slice(-4)}`;
 
     if (executionMode === 'po_verified') {
+      const standbyArmada =
+        state.armada.find((a) => a.status === 'Siap Muat' || a.status === 'Tersedia') ||
+        state.armada[0];
+
       const newOrder: OrderItem = {
         id: orderId,
         customerName: orderCustomer.name,
         customerType: orderCustomer.b2bCategory || 'Agen / Pangkalan',
+        deliveryAddress: orderCustomer.address,
+        residentialDetail: orderCustomer.address,
         gallonScheme: 'Tukar Galon',
         phone: orderCustomer.phone,
         items: orderCart.map((i) => `${i.qty} ${i.unit} ${i.product.name}`).join(', '),
@@ -250,39 +372,28 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
         totalGalon: totalQty,
         totalKoli: totalQty,
         totalAmount,
-        paymentStatus: orderPayment === 'Bayar Tempo' ? 'Tempo / Hutang' : 'Lunas',
+        paymentStatus: orderPayment === 'Bayar Tempo' ? 'Tempo / Hutang' : 'Belum Lunas',
         paymentMethod: orderPayment,
         deliveryStatus: 'PO Toko Terverifikasi',
         status: 'PO Toko Terverifikasi',
-        allocatedQtyApplied: true,
-        driver: 'Armada Siaga Depo',
+        allocatedQtyApplied: false,
+        driver: standbyArmada?.driverName || 'Hendra Gunawan',
+        vehicleId: standbyArmada?.id,
+        vehiclePlate: standbyArmada?.plateNumber,
         time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
         orderNotes: orderNote || '[PO Toko Terverifikasi] Input dari Kasir Hub',
       };
 
       dispatch({ type: 'ADD_DELIVERY_NOTE', payload: newOrder });
 
-      if (orderPayment === 'Bayar Tempo' && onAddReceivable) {
-        onAddReceivable({
-          id: `AR-KSR-${Date.now().toString().slice(-4)}`,
-          orderId,
-          customerName: orderCustomer.name,
-          address: orderCustomer.address,
-          phone: orderCustomer.phone,
-          amount: totalAmount,
-          dueDate: new Date(Date.now() + 14 * 86400000).toLocaleDateString('id-ID'),
-          status: 'BELUM LUNAS',
-          gallonsLoaned: totalQty,
-        });
-      }
-
-      showLocalToast(`🚀 PO Toko Terverifikasi #${orderId} (${orderCustomer.name}) berhasil diterbitkan & stok 'Allocated' terkunci!`);
+      showLocalToast(`🚀 PO Toko Terverifikasi #${orderId} (${orderCustomer.name}) berhasil diterbitkan! Stok 'Allocated' terkunci & masuk antrean Surat Jalan Gudang.`);
     } else {
       const cartPosItems: PosCartItem[] = orderCart.map((i, idx) => ({
         id: `cart-ksr-${idx}`,
         productId: i.product.id,
         name: i.product.name,
         category: i.product.category,
+        parentCategory: i.product.parentCategory,
         unit: i.unit,
         unitPrice: i.price,
         qty: i.qty,
@@ -300,12 +411,12 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
           paymentMethod: orderPayment,
           grandTotal: totalAmount,
           subtotal: totalAmount,
-          deliveryType: 'depo',
+          deliveryType: 'pickup',
           notes: orderNote || 'Direct Checkout Kasir Order Barang',
         });
       }
 
-      showLocalToast(`⚡ Direct Checkout Faktur #${trxId} selesai! Stok fisik terpotong permanen.`);
+      showLocalToast(`⚡ Direct Checkout Faktur #${trxId} selesai! Stok fisik terpotong permanen & omzet tersinkronisasi.`);
     }
 
     setOrderCustomer(null);
@@ -332,21 +443,25 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm sm:text-base font-black text-white tracking-wide">
-                Kasir &amp; Penjualan Hub B2B
+                {OMNIFLOW_FEATURE_FLAGS.enablePOS
+                  ? 'Kasir & Penjualan Hub B2B'
+                  : 'Penagihan & Piutang B2B (AR & Settlement)'}
               </h1>
               <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-violet-500/20 text-violet-300 border border-violet-400/40 shadow-[0_0_10px_rgba(139,92,246,0.25)]">
-                POS &amp; Channel Penjualan
+                {OMNIFLOW_FEATURE_FLAGS.enablePOS ? 'POS & Channel Penjualan' : 'Pure B2B • AR & Settlement'}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Loket kasir faktur POS, order barang, pesanan kanvaser lapangan, dan automasi pengingat tagihan.
+              {OMNIFLOW_FEATURE_FLAGS.enablePOS
+                ? 'Loket kasir faktur POS, order barang, pesanan kanvaser lapangan, dan automasi pengingat tagihan.'
+                : 'Penagihan faktur B2B, pelunasan piutang & giro, order mitra grosir, dan pengingat tagihan WhatsApp.'}
             </p>
           </div>
         </div>
 
         {/* 4-TAB SWITCHER SUB-MENU */}
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-950/80 border border-violet-500/30 shadow-inner overflow-x-auto">
-          {/* Tab 1: Kasir POS & Faktur */}
+          {/* Tab 1: AR & Faktur B2B */}
           <button
             type="button"
             onClick={() => setActiveTab('kasir')}
@@ -357,7 +472,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
             }`}
           >
             <Receipt className="w-3.5 h-3.5 text-violet-400" />
-            <span>Kasir POS &amp; Faktur</span>
+            <span>{OMNIFLOW_FEATURE_FLAGS.enablePOS ? 'Kasir POS & Faktur' : 'AR & Pelunasan Faktur'}</span>
             <span
               className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full border ${
                 isUnlocked
@@ -380,13 +495,36 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
             }`}
           >
             <ShoppingCart className="w-3.5 h-3.5 text-violet-400" />
-            <span>+ Order Barang (PO / Direct)</span>
+            <span>+ Buat SO / Direct Order</span>
             <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
               B2B
             </span>
           </button>
 
-          {/* Tab 3: Pengingat WA & Tagihan */}
+          {/* Tab 3: Retur & Credit Note */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('retur_cn')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+              activeTab === 'retur_cn'
+                ? 'bg-gradient-to-r from-cyan-600/30 to-emerald-600/30 text-cyan-200 border border-cyan-500/60 shadow-[0_0_16px_rgba(6,182,212,0.45)] font-black'
+                : 'text-slate-400 hover:text-cyan-200 hover:bg-slate-800/60 border border-transparent'
+            }`}
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Retur &amp; Credit Note</span>
+            <span
+              className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full border ${
+                pendingQcCount > 0
+                  ? 'bg-amber-500/25 text-amber-300 border-amber-400/50'
+                  : 'bg-slate-800 text-cyan-300 border-slate-700'
+              }`}
+            >
+              {creditNotes.length}
+            </span>
+          </button>
+
+          {/* Tab 4: Pengingat WA & Tagihan */}
           <button
             type="button"
             onClick={() => setActiveTab('whatsapp')}
@@ -402,6 +540,23 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
               Bot
             </span>
           </button>
+
+          {/* Tab 5: Faktur Pajak & e-Faktur */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('efaktur')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+              activeTab === 'efaktur'
+                ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/30 text-violet-300 border border-violet-500/60 shadow-[0_0_16px_rgba(139,92,246,0.5)] font-black'
+                : 'text-slate-400 hover:text-violet-200 hover:bg-slate-800/60 border border-transparent'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5 text-violet-400" />
+            <span>Faktur Pajak &amp; e-Faktur</span>
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+              PPN 11%
+            </span>
+          </button>
         </div>
       </div>
 
@@ -414,10 +569,14 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                 <Lock className="w-8 h-8" />
               </div>
               <h3 className="text-base font-black text-white mb-1">
-                Kasir &amp; Faktur Penjualan Terkunci
+                {OMNIFLOW_FEATURE_FLAGS.enablePOS
+                  ? 'Kasir & Faktur Penjualan Terkunci'
+                  : 'AR & Penagihan Piutang B2B Terkunci'}
               </h3>
               <p className="text-xs text-slate-400 max-w-md mb-5 leading-relaxed">
-                Halaman ini memuat penerbitan nota transaksi penjualan, pembayaran tunai/tempo, dan cetak faktur kasir resmi. Masukkan PIN otorisasi kasir untuk membuka.
+                {OMNIFLOW_FEATURE_FLAGS.enablePOS
+                  ? 'Halaman ini memuat penerbitan nota transaksi penjualan, pembayaran tunai/tempo, dan cetak faktur kasir resmi. Masukkan PIN otorisasi kasir untuk membuka.'
+                  : 'Halaman ini memuat pelunasan multi-faktur (FIFO/Manual), register Bilyet Giro Mundur, QRIS Dinamis/Statis, dan rekonsiliasi piutang outlet B2B. Masukkan PIN otorisasi untuk membuka.'}
               </p>
               {onUnlockPin && (
                 <button
@@ -426,25 +585,36 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                   className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white text-xs font-black shadow-[0_0_15px_rgba(139,92,246,0.4)] cursor-pointer flex items-center gap-2 active:scale-95 transition-all"
                 >
                   <KeyRound className="w-4 h-4" />
-                  <span>Buka Akses dengan PIN Kasir</span>
+                  <span>Buka Akses AR &amp; Penagihan</span>
                 </button>
               )}
               <p className="text-[10px] text-slate-500 mt-3 font-mono">
-                Default PIN Otorisasi Kasir: 5555
+                Default PIN Otorisasi: 5555
               </p>
+            </div>
+          ) : !OMNIFLOW_FEATURE_FLAGS.enablePOS && !useFullPosTable ? (
+            <div className="h-full">
+              <MultiInvoiceArSettlementPanel
+                receivables={receivables.length > 0 ? receivables : state.piutang}
+                onShowToast={showLocalToast}
+                onOpenLegacyRegister={() => setUseFullPosTable(true)}
+                enablePosToggleVisible={true}
+              />
             </div>
           ) : useFullPosTable ? (
             <div className="h-full flex flex-col">
               <div className="p-2 flex items-center justify-between bg-slate-900/80 border-b border-slate-800 shrink-0">
                 <span className="text-xs text-violet-300 font-bold">
-                  📋 Mode Register Tabel Kasir Lengkap
+                  📋 Mode Register Faktur &amp; Setoran Armada
                 </span>
                 <button
                   type="button"
                   onClick={() => setUseFullPosTable(false)}
                   className="px-2.5 py-1 text-xs bg-violet-600 hover:bg-violet-500 text-white font-bold rounded-lg cursor-pointer transition shadow-xs"
                 >
-                  ⇄ Kembali ke Split Kasir POS
+                  {OMNIFLOW_FEATURE_FLAGS.enablePOS
+                    ? '⇄ Kembali ke Split Kasir POS'
+                    : '⇄ Kembali ke Pelunasan Multi-Faktur AR'}
                 </button>
               </div>
               <div className="flex-1 min-h-0">
@@ -510,9 +680,9 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
               <div>
                 <h3 className="text-sm font-black text-white flex items-center gap-2">
                   <ShoppingCart className="w-4 h-4 text-violet-400" />
-                  <span>+ Order Barang (PO Terverifikasi / Direct Checkout)</span>
+                  <span>+ Buat SO / Direct Order B2B</span>
                 </h3>
-                <p className="text-[11px] text-slate-400">Mekanisme pemesanan seragam dengan pilihan eksekusi PO Terverifikasi atau Direct Checkout</p>
+                <p className="text-[11px] text-slate-400">Mekanisme pemesanan B2B dengan pilihan eksekusi SO Terverifikasi atau Direct Checkout</p>
               </div>
             </div>
 
@@ -672,12 +842,520 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
           </div>
         )}
 
+        {activeTab === 'retur_cn' && (() => {
+          const issuedCnList = creditNotes.filter((c) => c.sales_return_status === 'QC_INSPECTED_CN_ISSUED');
+          const totalIssuedCnRp = issuedCnList.reduce((s, c) => s + (c.amount || 0), 0);
+          const totalAppliedArRp = issuedCnList.reduce((s, c) => s + (c.applied_ar_amount || 0), 0);
+          const totalUnappliedRp = issuedCnList.reduce((s, c) => s + (c.unapplied_credit_amount || 0), 0);
+
+          const filteredCn = creditNotes.filter((c) => {
+            const q = cnSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              c.return_id.toLowerCase().includes(q) ||
+              (c.cn_number || '').toLowerCase().includes(q) ||
+              c.invoice_id.toLowerCase().includes(q) ||
+              c.customer_name.toLowerCase().includes(q)
+            );
+          });
+
+          return (
+            <div className="h-full flex flex-col p-4 bg-slate-900/80 backdrop-blur-xl rounded-2xl border border-cyan-500/30 overflow-hidden gap-3">
+              {/* Header + Action */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3 shrink-0">
+                <div>
+                  <h3 className="text-sm font-black text-white flex items-center gap-2">
+                    <RotateCcw className="w-4 h-4 text-cyan-400" />
+                    <span>Sales Return &amp; Credit Note Ledger (dist_credit_notes)</span>
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
+                      <Lock className="w-2.5 h-2.5" />
+                      Faktur Terbit Immutable
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Barang retur wajib masuk <strong className="text-amber-300">QUARANTINE_WH</strong> untuk QC Good vs Bad sebelum Credit Note otomatis terbit &amp; memotong piutang AR outlet.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Cari CN, Retur, Faktur, Outlet..."
+                      value={cnSearch}
+                      onChange={(e) => setCnSearch(e.target.value)}
+                      className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenReturnIntakeModal}
+                    className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-black text-xs cursor-pointer flex items-center gap-1.5 shadow-md"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Ajukan Retur (→ QUARANTINE_WH)</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+                <div className="p-2.5 rounded-xl bg-slate-950/80 border border-amber-500/40">
+                  <div className="text-[10px] text-amber-300 font-bold uppercase">Menunggu QC Karantina</div>
+                  <div className="text-lg font-black font-mono text-amber-200">{pendingQcCount} Retur</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-950/80 border border-cyan-500/40">
+                  <div className="text-[10px] text-cyan-300 font-bold uppercase">Total Credit Note Terbit</div>
+                  <div className="text-lg font-black font-mono text-cyan-200">
+                    Rp {totalIssuedCnRp.toLocaleString('id-ID')}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-950/80 border border-emerald-500/40">
+                  <div className="text-[10px] text-emerald-300 font-bold uppercase">Potong Saldo Piutang AR</div>
+                  <div className="text-lg font-black font-mono text-emerald-300">
+                    Rp {totalAppliedArRp.toLocaleString('id-ID')}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-950/80 border border-violet-500/40">
+                  <div className="text-[10px] text-violet-300 font-bold uppercase">Unapplied Credit Outlet</div>
+                  <div className="text-lg font-black font-mono text-violet-200">
+                    Rp {totalUnappliedRp.toLocaleString('id-ID')}
+                  </div>
+                </div>
+              </div>
+
+              {/* Table / Cards Ledger */}
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
+                {filteredCn.length === 0 ? (
+                  <div className="p-8 text-center rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-400">
+                    Belum ada catatan Sales Return / Credit Note yang cocok.
+                  </div>
+                ) : (
+                  filteredCn.map((cn) => {
+                    const isPending = cn.sales_return_status === 'IN_QUARANTINE_QC';
+                    const line = cn.items[0];
+                    const matchingAr = state.piutang.find(
+                      (r) =>
+                        (cn.applied_receivable_id && r.id === cn.applied_receivable_id) ||
+                        r.invoiceId === cn.invoice_id
+                    );
+
+                    return (
+                      <div
+                        key={cn.id}
+                        className={`p-3.5 rounded-xl border space-y-2 ${
+                          isPending
+                            ? 'bg-amber-950/15 border-amber-500/45'
+                            : 'bg-slate-950/70 border-emerald-500/35'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-cyan-500/40 text-cyan-300 font-mono text-[10.5px] font-black">
+                              {cn.cn_number ? `${cn.cn_number} • ${cn.return_id}` : cn.return_id}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300 font-mono text-[10px] flex items-center gap-1">
+                              <Lock className="w-3 h-3 text-amber-400" />
+                              Faktur Asal Immutable: {cn.invoice_id} (Rp {cn.invoice_original_total.toLocaleString('id-ID')})
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                              isPending
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                                : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
+                            }`}
+                          >
+                            {cn.status}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs pt-1">
+                          <div>
+                            <div className="font-bold text-white">{cn.customer_name}</div>
+                            <div className="text-[10.5px] text-slate-300 mt-0.5">
+                              {line ? `${cn.total_return_qty} ${line.unit} ${line.productName}` : `${cn.total_return_qty} Unit`}
+                            </div>
+                            <div className="text-[10px] text-slate-400 italic mt-0.5">
+                              Alasan: {cn.reason}
+                            </div>
+                          </div>
+
+                          <div className="p-2 rounded-lg bg-slate-900/90 border border-slate-800 text-[10.5px]">
+                            <div className="text-slate-400 font-semibold">Status QC Karantina (QUARANTINE_WH):</div>
+                            {isPending ? (
+                              <div className="text-amber-300 font-bold mt-0.5">
+                                ⏳ {cn.total_return_qty} {line?.unit || 'Unit'} menunggu inspeksi Good vs Bad di Gudang Karantina
+                              </div>
+                            ) : (
+                              <div className="font-mono mt-0.5 space-y-0.5">
+                                <div className="text-emerald-300">
+                                  ✓ Good Stock → ACTIVE_WH: <strong>{cn.good_qty}</strong>
+                                </div>
+                                <div className="text-rose-300">
+                                  ✗ Bad Stock → AFKIR: <strong>{cn.bad_qty}</strong>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="p-2 rounded-lg bg-slate-900/90 border border-slate-800 text-right font-mono">
+                            <div className="text-[10px] text-slate-400">Nilai Credit Note:</div>
+                            <div className="text-sm font-black text-cyan-300">
+                              Rp {cn.amount.toLocaleString('id-ID')}
+                            </div>
+                            {!isPending && (
+                              <div className="text-[10px] mt-0.5">
+                                {cn.applied_ar_amount > 0 ? (
+                                  <span className="text-emerald-300">
+                                    Potong AR ({cn.applied_receivable_id || 'Piutang'}): -Rp{' '}
+                                    {cn.applied_ar_amount.toLocaleString('id-ID')}
+                                    {matchingAr ? ` • Sisa AR: Rp ${matchingAr.amount.toLocaleString('id-ID')}` : ''}
+                                  </span>
+                                ) : (
+                                  <span className="text-violet-300">
+                                    Unapplied Credit Outlet: Rp {cn.unapplied_credit_amount.toLocaleString('id-ID')}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {isPending && onNavigateTab && (
+                          <div className="flex items-center justify-between pt-2 border-t border-amber-500/25 text-[10.5px]">
+                            <span className="text-amber-200 flex items-center gap-1.5">
+                              <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+                              Selesaikan Inspeksi QC (Good vs Bad Stock) di Modul Kepala Gudang agar Credit Note terbit otomatis.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onNavigateTab('kepala-gudang')}
+                              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/50 font-bold cursor-pointer shrink-0"
+                            >
+                              Buka Kepala Gudang (Karantina) →
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         {activeTab === 'whatsapp' && (
           <div className="h-full">
             <WhatsAppView />
           </div>
         )}
+
+        {activeTab === 'efaktur' && (
+          <div className="h-full flex flex-col min-h-0 overflow-hidden bg-slate-900/80 rounded-2xl border border-violet-500/30 backdrop-blur-xl p-4 space-y-4 overflow-y-auto">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-950/80 border border-violet-500/30 shadow-lg">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-violet-500/20 text-violet-400 border border-violet-500/40 flex items-center justify-center font-black">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-white">
+                    Rekapitulasi PPN Keluaran &amp; e-Faktur Pajak B2B
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Rekap PPN Keluaran (11%) dari faktur B2B terbit &amp; lunas beserta status kelengkapan NPWP outlet.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    const headers = ['FK', 'KD_JENIS_TRANSAKSI', 'FG_PENGGANTI', 'NOMOR_FAKTUR', 'TANGGAL_FAKTUR', 'NPWP', 'NAMA_PEMBELI', 'ALAMAT', 'DPP', 'PPN', 'STATUS'];
+                    const rows = effectiveInvoices.map((inv) => {
+                      const dpp = Math.round((inv.totalAmount || 0) / 1.11);
+                      const ppn = (inv.totalAmount || 0) - dpp;
+                      const cust = customers.find((c) => c.name.toLowerCase() === inv.customerName.toLowerCase()) || customers[0];
+                      const npwp = cust?.idCardOrNpwp || '01.000.000.0-409.000';
+                      const addr = cust?.address || 'Makassar';
+                      return [
+                        'FK',
+                        '01',
+                        '0',
+                        `EF-${inv.id}`,
+                        new Date(inv.timestamp || Date.now()).toISOString().slice(0, 10),
+                        `"${npwp}"`,
+                        `"${inv.customerName}"`,
+                        `"${addr}"`,
+                        dpp,
+                        ppn,
+                        `"${inv.paymentStatus || 'TERBIT'}"`,
+                      ].join(',');
+                    });
+                    const csvContent = [headers.join(','), ...rows].join('\n');
+                    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `e-faktur-ppn-keluaran-${new Date().toISOString().slice(0, 10)}.csv`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    showLocalToast('✓ File CSV e-Faktur berhasil di-export!');
+                  } catch {
+                    showLocalToast('⚠️ Gagal mengekspor CSV e-Faktur.');
+                  }
+                }}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-black text-xs shadow-[0_0_15px_rgba(139,92,246,0.4)] cursor-pointer transition flex items-center gap-2"
+              >
+                <FileText className="w-4 h-4" />
+                <span>Export CSV e-Faktur</span>
+              </button>
+            </div>
+
+            {/* KPI Summary Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 shadow-md">
+                <span className="text-slate-400 font-semibold block">Total Faktur Pajak B2B</span>
+                <b className="text-lg font-mono font-black text-white">{effectiveInvoices.length} Faktur</b>
+              </div>
+              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 shadow-md">
+                <span className="text-slate-400 font-semibold block">Total DPP (Dasar Pengenaan Pajak)</span>
+                <b className="text-lg font-mono font-black text-violet-300">
+                  Rp {effectiveInvoices.reduce((s, inv) => s + Math.round((inv.totalAmount || 0) / 1.11), 0).toLocaleString('id-ID')}
+                </b>
+              </div>
+              <div className="p-4 rounded-2xl bg-violet-950/30 border border-violet-500/40 shadow-md">
+                <span className="text-violet-300 font-semibold block">Total PPN Keluaran (11%)</span>
+                <b className="text-lg font-mono font-black text-violet-400">
+                  Rp {effectiveInvoices.reduce((s, inv) => s + ((inv.totalAmount || 0) - Math.round((inv.totalAmount || 0) / 1.11)), 0).toLocaleString('id-ID')}
+                </b>
+              </div>
+            </div>
+
+            {/* Table of Invoices with NPWP status */}
+            <div className="glass-panel rounded-2xl border border-slate-800 overflow-hidden shadow-xl">
+              <div className="p-3.5 border-b border-slate-800 bg-slate-950/80 font-bold text-white text-xs flex items-center justify-between">
+                <span>Daftar PPN Keluaran &amp; Kelengkapan NPWP Outlet B2B</span>
+                <span className="text-[10px] font-mono text-slate-400">Tarif PPN: 11% Undang-Undang HPP</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs font-mono">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400 text-[10.5px]">
+                      <th className="py-3 px-4">No. Faktur / ID</th>
+                      <th className="py-3 px-4">Pelanggan B2B</th>
+                      <th className="py-3 px-4">Status NPWP Outlet</th>
+                      <th className="py-3 px-4 text-right">DPP (Rp)</th>
+                      <th className="py-3 px-4 text-right">PPN 11% (Rp)</th>
+                      <th className="py-3 px-4 text-right">Total (Rp)</th>
+                      <th className="py-3 px-4">Status Pajak</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60 text-slate-200">
+                    {effectiveInvoices.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-slate-500">
+                          Belum ada faktur B2B terbit atau lunas.
+                        </td>
+                      </tr>
+                    ) : (
+                      effectiveInvoices.map((inv) => {
+                        const dpp = Math.round((inv.totalAmount || 0) / 1.11);
+                        const ppn = (inv.totalAmount || 0) - dpp;
+                        const cust = customers.find((c) => c.name.toLowerCase() === inv.customerName.toLowerCase()) || customers[0];
+                        const hasNpwp = Boolean(cust?.idCardOrNpwp && cust.idCardOrNpwp.length >= 10);
+                        return (
+                          <tr key={inv.id} className="hover:bg-slate-800/30">
+                            <td className="py-3 px-4 font-bold text-violet-300">{inv.id}</td>
+                            <td className="py-3 px-4 font-black text-white">{inv.customerName}</td>
+                            <td className="py-3 px-4">
+                              {hasNpwp ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                  Lengkap ({cust?.idCardOrNpwp})
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                                  Default / Belum Lengkap
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right">Rp {dpp.toLocaleString('id-ID')}</td>
+                            <td className="py-3 px-4 text-right font-bold text-violet-300">Rp {ppn.toLocaleString('id-ID')}</td>
+                            <td className="py-3 px-4 text-right font-black text-white">Rp {(inv.totalAmount || 0).toLocaleString('id-ID')}</td>
+                            <td className="py-3 px-4">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/20 text-violet-300 border border-violet-500/40">
+                                {inv.paymentStatus || 'TERBIT / LUNAS'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* Modal Ajukan Retur Penjualan → Wajib Masuk QUARANTINE_WH */}
+      {showReturnIntakeModal && (() => {
+        const selectedInv = effectiveInvoices.find((i) => i.id === retInvoiceId);
+        const activeProducts = products.length > 0 ? products : state.products;
+        const invProducts =
+          selectedInv?.cartItems && selectedInv.cartItems.length > 0
+            ? selectedInv.cartItems.map((ci) => ({
+                productId: ci.productId,
+                name: ci.name,
+                unit: ci.unit,
+                price: ci.unitPrice,
+                maxQty: ci.qty,
+              }))
+            : activeProducts.map((p) => ({
+                productId: p.id,
+                name: p.name,
+                unit: p.unit,
+                price: p.priceToko || p.priceRetail,
+                maxQty: 100,
+              }));
+        const activeLine = invProducts.find((ip) => ip.productId === retProductId) || invProducts[0];
+        const estCn = Math.min(
+          selectedInv?.totalAmount || 0,
+          (activeLine?.price || 0) * Math.max(1, retQty || 1)
+        );
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+            <form
+              onSubmit={(e) => void handleSubmitReturnToQuarantine(e)}
+              className="w-full max-w-lg bg-slate-900 border-2 border-cyan-500/70 rounded-2xl shadow-2xl overflow-hidden text-slate-100"
+            >
+              <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black text-white flex items-center gap-2">
+                    <RotateCcw className="w-4 h-4 text-cyan-400" />
+                    <span>Ajukan Retur Faktur → QUARANTINE_WH</span>
+                  </h3>
+                  <p className="text-[10.5px] text-slate-400">
+                    Faktur terbit tetap Immutable; barang retur masuk Gudang Karantina untuk QC sebelum Credit Note terbit.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowReturnIntakeModal(false)}
+                  className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3 text-xs">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                    Pilih Faktur Asal (🔒 Immutable): *
+                  </label>
+                  <select
+                    value={retInvoiceId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setRetInvoiceId(nextId);
+                      const invMatch = effectiveInvoices.find((i) => i.id === nextId);
+                      const firstLine = invMatch?.cartItems?.[0];
+                      if (firstLine) setRetProductId(firstLine.productId);
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2 text-xs text-white font-semibold"
+                  >
+                    {effectiveInvoices.map((inv) => (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.id} — {inv.customerName} (Rp {inv.totalAmount.toLocaleString('id-ID')} • {inv.paymentStatus})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="col-span-2">
+                    <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                      SKU Retur: *
+                    </label>
+                    <select
+                      value={retProductId}
+                      onChange={(e) => setRetProductId(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2 text-xs text-white"
+                    >
+                      {invProducts.map((ip) => (
+                        <option key={ip.productId} value={ip.productId}>
+                          {ip.name} ({ip.unit})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                      Qty Retur: *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={activeLine?.maxQty || 999}
+                      value={retQty}
+                      onChange={(e) => setRetQty(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2 text-xs font-mono font-bold text-cyan-300"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">
+                    Alasan Pengembalian Barang: *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={retReason}
+                    onChange={(e) => setRetReason(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2 text-xs text-white"
+                  />
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-950/90 border border-cyan-500/35 flex items-center justify-between">
+                  <div>
+                    <div className="text-[10px] text-slate-400">Estimasi Nilai Credit Note:</div>
+                    <div className="font-mono font-black text-cyan-300 text-sm">
+                      Rp {estCn.toLocaleString('id-ID')}
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold">
+                    Masuk QUARANTINE_WH
+                  </span>
+                </div>
+              </div>
+
+              <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowReturnIntakeModal(false)}
+                  className="px-4 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingRet}
+                  className="px-4 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs cursor-pointer"
+                >
+                  {isSubmittingRet ? 'Menyimpan...' : 'Kirim Retur ke QUARANTINE_WH'}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
     </div>
   );
 };

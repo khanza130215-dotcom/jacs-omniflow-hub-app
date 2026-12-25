@@ -691,10 +691,10 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
   const currentCargo = useMemo(() => {
     return (
       cargoInventoryMap[activeDriver.id] || {
-        galonAqua: 40,
-        galonLeMinerale: 20,
-        galonCleo: 10,
-        dusBotolAqua600: 8,
+        dusMinyakGoreng: 40,
+        dusBerasPremium: 20,
+        dusMieInstan: 10,
+        dusSabunCuci: 8,
         dusBotolVit600: 6,
         dusCupAqua220: 6,
         dusCupCleo220: 4,
@@ -939,9 +939,9 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
 
   // Total cargo count in vehicle
   const totalGallonsInVehicle =
-    currentCargo.galonAqua + currentCargo.galonLeMinerale + currentCargo.galonCleo;
+    currentCargo.dusMinyakGoreng + currentCargo.dusBerasPremium + currentCargo.dusMieInstan;
   const totalDusInVehicle =
-    currentCargo.dusBotolAqua600 +
+    currentCargo.dusSabunCuci +
     currentCargo.dusBotolVit600 +
     currentCargo.dusCupAqua220 +
     currentCargo.dusCupCleo220;
@@ -1103,17 +1103,17 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
   const getCargoStockForProduct = (productId: string): number => {
     switch (productId) {
       case 'PRD-01':
-        return currentCargo.galonAqua || 0;
+        return currentCargo.dusMinyakGoreng || 0;
       case 'PRD-02':
-        return currentCargo.galonLeMinerale || 0;
+        return currentCargo.dusBerasPremium || 0;
       case 'PRD-03':
         return 0; // Vit Galon (tidak dimuat di truk armada hari ini)
       case 'PRD-04':
-        return currentCargo.galonCleo || 0;
+        return currentCargo.dusMieInstan || 0;
       case 'PRD-05':
         return currentCargo.dusBotolVit600 || 0;
       case 'PRD-06':
-        return currentCargo.dusBotolAqua600 || 0;
+        return currentCargo.dusSabunCuci || 0;
       case 'PRD-07':
         return currentCargo.dusCupAqua220 || 0;
       case 'PRD-08':
@@ -1352,7 +1352,7 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
         ...prev,
         [activeDriver.id]: {
           ...cur,
-          galonAqua: Math.max(0, cur.galonAqua - (targetOrder.totalGalon || 0)),
+          dusMinyakGoreng: Math.max(0, cur.dusMinyakGoreng - (targetOrder.totalGalon || 0)),
           emptyGallonsCollected: cur.emptyGallonsCollected + returnedGallonsInput,
         },
       };
@@ -1650,10 +1650,10 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
         ...prev,
         [activeDriver.id]: {
           ...cur,
-          galonAqua: Math.max(0, cur.galonAqua - (catalogQuantities['PRD-01'] || 0)),
-          galonLeMinerale: Math.max(0, cur.galonLeMinerale - (catalogQuantities['PRD-02'] || 0)),
-          galonCleo: Math.max(0, cur.galonCleo - (catalogQuantities['PRD-04'] || 0)),
-          dusBotolAqua600: Math.max(0, cur.dusBotolAqua600 - (catalogQuantities['PRD-06'] || 0)),
+          dusMinyakGoreng: Math.max(0, cur.dusMinyakGoreng - (catalogQuantities['PRD-01'] || 0)),
+          dusBerasPremium: Math.max(0, cur.dusBerasPremium - (catalogQuantities['PRD-02'] || 0)),
+          dusMieInstan: Math.max(0, cur.dusMieInstan - (catalogQuantities['PRD-04'] || 0)),
+          dusSabunCuci: Math.max(0, cur.dusSabunCuci - (catalogQuantities['PRD-06'] || 0)),
           dusBotolVit600: Math.max(0, cur.dusBotolVit600 - (catalogQuantities['PRD-05'] || 0)),
           dusCupAqua220: Math.max(0, cur.dusCupAqua220 - (catalogQuantities['PRD-07'] || 0)),
           dusCupCleo220: Math.max(0, cur.dusCupCleo220 - (catalogQuantities['PRD-08'] || 0)),
@@ -1953,7 +1953,7 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
           ...prev,
           [activeDriver.id]: {
             ...cur,
-            galonAqua: Math.max(0, cur.galonAqua - totalGalonDrop),
+            dusMinyakGoreng: Math.max(0, cur.dusMinyakGoreng - totalGalonDrop),
             emptyGallonsCollected: (cur.emptyGallonsCollected || 0) + visitFormGalonTarik,
           },
         };
@@ -7321,7 +7321,7 @@ export const DriverMobileView: React.FC<DriverMobileViewProps> = ({
                     <span>Sirkulasi Wadah &amp; Aset Kemasan</span>
                   </span>
                   <span className="text-[9px] font-mono text-slate-400">
-                    Sisa Muatan: {currentCargo.galonAqua} Gln
+                    Sisa Muatan: {currentCargo.dusMinyakGoreng} Gln
                   </span>
                 </div>
 

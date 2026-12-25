@@ -15,6 +15,18 @@ import {
   getCachedMasterData,
   processAndSyncOfflineQueue,
 } from '../utils/offlineSyncEngine';
+import {
+  cartItemsToEvalBasket,
+  evaluateTradePromosForBasket,
+  getCachedPromosSync,
+} from '../services/tradePromoStore';
+import {
+  DIST_CREDIT_NOTES_UPDATED_EVENT,
+  DistCreditNoteRecord,
+  getCachedDistCreditNotesSync,
+  loadDistCreditNotes,
+  submitSalesReturnToQuarantine,
+} from '../services/salesReturnCreditNoteStore';
 
 interface KasirViewProps {
   onNavigateWhatsApp: () => void;
@@ -125,6 +137,89 @@ export const KasirView: React.FC<KasirViewProps> = ({
     total: 0,
     currentId: '',
   });
+  const [creditNoteRecords, setCreditNoteRecords] = useState<DistCreditNoteRecord[]>(() =>
+    getCachedDistCreditNotesSync()
+  );
+  const [returningInvoiceTx, setReturningInvoiceTx] = useState<KasirTransaction | null>(null);
+  const [retModalProductId, setRetModalProductId] = useState<string>('');
+  const [retModalQty, setRetModalQty] = useState<number>(1);
+  const [retModalReason, setRetModalReason] = useState<string>('Kemasan rusak / segel bocor');
+  const [isSubmittingRetTx, setIsSubmittingRetTx] = useState<boolean>(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const syncCn = async () => {
+      const list = await loadDistCreditNotes();
+      if (mounted) setCreditNoteRecords(list);
+    };
+    void syncCn();
+    const onCn = () => void syncCn();
+    window.addEventListener(DIST_CREDIT_NOTES_UPDATED_EVENT, onCn);
+    return () => {
+      mounted = false;
+      window.removeEventListener(DIST_CREDIT_NOTES_UPDATED_EVENT, onCn);
+    };
+  }, []);
+
+  const handleOpenInvoiceReturnModal = (tx: KasirTransaction) => {
+    setReturningInvoiceTx(tx);
+    setRetModalProductId(tx.cartItems?.[0]?.productId || productsList[0]?.id || 'PRD-01');
+    setRetModalQty(1);
+    setRetModalReason('Kemasan rusak / bocor saat diterima toko');
+  };
+
+  const handleConfirmInvoiceReturnToQuarantine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returningInvoiceTx) return;
+    const line = returningInvoiceTx.cartItems?.find((c) => c.productId === retModalProductId);
+    const prod = productsList.find((p) => p.id === retModalProductId);
+    const unitPrice = line?.unitPrice || prod?.priceToko || prod?.priceRetail || 19000;
+    const unit = line?.unit || prod?.unit || 'Unit';
+    const prodName = line?.name || prod?.name || retModalProductId;
+
+    setIsSubmittingRetTx(true);
+    try {
+      const res = await submitSalesReturnToQuarantine({
+        invoice: returningInvoiceTx,
+        productId: retModalProductId,
+        productName: prodName,
+        sku: prod?.sku_code || prod?.sku || retModalProductId,
+        unit,
+        unitPrice,
+        returnQty: retModalQty,
+        reason: retModalReason,
+        batchNumber: line?.batchNumber || prod?.batchNumber,
+        expiredDate: line?.expiredDate || prod?.expiredDate,
+        actor: 'AR & Penagihan',
+      });
+      if (!res.ok || !res.record) {
+        if (onShowToast) onShowToast(`⚠️ ${res.error || 'Gagal mencatat retur ke QUARANTINE_WH.'}`);
+        return;
+      }
+      setCreditNoteRecords(res.allRecords);
+      dispatch({
+        type: 'RECORD_SALES_RETURN_QUARANTINE',
+        payload: {
+          returnId: res.record.return_id,
+          invoiceId: returningInvoiceTx.id,
+          customerName: returningInvoiceTx.customerName,
+          productId: retModalProductId,
+          qty: res.record.total_return_qty,
+          batchNumber: res.record.items[0]?.batchNumber || 'RET-Q',
+          reason: retModalReason,
+          actor: 'AR & Penagihan',
+        },
+      });
+      if (onShowToast) {
+        onShowToast(
+          `🔒 Retur ${res.record.return_id} dikirim ke QUARANTINE_WH Gudang. Faktur ${returningInvoiceTx.id} tetap Immutable!`
+        );
+      }
+      setReturningInvoiceTx(null);
+    } finally {
+      setIsSubmittingRetTx(false);
+    }
+  };
 
   const pendingSubmissionsCount = storeSubmissions.filter(
     (s) => s.status === 'MENUNGGU_KONFIRMASI_ADMIN'
@@ -771,6 +866,14 @@ export const KasirView: React.FC<KasirViewProps> = ({
       setCart(newCart);
     }
 
+    if (typeof ord.lockedPromoDiscountRp === 'number' && ord.lockedPromoDiscountRp > 0) {
+      setDiscountMode('rp');
+      setDiscountValue(ord.lockedPromoDiscountRp);
+    } else {
+      setDiscountMode('rp');
+      setDiscountValue(0);
+    }
+
     setCashReceived(Math.max(50000, Math.ceil(ord.totalAmount / 50000) * 50000));
     setShowB2cPullModal(false);
     setShowPoTokoModal(false);
@@ -806,6 +909,15 @@ export const KasirView: React.FC<KasirViewProps> = ({
   };
 
   // Cart calculations with dual-mode Discount & PPN
+  const promoPreview = useMemo(() => {
+    if (cart.length === 0) return null;
+    return evaluateTradePromosForBasket(
+      cartItemsToEvalBasket(cart),
+      getCachedPromosSync(),
+      productsList
+    );
+  }, [cart, productsList]);
+
   const subtotal = cart.reduce((sum, item) => sum + item.subtotal, 0);
   const calculatedDiscount = discountMode === 'percent'
     ? Math.round((subtotal * Math.min(100, Math.max(0, discountValue))) / 100)
@@ -2171,24 +2283,33 @@ export const KasirView: React.FC<KasirViewProps> = ({
             matchingOrder?.orderNotes?.includes('[PO Toko Terverifikasi]')
         );
 
+        const isShortShipped = Boolean(matchingOrder?.isShortShipped);
+
         return (
           <div className={`p-2 px-3 border rounded-xl flex items-center justify-between text-xs shrink-0 ${
-            isPoToko
+            isShortShipped
+              ? 'bg-amber-500/15 border-amber-500/50 text-amber-200 shadow-[0_0_15px_rgba(245,158,11,0.2)]'
+              : isPoToko
               ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.2)]'
               : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-300'
           }`}>
             <div className="flex items-center gap-2 flex-wrap">
-              <i className={`fa-solid ${isPoToko ? 'fa-file-invoice-dollar text-cyan-400' : 'fa-circle-check text-emerald-400'} text-sm`}></i>
+              <i className={`fa-solid ${isShortShipped ? 'fa-scale-balanced text-amber-400' : isPoToko ? 'fa-file-invoice-dollar text-cyan-400' : 'fa-circle-check text-emerald-400'} text-sm`}></i>
               <span className="font-extrabold">
                 {isPoToko
-                  ? `📦 PO Toko Terverifikasi #${loadedOrderId} (${customerName}) dimuat ke Kasir.`
-                  : `Pesanan #${loadedOrderId} (${customerName}) dimuat ke Kasir POS.`}
+                  ? `📦 PO Toko Terverifikasi #${loadedOrderId} (${customerName}) dimuat ke Penagihan.`
+                  : `Pesanan #${loadedOrderId} (${customerName}) dimuat ke Penagihan B2B.`}
               </span>
+              {isShortShipped && (
+                <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-bold text-amber-200">
+                  ⚖️ Selisih Bongkar DO • {matchingOrder?.promoRecalculationNote || 'Strata promo dihitung ulang proporsional'}
+                </span>
+              )}
               <span className="text-[10px] text-slate-300">
                 {isPoToko ? (
-                  <>Status stok: <b className="text-amber-300 font-mono">Allocated / Ter-booking</b>. Validasi pembayaran (<b className="text-white">{paymentMethod}</b>) lalu klik <strong>[Selesaikan Transaksi &amp; Cetak Faktur]</strong> untuk potong stok resmi real-time.</>
+                  <>Status stok: <b className="text-amber-300 font-mono">Allocated / Ter-booking</b>. Validasi pembayaran (<b className="text-white">{paymentMethod}</b>) lalu klik <strong>[Selesaikan Transaksi &amp; Cetak Faktur]</strong>.</>
                 ) : (
-                  <>Lakukan pembayaran tunai / tempo / QRIS dan cetak struk thermal kasir.</>
+                  <>Lakukan pembayaran tunai / tempo / QRIS dan cetak faktur resmi.</>
                 )}
               </span>
             </div>
@@ -3140,6 +3261,27 @@ export const KasirView: React.FC<KasirViewProps> = ({
 
               {/* Kolom 2: Ringkasan Total, PPN, Diskon & Aksi Selesaikan */}
               <div className="space-y-1.5 flex flex-col justify-between bg-slate-50 dark:bg-slate-950/50 p-2 rounded-xl border border-slate-300 dark:border-slate-800">
+                {promoPreview && promoPreview.appliedPromos.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/40 border border-purple-300 dark:border-purple-500/40 text-[10px]">
+                    <span className="font-bold text-purple-900 dark:text-purple-200 truncate">
+                      Promo: {promoPreview.appliedPromos.map((a) => a.promo.code).join(' + ')}
+                      {promoPreview.totalPrincipalClaimRp > 0 &&
+                        ` • Auto-Klaim Prinsipal Rp ${promoPreview.totalPrincipalClaimRp.toLocaleString('id-ID')}`}
+                    </span>
+                    {promoPreview.totalDiscountRp > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiscountMode('rp');
+                          setDiscountValue(promoPreview.totalDiscountRp);
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-purple-600 hover:bg-purple-500 text-white font-black cursor-pointer shrink-0"
+                      >
+                        Pakai Diskon Rp {promoPreview.totalDiscountRp.toLocaleString('id-ID')}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-[11px] text-slate-600 dark:text-slate-400 uppercase font-black">
@@ -3348,6 +3490,12 @@ export const KasirView: React.FC<KasirViewProps> = ({
                       <div className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-500 mt-0.5">
                         Jatuh Tempo: {rec.dueDate} • Pinjaman: {rec.gallonsLoaned} Tabung
                       </div>
+                      {rec.creditNoteOffset && rec.creditNoteOffset > 0 && (
+                        <div className="text-[9px] font-mono font-bold text-cyan-400 [body.light-theme_&]:text-cyan-700 mt-0.5">
+                          Credit Note ({(rec.creditNoteNumbers || []).join(', ') || 'CN'}): -Rp{' '}
+                          {rec.creditNoteOffset.toLocaleString('id-ID')}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -3556,13 +3704,40 @@ export const KasirView: React.FC<KasirViewProps> = ({
                       <tbody className="divide-y divide-slate-800/60 [body.light-theme_&]:divide-slate-200 text-slate-200 [body.light-theme_&]:text-slate-800">
                         {filteredTxs.map((tx) => {
                           const isLunas = tx.paymentStatus === 'Lunas';
+                          const linkedCns = creditNoteRecords.filter((c) => c.invoice_id === tx.id);
                           return (
                             <tr
                               key={tx.id}
                               className="hover:bg-slate-850/60 [body.light-theme_&]:hover:bg-slate-50 transition-colors"
                             >
                               <td className="p-2.5 font-mono font-bold text-cyan-400 [body.light-theme_&]:text-cyan-700 whitespace-nowrap">
-                                {tx.id}
+                                <div className="flex items-center gap-1.5">
+                                  <span>{tx.id}</span>
+                                  <span
+                                    title="Faktur terbit bersifat Immutable (terkunci & tidak dapat diubah/dihapus). Penyesuaian nilai dilakukan via Credit Note."
+                                    className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:text-amber-800 text-[8.5px] font-black"
+                                  >
+                                    🔒 IMMUTABLE
+                                  </span>
+                                </div>
+                                {linkedCns.length > 0 && (
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {linkedCns.map((cn) => (
+                                      <span
+                                        key={cn.id}
+                                        className={`text-[8.5px] px-1.5 py-0.2 rounded font-bold border ${
+                                          cn.cn_number
+                                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800'
+                                            : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35 [body.light-theme_&]:bg-cyan-50 [body.light-theme_&]:text-cyan-800'
+                                        }`}
+                                      >
+                                        {cn.cn_number
+                                          ? `${cn.cn_number} (-Rp ${cn.amount.toLocaleString('id-ID')})`
+                                          : `⏳ ${cn.return_id} (QC Karantina)`}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                               </td>
                               <td className="p-2.5 font-mono text-[11px] text-slate-400 [body.light-theme_&]:text-slate-600 whitespace-nowrap">
                                 {tx.time}
@@ -3639,6 +3814,14 @@ export const KasirView: React.FC<KasirViewProps> = ({
                                     title="Kirim Nota via WhatsApp"
                                   >
                                     <i className="fa-brands fa-whatsapp mr-1"></i> WA
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenInvoiceReturnModal(tx)}
+                                    className="px-2 py-1 rounded bg-amber-600/20 hover:bg-amber-600/35 text-amber-300 font-bold text-[10px] border border-amber-500/40 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:text-amber-800 [body.light-theme_&]:border-amber-300 cursor-pointer transition-all"
+                                    title="Ajukan Sales Return masuk QUARANTINE_WH (Faktur tetap Immutable)"
+                                  >
+                                    <i className="fa-solid fa-rotate-left mr-1"></i> Retur (QC)
                                   </button>
                                   <button
                                     type="button"
@@ -5214,6 +5397,122 @@ export const KasirView: React.FC<KasirViewProps> = ({
         onScheduleNextDrop={(orderId) => onScheduleNextDrop?.(orderId)}
         preselectedOrderId={preselectedSpotOrderId}
       />
+
+      {/* MODAL SALES RETURN DARI FAKTUR IMMUTABLE → QUARANTINE_WH */}
+      {returningInvoiceTx && (() => {
+        const invProducts =
+          returningInvoiceTx.cartItems && returningInvoiceTx.cartItems.length > 0
+            ? returningInvoiceTx.cartItems.map((ci) => ({
+                productId: ci.productId,
+                name: ci.name,
+                unit: ci.unit,
+                price: ci.unitPrice,
+                maxQty: ci.qty,
+              }))
+            : productsList.map((p) => ({
+                productId: p.id,
+                name: p.name,
+                unit: p.unit,
+                price: p.priceToko || p.priceRetail,
+                maxQty: 100,
+              }));
+        const activeLine = invProducts.find((ip) => ip.productId === retModalProductId) || invProducts[0];
+        const estCn = Math.min(
+          returningInvoiceTx.totalAmount,
+          (activeLine?.price || 0) * Math.max(1, retModalQty || 1)
+        );
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
+            <form
+              onSubmit={(e) => void handleConfirmInvoiceReturnToQuarantine(e)}
+              className="w-full max-w-md bg-slate-900 [body.light-theme_&]:bg-white border-2 border-cyan-500 rounded-2xl p-4 shadow-2xl space-y-3 text-xs text-slate-100 [body.light-theme_&]:text-slate-900"
+            >
+              <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-2">
+                <div>
+                  <h3 className="text-sm font-black text-cyan-300 [body.light-theme_&]:text-cyan-800">
+                    Retur Penjualan → QUARANTINE_WH
+                  </h3>
+                  <p className="text-[10px] text-slate-400">
+                    Faktur <strong className="text-amber-300">{returningInvoiceTx.id}</strong> bersifat{' '}
+                    <strong>Immutable</strong> (tidak diubah). Barang masuk Karantina untuk QC Good vs Bad.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReturningInvoiceTx(null)}
+                  className="px-2 py-1 rounded bg-slate-800 text-slate-300 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="text-[10.5px] font-bold block mb-1">SKU Retur:</label>
+                  <select
+                    value={retModalProductId}
+                    onChange={(e) => setRetModalProductId(e.target.value)}
+                    className="w-full bg-slate-950 [body.light-theme_&]:bg-slate-50 border border-slate-700 [body.light-theme_&]:border-slate-300 rounded-lg p-2 text-xs"
+                  >
+                    {invProducts.map((ip) => (
+                      <option key={ip.productId} value={ip.productId}>
+                        {ip.name} ({ip.unit})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10.5px] font-bold block mb-1">Qty Retur:</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={activeLine?.maxQty || 999}
+                    value={retModalQty}
+                    onChange={(e) => setRetModalQty(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full bg-slate-950 [body.light-theme_&]:bg-slate-50 border border-slate-700 [body.light-theme_&]:border-slate-300 rounded-lg p-2 text-xs font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10.5px] font-bold block mb-1">Alasan Retur:</label>
+                <input
+                  type="text"
+                  required
+                  value={retModalReason}
+                  onChange={(e) => setRetModalReason(e.target.value)}
+                  className="w-full bg-slate-950 [body.light-theme_&]:bg-slate-50 border border-slate-700 [body.light-theme_&]:border-slate-300 rounded-lg p-2 text-xs"
+                />
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-cyan-950/30 [body.light-theme_&]:bg-cyan-50 border border-cyan-500/40 flex items-center justify-between font-mono">
+                <span>Estimasi Credit Note:</span>
+                <strong className="text-cyan-300 [body.light-theme_&]:text-cyan-800">
+                  Rp {estCn.toLocaleString('id-ID')}
+                </strong>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setReturningInvoiceTx(null)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingRetTx}
+                  className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black cursor-pointer"
+                >
+                  {isSubmittingRetTx ? 'Mengirim...' : 'Masukkan ke QUARANTINE_WH'}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
     </div>
   );
 };

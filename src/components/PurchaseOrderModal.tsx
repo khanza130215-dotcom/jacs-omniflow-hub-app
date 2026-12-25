@@ -30,13 +30,11 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
   products,
   onConfirmPO,
 }) => {
-  const [supplierName, setSupplierName] = useState<string>('PT Sariguna Primatirta (Cleo) & Danone');
-  const [supplierPhone, setSupplierPhone] = useState<string>('0811-2233-4455');
+  const [supplierName, setSupplierName] = useState<string>('');
+  const [supplierPhone, setSupplierPhone] = useState<string>('');
   const [poNumber, setPoNumber] = useState<string>('');
-  const [etaDelivery, setEtaDelivery] = useState<string>('Besok Pagi (Pukul 08:00 - 10:00 WIB)');
-  const [poNotes, setPoNotes] = useState<string>(
-    'Mohon kirim armada wingbox/fuso dengan kondisi tabung baru/segel utuh. Tabung kosong tukar guling telah disiapkan di area loading dock.'
-  );
+  const [etaDelivery, setEtaDelivery] = useState<string>('');
+  const [poNotes, setPoNotes] = useState<string>('');
 
   interface DraftItem {
     productId: string;
@@ -276,18 +274,15 @@ export const PurchaseOrderModal: React.FC<PurchaseOrderModalProps> = ({
 
             <div>
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                Pabrik / Prinsipal Supplier:
+                Supplier / Prinsipal:
               </label>
-              <select
+              <input
+                type="text"
                 value={supplierName}
                 onChange={(e) => setSupplierName(e.target.value)}
+                placeholder="Nama supplier / prinsipal"
                 className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-bold text-xs focus:outline-none focus:border-cyan-400"
-              >
-                <option value="PT Sariguna Primatirta (Cleo) & Danone">PT Sariguna Primatirta & Danone Subang</option>
-                <option value="Pabrik Danone Subang">Pabrik Danone Aqua Subang</option>
-                <option value="Danone Vit Depo Cibinong">Danone Vit Depo Cibinong</option>
-                <option value="Depo Mayora Distribusi">Depo Mayora Distribusi (Le Minerale)</option>
-              </select>
+              />
             </div>
 
             <div>

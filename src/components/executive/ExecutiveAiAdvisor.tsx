@@ -107,12 +107,12 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
   const totalReceivables = receivables.reduce((sum, r) => sum + (r.amount || 0), 0);
   const overdueReceivables = receivables
     .filter((r) => r.status !== 'LUNAS' && (r.dueDate?.toLowerCase().includes('lewat') || r.gallonsLoaned > 10))
-    .reduce((sum, r) => sum + (r.amount || 0), 0) || Math.round(totalReceivables * 0.35);
+    .reduce((sum, r) => sum + (r.amount || 0), 0);
 
-  const totalFilled = gallonCirculation.reduce((s, g) => s + (g.filled || 0), 0) || 680;
-  const totalEmptyDepo = gallonCirculation.reduce((s, g) => s + (g.empty || 0), 0) || 170;
-  const totalLoaned = gallonCirculation.reduce((s, g) => s + ((g as any).atStores || (g as any).inStore || (g as any).loanedHousehold || 0), 0) || 140;
-  const totalDamaged = gallonCirculation.reduce((s, g) => s + (g.damaged || 0), 0) || 12;
+  const totalFilled = gallonCirculation.reduce((s, g) => s + (g.filled || 0), 0);
+  const totalEmptyDepo = gallonCirculation.reduce((s, g) => s + (g.empty || 0), 0);
+  const totalLoaned = gallonCirculation.reduce((s, g) => s + ((g as any).atStores || (g as any).inStore || (g as any).loanedHousehold || 0), 0);
+  const totalDamaged = gallonCirculation.reduce((s, g) => s + (g.damaged || 0), 0);
   const totalAssetGallons = totalFilled + totalEmptyDepo + totalLoaned + totalDamaged;
 
   const pettyCashCost = pettyCashList.reduce((sum, p) => sum + (p.amount || 0), 0);
@@ -123,67 +123,44 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
   const [isAuditing, setIsAuditing] = useState(false);
   const [auditStepText, setAuditStepText] = useState('Mengumpulkan data transaksi...');
   const [lastAuditTime, setLastAuditTime] = useState<string | null>(() => {
-    return localStorage.getItem('jacs_ai_last_audit_time') || null;
+    try {
+      localStorage.removeItem('jacs_ai_last_audit_time');
+      localStorage.removeItem('jacs_ai_audit_result');
+    } catch {}
+    return localStorage.getItem('jacs_ai_last_audit_time_v2') || null;
   });
 
   const defaultAuditReport: AuditReportData = useMemo(() => ({
-    healthScore: 88,
-    healthStatus: 'Sangat Sehat',
-    summary: `Arus kas dan kinerja operasional JacS DepoHub terpantau prima dengan omzet berjalan Rp ${grossRevenue.toLocaleString('id-ID')} dan margin laba bersih 26%. Tingkat utilisasi armada efisien, namun perlu perhatian pada percepatan perputaran galon tertahan di toko.`,
+    healthScore: 0,
+    healthStatus: 'Perlu Perhatian',
+    summary:
+      grossRevenue > 0
+        ? `Omzet berjalan tercatat Rp ${grossRevenue.toLocaleString('id-ID')}. Jalankan Audit Finansial AI untuk analisis terbaru.`
+        : 'Belum ada data transaksi, piutang, atau aset operasional untuk diaudit. Silakan input data nyata lalu jalankan Audit Finansial AI.',
     profitability: {
-      grossMarginPct: 35,
-      netMarginPct: 26,
-      evaluation: 'Struktur harga beli dari pabrik dan harga jual ke warung mitra memberikan spread marjin yang solid.',
+      grossMarginPct: 0,
+      netMarginPct: 0,
+      evaluation: 'Menunggu data transaksi nyata untuk menghitung margin kotor dan bersih.',
     },
-    leakageDetection: [
-      {
-        title: 'Susut & Kerusakan Fisik Galon',
-        riskLevel: totalDamaged > 10 ? 'tinggi' : 'sedang',
-        impactRp: totalDamaged * 40000,
-        detail: `Terdapat ${totalDamaged} tabung teridentifikasi bocor/retak. Estimasi nilai aset tertahan Rp ${(totalDamaged * 40000).toLocaleString('id-ID')}.`,
-        mitigation: 'Wajibkan driver mencatat kondisi tabung saat serah terima di toko mitra.',
-      },
-      {
-        title: 'Piutang Toko Tertahan',
-        riskLevel: overdueReceivables > 1500000 ? 'tinggi' : 'sedang',
-        impactRp: overdueReceivables,
-        detail: `Sebesar Rp ${overdueReceivables.toLocaleString('id-ID')} piutang tempo membutuhkan penagihan proaktif pekan ini.`,
-        mitigation: 'Kirim pengingat WhatsApp otomatis dan terapkan batas kredit per toko mitra.',
-      },
-    ],
-    restockRecommendations: [
-      {
-        sku: 'Aqua 19L',
-        currentStock: 250,
-        recommendedOrder: 350,
-        estimatedCostRp: 5425000,
-        urgency: 'Mendesak',
-        reason: 'Permintaan harian toko mitra tinggi. Buffer stok aman depo sisa 2 hari penjualan.',
-      },
-      {
-        sku: 'Le Minerale 15L',
-        currentStock: 140,
-        recommendedOrder: 150,
-        estimatedCostRp: 2325000,
-        urgency: 'Normal',
-        reason: 'Stok mencukupi untuk 4 hari, disarankan restock gabungan rute pabrik.',
-      },
-    ],
+    leakageDetection: [],
+    restockRecommendations: [],
     receivableEvaluation: {
-      riskLevel: overdueReceivables > 2000000 ? 'Tinggi' : 'Waspada',
-      collectibilityAnalysis: 'Rasio kolektibilitas piutang berjalan di angka 78%. Waktu rata-rata pelunasan adalah 6.5 hari.',
-      actionPlan: 'Kirim nota rekap piutang ke Toko Sumber Rejeki dan batasi pengiriman tempo jika ada tagihan >10 hari.',
+      riskLevel: 'Aman',
+      collectibilityAnalysis:
+        totalReceivables > 0
+          ? `Total piutang aktif Rp ${totalReceivables.toLocaleString('id-ID')} (jatuh tempo Rp ${overdueReceivables.toLocaleString('id-ID')}).`
+          : 'Belum ada data piutang tercatat.',
+      actionPlan:
+        overdueReceivables > 0
+          ? 'Lakukan penagihan prioritas untuk faktur tempo yang melewati jatuh tempo.'
+          : 'Tidak ada tindakan penagihan mendesak saat ini.',
     },
-    actionItems: [
-      'Terbitkan PO Pabrik untuk Aqua 19L (350 Tabung) sebelum hari Jumat.',
-      'Lakukan penagihan prioritas untuk 3 faktur tempo dengan nominal terbesar.',
-      'Lakukan peremajaan tabung rusak dan klaim garansi tutup/body ke distributor pabrik.',
-    ],
-  }), [grossRevenue, totalDamaged, overdueReceivables]);
+    actionItems: [],
+  }), [grossRevenue, totalReceivables, overdueReceivables]);
 
   const [auditResult, setAuditResult] = useState<AuditReportData>(() => {
     try {
-      const saved = localStorage.getItem('jacs_ai_audit_result');
+      const saved = localStorage.getItem('jacs_ai_audit_result_v2');
       if (saved) return JSON.parse(saved);
     } catch {}
     return defaultAuditReport;
@@ -219,23 +196,7 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
   // Kelompokkan dan tampilkan produk-produk berstatus <= 30% di urutan teratas
   const liveRestockRecommendations = useMemo(() => {
     if (!products || products.length === 0) {
-      return (auditResult.restockRecommendations || []).map((r) => ({
-        product: { id: r.sku, name: r.sku, category: 'Galon 19L', unit: 'Tabung', price: 20000, hpp: 15000, stock: r.currentStock },
-        sku: r.sku,
-        productId: r.sku,
-        currentStock: r.currentStock,
-        maxCapacity: r.currentStock + r.recommendedOrder,
-        remainingPct: Math.round((r.currentStock / (r.currentStock + r.recommendedOrder || 1)) * 100),
-        unit: 'Tabung',
-        recommendedOrder: r.recommendedOrder,
-        estimatedCostRp: r.estimatedCostRp,
-        urgency: r.urgency,
-        status: (r.currentStock <= 0 || r.urgency === 'Mendesak' ? 'critical' : r.urgency === 'Normal' ? 'warning' : 'safe') as 'critical' | 'warning' | 'safe',
-        reason: r.reason,
-        supplier: 'Principal Pabrik Terdaftar',
-        supplierPhone: '081122334455',
-        hpp: 15000,
-      }));
+      return [];
     }
 
     // Hitung detail ambang batas stok untuk setiap produk
@@ -338,8 +299,8 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
 
   useEffect(() => {
     try {
-      if (auditResult) {
-        localStorage.setItem('jacs_ai_audit_result', JSON.stringify(auditResult));
+      if (auditResult && auditResult.healthScore > 0) {
+        localStorage.setItem('jacs_ai_audit_result_v2', JSON.stringify(auditResult));
       }
     } catch {}
   }, [auditResult]);
@@ -413,9 +374,9 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
       const result = await res.json();
       if (result.success && result.data) {
         setAuditResult(result.data);
-        const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+        const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA';
         setLastAuditTime(timeNow);
-        localStorage.setItem('jacs_ai_last_audit_time', timeNow);
+        localStorage.setItem('jacs_ai_last_audit_time_v2', timeNow);
 
         // Tambahkan ke chat history bahwa audit telah selesai
         setChatMessages((prev) => [
@@ -432,65 +393,41 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
       }
     } catch (err: any) {
       console.warn('API Audit error, fallback triggered:', err);
-      // Fallback lokal instan
+      // Fallback lokal berdasarkan data nyata (tanpa angka dummy)
       const fallbackReport: AuditReportData = {
-        healthScore: 88,
-        healthStatus: 'Sangat Sehat',
-        summary: `Arus kas dan kinerja operasional JacS DepoHub terpantau prima dengan omzet berjalan Rp ${grossRevenue.toLocaleString('id-ID')} dan margin laba bersih 26%. Tingkat utilisasi armada efisien, namun perlu perhatian pada percepatan perputaran galon tertahan di toko.`,
+        healthScore: 0,
+        healthStatus: 'Perlu Perhatian',
+        summary:
+          grossRevenue > 0
+            ? `Audit lokal berjalan. Omzet tercatat Rp ${grossRevenue.toLocaleString('id-ID')} dengan estimasi laba bersih Rp ${netProfit.toLocaleString('id-ID')}.`
+            : 'Belum ada data transaksi atau aset operasional yang tersimpan untuk diaudit.',
         profitability: {
-          grossMarginPct: 35,
-          netMarginPct: 26,
-          evaluation: 'Struktur harga beli dari pabrik dan harga jual ke warung mitra memberikan spread marjin yang solid.',
+          grossMarginPct: grossRevenue > 0 ? Math.round(((grossRevenue - estimatedHpp) / grossRevenue) * 100) : 0,
+          netMarginPct: grossRevenue > 0 ? Math.round((netProfit / grossRevenue) * 100) : 0,
+          evaluation:
+            grossRevenue > 0
+              ? 'Dihitung dari data transaksi aktif di sistem.'
+              : 'Menunggu input transaksi nyata.',
         },
-        leakageDetection: [
-          {
-            title: 'Susut & Kerusakan Fisik Galon',
-            riskLevel: totalDamaged > 10 ? 'tinggi' : 'sedang',
-            impactRp: totalDamaged * 40000,
-            detail: `Terdapat ${totalDamaged} tabung teridentifikasi bocor/retak. Estimasi nilai aset tertahan Rp ${(totalDamaged * 40000).toLocaleString('id-ID')}.`,
-            mitigation: 'Wajibkan driver mencatat kondisi tabung saat serah terima di toko mitra.',
-          },
-          {
-            title: 'Piutang Toko Tertahan',
-            riskLevel: overdueReceivables > 1500000 ? 'tinggi' : 'sedang',
-            impactRp: overdueReceivables,
-            detail: `Sebesar Rp ${overdueReceivables.toLocaleString('id-ID')} piutang tempo membutuhkan penagihan proaktif pekan ini.`,
-            mitigation: 'Kirim pengingat WhatsApp otomatis dan terapkan batas kredit per toko mitra.',
-          },
-        ],
-        restockRecommendations: [
-          {
-            sku: 'Aqua 19L',
-            currentStock: 250,
-            recommendedOrder: 350,
-            estimatedCostRp: 5425000,
-            urgency: 'Mendesak',
-            reason: 'Permintaan harian toko mitra tinggi. Buffer stok aman depo sisa 2 hari penjualan.',
-          },
-          {
-            sku: 'Le Minerale 15L',
-            currentStock: 140,
-            recommendedOrder: 150,
-            estimatedCostRp: 2325000,
-            urgency: 'Normal',
-            reason: 'Stok mencukupi untuk 4 hari, disarankan restock gabungan rute pabrik.',
-          },
-        ],
+        leakageDetection: [],
+        restockRecommendations: [],
         receivableEvaluation: {
-          riskLevel: overdueReceivables > 2000000 ? 'Tinggi' : 'Waspada',
-          collectibilityAnalysis: 'Rasio kolektibilitas piutang berjalan di angka 78%. Waktu rata-rata pelunasan adalah 6.5 hari.',
-          actionPlan: 'Kirim nota rekap piutang ke Toko Sumber Rejeki dan batasi pengiriman tempo jika ada tagihan >10 hari.',
+          riskLevel: overdueReceivables > 0 ? 'Waspada' : 'Aman',
+          collectibilityAnalysis:
+            totalReceivables > 0
+              ? `Total piutang aktif Rp ${totalReceivables.toLocaleString('id-ID')} (jatuh tempo Rp ${overdueReceivables.toLocaleString('id-ID')}).`
+              : 'Belum ada piutang tercatat.',
+          actionPlan:
+            overdueReceivables > 0
+              ? 'Prioritaskan penagihan faktur yang melewati jatuh tempo.'
+              : 'Tidak ada tagihan jatuh tempo saat ini.',
         },
-        actionItems: [
-          'Terbitkan PO Pabrik untuk Aqua 19L (350 Tabung) sebelum hari Jumat.',
-          'Lakukan penagihan prioritas untuk 3 faktur tempo dengan nominal terbesar.',
-          'Lakukan peremajaan tabung rusak dan klaim garansi tutup/body ke distributor pabrik.',
-        ],
+        actionItems: [],
       };
       setAuditResult(fallbackReport);
-      const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+      const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA';
       setLastAuditTime(timeNow);
-      localStorage.setItem('jacs_ai_last_audit_time', timeNow);
+      localStorage.setItem('jacs_ai_last_audit_time_v2', timeNow);
     } finally {
       setIsAuditing(false);
     }
@@ -505,7 +442,7 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
       id: `user-${Date.now()}`,
       role: 'user',
       content: text,
-      timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+      timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA',
     };
 
     setChatMessages((prev) => [...prev, userMsg]);
@@ -543,7 +480,7 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
             id: `ai-${Date.now()}`,
             role: 'model',
             content: data.reply,
-            timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+            timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA',
           },
         ]);
       } else {
@@ -557,12 +494,12 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
         fallbackAnswer = `Berdasarkan kalkulasi operasional hari ini, **Omzet Kotor Depo** berada di angka **Rp ${grossRevenue.toLocaleString('id-ID')}** dengan estimasi **Laba Bersih Rp ${netProfit.toLocaleString('id-ID')}** (Margin Bersih ~${Math.round((netProfit / (grossRevenue || 1)) * 100)}%). Arus kas sehat dan mampu menopang belanja operasional kas kecil.`;
       } else if (lower.includes('piutang') || lower.includes('tempo') || lower.includes('tagih')) {
         fallbackAnswer = `Total piutang toko mitra saat ini adalah **Rp ${totalReceivables.toLocaleString('id-ID')}**, di mana **Rp ${overdueReceivables.toLocaleString('id-ID')}** terdeteksi melewati jatuh tempo 7 hari. Tindakan yang disarankan: minta driver membawa tanda terima invoice saat pengantaran rute pagi hari.`;
-      } else if (lower.includes('stok') || lower.includes('aqua') || lower.includes('restock')) {
-        fallbackAnswer = `Stok galon saat ini: **${totalFilled} Tabung Terisi**, **${totalEmptyDepo} Tabung Kosong** di depo, dan **${totalDamaged} Tabung Rusak**. Disarankan segera menerbitkan Purchase Order (PO) Pabrik untuk SKU **Aqua 19L** minimal 350 tabung sebelum stok menyentuh batas kritis.`;
+      } else if (lower.includes('stok') || lower.includes('restock')) {
+        fallbackAnswer = `Sirkulasi aset saat ini: **${totalFilled} unit terisi/aktif**, **${totalEmptyDepo} unit kosong di gudang**, dan **${totalDamaged} unit rusak**. ${products.length === 0 ? 'Belum ada produk terdaftar untuk rekomendasi PO.' : 'Periksa daftar SKU di panel rekomendasi restock.'}`;
       } else if (lower.includes('armada') || lower.includes('driver')) {
-        fallbackAnswer = `Ada **${armadaList.length || 4} unit armada** yang beroperasi hari ini. Tingkat pengantaran galon terpantau lancar tanpa ada rute yang overload. Rata-rata komisi driver berjalan stabil sesuai rasio delivery.`;
+        fallbackAnswer = `Ada **${armadaList.length} unit armada** yang terdaftar saat ini.`;
       } else {
-        fallbackAnswer = `Pertanyaan Anda: *"${text}"*\n\nDari analisa data operasional depo: Omzet saat ini Rp ${grossRevenue.toLocaleString('id-ID')} dengan ${orders.length} pesanan armada dan ${kasirTransactions.length} transaksi kasir POS. Semua aset galon dan kas kecil terpantau terkendali dengan baik.`;
+        fallbackAnswer = `Pertanyaan Anda: *"${text}"*\n\nDari data operasional saat ini: Omzet Rp ${grossRevenue.toLocaleString('id-ID')} dengan ${orders.length} pesanan armada dan ${kasirTransactions.length} transaksi POS.`;
       }
 
       setChatMessages((prev) => [
@@ -571,7 +508,7 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
           id: `ai-${Date.now()}`,
           role: 'model',
           content: fallbackAnswer,
-          timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+          timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA',
         },
       ]);
     } finally {
@@ -589,7 +526,7 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
   const quickPrompts = [
     'Berapa estimasi laba bersih & margin operasional saat ini?',
     'Toko mana yang paling mendesak untuk ditagih piutangnya?',
-    'Kapan waktu ideal menerbitkan PO Pabrik untuk Aqua 19L?',
+    'SKU mana yang perlu diterbitkan PO restock segera?',
     'Bagaimana efisiensi biaya kas kecil dan komisi armada?',
   ];
 
@@ -1164,7 +1101,7 @@ export const ExecutiveAiAdvisor: React.FC<ExecutiveAiAdvisorProps> = ({
                       id: `reset-${Date.now()}`,
                       role: 'model',
                       content: 'Riwayat percakapan telah dibersihkan. Silakan tanyakan hal baru seputar keuangan atau armada depo JacS DepoHub!',
-                      timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+                      timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA',
                     },
                   ]);
                 }}

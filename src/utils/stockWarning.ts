@@ -124,16 +124,35 @@ export function generateMarqueeWarningText(products: ProductMasterItem[]): {
   warningItems: StockWarningDetail[];
   allLowStockItems: StockWarningDetail[];
 } {
-  const details = products.map(calculateStockWarning);
-  const criticalItems = details.filter((d) => d.status === 'critical');
-  const warningItems = details.filter((d) => d.status === 'warning');
+  if (!products || products.length === 0) {
+    return {
+      hasCriticalAlerts: false,
+      marqueeText: '✓ TELEMETRI GUDANG OPTIMAL: Mode Riil Kosong aktif. Belum ada SKU aktif dalam sistem.',
+      criticalCount: 0,
+      warningCount: 0,
+      totalLowStockCount: 0,
+      criticalItems: [],
+      warningItems: [],
+      allLowStockItems: [],
+    };
+  }
+
+  // Jangan masukkan SKU berstok 0 ke dalam warning ticker ketika Mode Riil Kosong / stok 0
+  const details = products
+    .filter((p) => (p.stock ?? p.stock_warehouse ?? 0) > 0)
+    .map(calculateStockWarning);
+
+  const criticalItems = details.filter((d) => d.status === 'critical' && d.currentStock > 0);
+  const warningItems = details.filter((d) => d.status === 'warning' && d.currentStock > 0);
   const allLowStockItems = [...criticalItems, ...warningItems].sort((a, b) => a.remainingPct - b.remainingPct);
 
   if (allLowStockItems.length === 0) {
     return {
       hasCriticalAlerts: false,
       marqueeText:
-        '✓ TELEMETRI GUDANG OPTIMAL: Seluruh SKU berada aman di atas ambang toleransi e-warning manajemen depo • Kapasitas dan buffer stok terjaga sempurna.',
+        products.length === 0
+          ? '✓ TELEMETRI GUDANG OPTIMAL: Mode Riil Kosong aktif. Belum ada SKU aktif dalam sistem.'
+          : '✓ TELEMETRI GUDANG OPTIMAL: Seluruh SKU berada aman di atas ambang toleransi e-warning manajemen depo.',
       criticalCount: 0,
       warningCount: 0,
       totalLowStockCount: 0,

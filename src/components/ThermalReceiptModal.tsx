@@ -358,6 +358,19 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 <span>Total Muatan Galon:</span>
                 <span className="font-bold">{order.totalGalon || 0} Galon</span>
               </div>
+              {order.fefoBatchAllocations && order.fefoBatchAllocations.length > 0 && (
+                <div className="pt-1 mt-1 border-t border-dotted border-slate-300 text-[9.5px] space-y-0.5">
+                  <div className="font-bold text-slate-700">
+                    FEFO BATCH LOCK ({order.doNumber || `DO-${order.id.replace('ORD-', '')}`}):
+                  </div>
+                  {order.fefoBatchAllocations.map((b, bIdx) => (
+                    <div key={`${b.batchId}-${bIdx}`} className="flex justify-between font-mono text-slate-700">
+                      <span>{b.batchNumber} (ED {b.expiredDate})</span>
+                      <span className="font-bold">x{b.qty}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Financial & Payment Method */}

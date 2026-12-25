@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ActiveMenu,
   OrderItem,
@@ -22,6 +22,7 @@ import {
   PurchaseOrderItem,
   PosCartItem,
 } from './types';
+import { BYPASS_ALL_PIN } from './config/featureFlags';
 import {
   METRIC_CARDS,
 } from './data/mockData';
@@ -41,6 +42,7 @@ import { ArmadaView } from './components/ArmadaView';
 import { SirkulasiGalonView } from './components/SirkulasiGalonView';
 import { KasirView } from './components/KasirView';
 import { KeuanganView } from './components/KeuanganView';
+import { FinanceAccountingView } from './components/FinanceAccountingView';
 import { PiutangView } from './components/PiutangView';
 import { WhatsAppView } from './components/WhatsAppView';
 import { HrView } from './components/HrView';
@@ -156,8 +158,9 @@ export default function App() {
   const [isManagerPinModalOpen, setIsManagerPinModalOpen] = useState(false);
   const [isKasirUnlocked, setIsKasirUnlocked] = useState(false);
   const [isPiutangUnlocked, setIsPiutangUnlocked] = useState(false);
+  const [isFinanceUnlocked, setIsFinanceUnlocked] = useState(false);
   const [isKanvaserUnlocked, setIsKanvaserUnlocked] = useState(false);
-  const [modulePinTarget, setModulePinTarget] = useState<'manager' | 'kepalatoko' | 'hrd' | 'gudang' | 'kasir' | 'piutang' | 'kanvaser' | 'superadmin' | null>(null);
+  const [modulePinTarget, setModulePinTarget] = useState<'manager' | 'kepalatoko' | 'hrd' | 'gudang' | 'kasir' | 'piutang' | 'finance' | 'kanvaser' | 'superadmin' | null>(null);
   const [isSuperAdminUnlocked, setIsSuperAdminUnlocked] = useState(false);
   const [isSuperAdminPinModalOpen, setIsSuperAdminPinModalOpen] = useState(false);
   const [isFirstRunWizardOpen, setIsFirstRunWizardOpen] = useState(false);
@@ -302,6 +305,7 @@ export default function App() {
         setIsKepalaGudangUnlocked(false);
         setIsKasirUnlocked(false);
         setIsPiutangUnlocked(false);
+        setIsFinanceUnlocked(false);
         setIsKanvaserUnlocked(false);
         setIsSuperAdminUnlocked(false);
         setActiveMenu('dashboard');
@@ -339,9 +343,19 @@ export default function App() {
     };
   }, []);
 
+  const pendingGudangMenuRef = useRef<ActiveMenu | null>(null);
+
   // Protect all operational menus with PIN
   const handleSelectMenu = (menu: ActiveMenu) => {
     if (menu === activeMenu) return;
+
+    if (BYPASS_ALL_PIN) {
+      setActiveMenu(menu);
+      if (menu === 'kasir') {
+        window.dispatchEvent(new Event('kasir_hub_refreshed'));
+      }
+      return;
+    }
 
     if (!isMenuAllowed(menu, currentRole)) {
       setActiveMenu(menu);
@@ -366,7 +380,12 @@ export default function App() {
       return;
     }
     if ((menu === 'kepala-gudang' || menu === 'armada' || menu === 'master-data' || menu === 'sirkulasi-galon') && !isKepalaGudangUnlocked && !isRootBypassed) {
+      pendingGudangMenuRef.current = menu;
       setModulePinTarget('gudang');
+      return;
+    }
+    if (menu === 'finance-akuntansi' && !isFinanceUnlocked && !isRootBypassed) {
+      setModulePinTarget('finance');
       return;
     }
     if ((menu === 'kasir' || menu === 'whatsapp') && !isKasirUnlocked && !isRootBypassed) {
@@ -396,7 +415,7 @@ export default function App() {
       }
       setIsManagerPinModalOpen(false);
       setActiveMenu('admin-dokumen');
-      showToast('🔓 Otorisasi Manager Berhasil (PIN: 1234)');
+      showToast('🔓 Otorisasi Manager Berhasil');
     } else if (target === 'kepalatoko') {
       setIsKepalaTokoUnlocked(true);
       if (rememberDevice) {
@@ -416,7 +435,9 @@ export default function App() {
       if (rememberDevice) {
         try { localStorage.setItem('jacs_remember_gudang_unlocked', 'true'); } catch {}
       }
-      setActiveMenu('kepala-gudang');
+      const nextGudangMenu = pendingGudangMenuRef.current || 'kepala-gudang';
+      pendingGudangMenuRef.current = null;
+      setActiveMenu(nextGudangMenu);
       showToast('🔓 Otorisasi Kepala Gudang Berhasil (PIN: 4444)');
     } else if (target === 'kasir') {
       setIsKasirUnlocked(true);
@@ -428,7 +449,7 @@ export default function App() {
       } catch {}
       setActiveMenu('kasir');
       setIsSidebarCollapsed(true);
-      showToast('🔓 Otorisasi Kasir Berhasil (PIN: 5555)');
+      showToast('🔓 Otorisasi AR / Finance Berhasil (PIN: 5555)');
     } else if (target === 'piutang') {
       setIsPiutangUnlocked(true);
       try {
@@ -439,6 +460,16 @@ export default function App() {
       } catch {}
       setActiveMenu('piutang');
       showToast('🔓 Otorisasi Buku Piutang Berhasil (PIN: 1234)');
+    } else if (target === 'finance') {
+      setIsFinanceUnlocked(true);
+      try {
+        sessionStorage.setItem('jacs_session_finance_unlocked', 'true');
+        if (rememberDevice) {
+          localStorage.setItem('jacs_remember_finance_unlocked', 'true');
+        }
+      } catch {}
+      setActiveMenu('finance-akuntansi');
+      showToast('🔓 Otorisasi Finance & Akuntansi Berhasil (PIN: 7777)');
     } else if (target === 'kanvaser') {
       setIsKanvaserUnlocked(true);
       try {
@@ -480,6 +511,16 @@ export default function App() {
     } catch {}
     setActiveMenu('dashboard');
     showToast('🔒 Sesi Buku Piutang & Tempo Berhasil Dikunci');
+  };
+
+  const handleLockFinanceSession = () => {
+    setIsFinanceUnlocked(false);
+    try {
+      sessionStorage.removeItem('jacs_session_finance_unlocked');
+      localStorage.removeItem('jacs_remember_finance_unlocked');
+    } catch {}
+    setActiveMenu('dashboard');
+    showToast('🔒 Sesi Finance & Akuntansi Berhasil Dikunci');
   };
 
   const handleSuperAdminPinSuccess = () => {
@@ -622,16 +663,32 @@ export default function App() {
     status: OrderItem['deliveryStatus']
   ) => {
     const targetOrder = orders.find((o) => o.id === orderId);
+    const wasAlreadyDelivered =
+      targetOrder?.deliveryStatus === 'Terkirim' || targetOrder?.deliveryStatus === 'SELESAI';
     dispatch({ type: 'UPDATE_DELIVERY_STATUS', payload: { orderId, status } });
 
-    if (status === 'Terkirim' || status === 'SELESAI') {
-      const unitsDelivered = targetOrder ? (targetOrder.totalKoli || targetOrder.totalGalon || 10) : 10;
-      const courierRate = Math.round(
-        (commissionConfig?.gallonBaseRate || 2500) * ((commissionConfig?.courierSharePercent || 75) / 100)
+    if ((status === 'Terkirim' || status === 'SELESAI') && !wasAlreadyDelivered) {
+      const unitsDelivered = targetOrder ? (targetOrder.totalKoli || targetOrder.totalGalon || 1) : 1;
+      const matchedEmp = employees.find(
+        (e) =>
+          (targetOrder?.assignedDriverId && e.id === targetOrder.assignedDriverId) ||
+          (targetOrder?.driver &&
+            e.name.toLowerCase().replace(/^pak\s+/i, '').includes(targetOrder.driver.toLowerCase().replace(/^pak\s+/i, '').split(' ')[0]))
       );
-      const earnedCommission = unitsDelivered * courierRate;
+      const courierRate = Math.round(
+        (commissionConfig?.gallonBaseRate || 1000) * ((commissionConfig?.courierSharePercent || 75) / 100)
+      );
+      const earnedCommission =
+        matchedEmp?.incentivePerTrip && matchedEmp.incentivePerTrip > 0
+          ? matchedEmp.incentivePerTrip
+          : unitsDelivered * courierRate;
       showToast(
-        `✓ Surat Jalan ${orderId} Selesai! Ritase +Rp ${earnedCommission.toLocaleString('id-ID')} otomatis ditambahkan ke ${targetOrder?.driver || 'Supir'} di HRD.`
+        `✓ Surat Jalan ${orderId} Selesai! +1 Rit & Komisi +Rp ${earnedCommission.toLocaleString('id-ID')} otomatis ditambahkan ke ${matchedEmp?.name || targetOrder?.driver || 'Supir'} di HRD.`
+      );
+    } else if (status === 'Dalam Pengiriman' || status === 'DIANTAR') {
+      const units = targetOrder ? (targetOrder.totalKoli || targetOrder.totalGalon || 0) : 0;
+      showToast(
+        `🚚 Surat Jalan ${orderId} berangkat! Stok gudang berkurang -${units} Koli & muatan armada diperbarui.`
       );
     } else {
       showToast(`Status pengiriman ${orderId} diperbarui: ${status}`);
@@ -669,16 +726,25 @@ export default function App() {
     const targetOrder = orders.find((o) => o.id === orderId);
     if (!targetOrder) return;
 
-    const gallonsDelivered = targetOrder.totalGalon || 0;
+    const unitsDelivered = targetOrder.totalKoli || targetOrder.totalGalon || 1;
+    const matchedEmp = employees.find(
+      (e) =>
+        (targetOrder.assignedDriverId && e.id === targetOrder.assignedDriverId) ||
+        (targetOrder.driver &&
+          e.name.toLowerCase().replace(/^pak\s+/i, '').includes(targetOrder.driver.toLowerCase().replace(/^pak\s+/i, '').split(' ')[0]))
+    );
     const courierRate = Math.round(
       commissionConfig.gallonBaseRate * (commissionConfig.courierSharePercent / 100)
     );
-    const earnedCommission = gallonsDelivered * courierRate;
+    const earnedCommission =
+      matchedEmp?.incentivePerTrip && matchedEmp.incentivePerTrip > 0
+        ? matchedEmp.incentivePerTrip
+        : unitsDelivered * courierRate;
 
     dispatch({ type: 'COMPLETE_DRIVER_DELIVERY', payload: { orderId, podData } });
 
     showToast(
-      `✔ POD Selesai! Order #${orderId} (${targetOrder.customerName}) terkirim. Komisi supir +Rp ${earnedCommission.toLocaleString('id-ID')} masuk ke HR`
+      `✔ POD Selesai! Order #${orderId} (${targetOrder.customerName}) terkirim. +1 Rit & Komisi +Rp ${earnedCommission.toLocaleString('id-ID')} masuk ke ${matchedEmp?.name || targetOrder.driver || 'Supir'} di HRD.`
     );
   };
 
@@ -1041,6 +1107,7 @@ export default function App() {
         isKepalaGudangUnlocked={isKepalaGudangUnlocked}
         isKasirUnlocked={isKasirUnlocked}
         isPiutangUnlocked={isPiutangUnlocked}
+        isFinanceUnlocked={isFinanceUnlocked}
         isKanvaserUnlocked={isKanvaserUnlocked}
         isSuperAdminUnlocked={isSuperAdminUnlocked}
         currentRole={currentRole}
@@ -1049,7 +1116,7 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col h-screen max-h-screen overflow-hidden min-h-0 transition-all duration-300">
+      <div className="flex-1 flex flex-col h-screen max-h-screen overflow-hidden min-h-0 min-w-0 transition-all duration-300">
         {/* Top Header */}
         <Header
           activeMenu={activeMenu}
@@ -1224,8 +1291,40 @@ export default function App() {
               />
             )}
 
+            {activeMenu === 'finance-akuntansi' && (
+              (BYPASS_ALL_PIN || isFinanceUnlocked || isSuperAdminUnlocked || currentRole === 'DEVELOPER' || currentRole === 'SUPER_ADMIN') ? (
+                <FinanceAccountingView
+                  onLockSession={handleLockFinanceSession}
+                  onShowToast={showToast}
+                  onNavigateTab={(tab) => handleSelectMenu(tab)}
+                />
+              ) : (
+                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-fadeIn">
+                  <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shadow-[0_0_20px_rgba(16,185,129,0.4)] mb-4">
+                    <i className="fa-solid fa-scale-balanced text-2xl"></i>
+                  </div>
+                  <h3 className="text-base font-black text-white [body.light-theme_&]:text-slate-900 mb-1">
+                    Finance &amp; Akuntansi Terkunci
+                  </h3>
+                  <p className="text-xs text-slate-400 [body.light-theme_&]:text-slate-600 max-w-md mb-5 leading-relaxed">
+                    Modul ini memuat Treasury (Kas &amp; Bank), Jurnal Umum &amp; COA, Hutang (AP) &amp; Piutang (AR), Laporan Keuangan, serta Tutup Buku &amp; Audit. Masukkan PIN otorisasi untuk membuka.
+                  </p>
+                  <button
+                    onClick={() => setModulePinTarget('finance')}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white force-text-white text-xs font-black shadow-[0_0_15px_rgba(16,185,129,0.4)] cursor-pointer flex items-center gap-2 active:scale-95 transition-all"
+                  >
+                    <i className="fa-solid fa-key"></i>
+                    <span>Buka Akses dengan PIN Finance</span>
+                  </button>
+                  <p className="text-[10px] text-slate-500 mt-3 font-mono">
+                    Default PIN Finance: 7777
+                  </p>
+                </div>
+              )
+            )}
+
             {activeMenu === 'piutang' && (
-              (isPiutangUnlocked || isSuperAdminUnlocked || currentRole === 'DEVELOPER' || currentRole === 'SUPER_ADMIN') ? (
+              (BYPASS_ALL_PIN || isPiutangUnlocked || isSuperAdminUnlocked || currentRole === 'DEVELOPER' || currentRole === 'SUPER_ADMIN') ? (
                 <PiutangView
                   receivables={receivables}
                   onPayReceivable={handlePayReceivable}
@@ -1270,7 +1369,7 @@ export default function App() {
             )}
 
             {activeMenu === 'admin-dokumen' && (
-              (isManagerUnlocked || isSuperAdminUnlocked || currentRole === 'DEVELOPER' || currentRole === 'SUPER_ADMIN') ? (
+              (BYPASS_ALL_PIN || isManagerUnlocked || isSuperAdminUnlocked || currentRole === 'DEVELOPER' || currentRole === 'SUPER_ADMIN') ? (
                 <ExecutiveManagerView
                   orders={orders}
                   products={products}
@@ -1315,7 +1414,7 @@ export default function App() {
             )}
 
             {activeMenu === 'super-admin' && (
-              isSuperAdminUnlocked ? (
+              (BYPASS_ALL_PIN || isSuperAdminUnlocked) ? (
                 <SuperAdminModule
                   isSuperAdminUnlocked={isSuperAdminUnlocked}
                   onUnlockPin={() => setIsSuperAdminPinModalOpen(true)}
@@ -1487,7 +1586,9 @@ export default function App() {
         }}
         pinTarget={modulePinTarget || 'manager'}
         title={
-          modulePinTarget === 'kasir'
+          modulePinTarget === 'finance'
+            ? 'Otorisasi Finance & Akuntansi'
+            : modulePinTarget === 'kasir'
             ? 'Otorisasi Kasir & Admin'
             : modulePinTarget === 'kepalatoko'
             ? 'Otorisasi Kepala Toko'
@@ -1500,8 +1601,10 @@ export default function App() {
             : 'Otorisasi Manajerial'
         }
         subtitle={
-          modulePinTarget === 'kasir'
-            ? 'Akses Terproteksi Transaksi Kasir (PIN: 5555)'
+          modulePinTarget === 'finance'
+            ? 'Akses Terproteksi Keuangan & Akuntansi (PIN: 7777)'
+            : modulePinTarget === 'kasir'
+            ? 'Akses Terproteksi AR & Penagihan Piutang B2B (PIN: 5555)'
             : modulePinTarget === 'kepalatoko'
             ? 'Akses Terproteksi Kontrol Barang Keluar (PIN: 2222)'
             : modulePinTarget === 'hrd'
@@ -1513,8 +1616,10 @@ export default function App() {
             : 'Akses Terproteksi Khusus Manajer (PIN: 1234)'
         }
         description={
-          modulePinTarget === 'kasir'
-            ? 'Modul Kasir & Admin memuat transaksi penjualan langsung dan pembayaran. Masukkan PIN 5555 untuk membuka.'
+          modulePinTarget === 'finance'
+            ? 'Modul Finance & Akuntansi memuat Kas & Bank, Jurnal Umum & COA, Hutang/Piutang, Laporan Keuangan, dan Tutup Buku. Masukkan PIN 7777 untuk membuka.'
+            : modulePinTarget === 'kasir'
+            ? 'Modul AR & Penagihan B2B memuat pelunasan faktur, piutang tempo, dan settlement giro/QRIS. Masukkan PIN 5555 untuk membuka.'
             : modulePinTarget === 'kepalatoko'
             ? 'Modul Kepala Toko memuat input pesanan & status Allocated SKU. Masukkan PIN 2222 untuk membuka.'
             : modulePinTarget === 'hrd'
@@ -1526,8 +1631,10 @@ export default function App() {
             : 'Halaman Executive Manager memuat data laba rugi & HPP. Masukkan PIN 1234 untuk membuka.'
         }
         badgeText={
-          modulePinTarget === 'kasir'
-            ? 'KASIR'
+          modulePinTarget === 'finance'
+            ? 'FINANCE'
+            : modulePinTarget === 'kasir'
+            ? 'AR & PENAGIHAN'
             : modulePinTarget === 'kepalatoko'
             ? 'TOKO'
             : modulePinTarget === 'hrd'
@@ -1539,7 +1646,9 @@ export default function App() {
             : 'VIP'
         }
         colorScheme={
-          modulePinTarget === 'kasir'
+          modulePinTarget === 'finance'
+            ? 'emerald'
+            : modulePinTarget === 'kasir'
             ? 'sky'
             : modulePinTarget === 'kepalatoko'
             ? 'sky'
@@ -1580,15 +1689,18 @@ export default function App() {
             setIsManagerUnlocked(true);
             setIsKasirUnlocked(true);
             setIsPiutangUnlocked(true);
+            setIsFinanceUnlocked(true);
           } else if (newRole === 'SUPER_ADMIN') {
             setIsSuperAdminUnlocked(true);
             setIsManagerUnlocked(true);
             setIsKasirUnlocked(true);
             setIsPiutangUnlocked(true);
+            setIsFinanceUnlocked(true);
           } else if (newRole === 'OWNER') {
             setIsManagerUnlocked(true);
             setIsKasirUnlocked(true);
             setIsPiutangUnlocked(true);
+            setIsFinanceUnlocked(true);
             setIsSuperAdminUnlocked(false);
             if (activeMenu === 'super-admin') {
               setActiveMenu('dashboard');
@@ -1596,6 +1708,7 @@ export default function App() {
           } else {
             setIsSuperAdminUnlocked(false);
             setIsManagerUnlocked(false);
+            setIsFinanceUnlocked(false);
             if (!isMenuAllowed(activeMenu, 'CASHIER')) {
               setActiveMenu('kasir');
             }

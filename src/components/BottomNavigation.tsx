@@ -41,6 +41,8 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
         return t('menu_maps', fallback);
       case 'kasir':
         return t('menu_kasir', 'Sales Order & Kasir Depo');
+      case 'finance-akuntansi':
+        return t('menu_finance', 'Finance & Akuntansi');
       case 'piutang':
         return t('menu_piutang', 'Buku Piutang & Tempo');
       case 'armada':
@@ -128,7 +130,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
           <span className="text-[9.5px] mt-0.5">NexaField</span>
         </button>
 
-        {/* Tab 4: Kasir */}
+        {/* Tab 4: AR & Penagihan */}
         <button
           type="button"
           onClick={() => handleSelect('kasir')}
@@ -139,7 +141,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
           }`}
         >
           <CreditCard className={`w-4 h-4 ${activeMenu === 'kasir' ? 'text-cyan-400' : 'text-slate-400'}`} />
-          <span className="text-[9.5px] mt-0.5">Kasir</span>
+          <span className="text-[9.5px] mt-0.5">AR &amp; Tagih</span>
         </button>
 
         {/* Tab 5: Drawer Menu Lainnya */}

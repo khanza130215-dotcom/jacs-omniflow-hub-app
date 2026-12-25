@@ -28,7 +28,9 @@ import {
   X,
   Printer,
   RotateCw,
+  Store,
 } from 'lucide-react';
+import { NooApprovalPanel } from './shared/NooApprovalPanel';
 
 interface PiutangViewProps {
   receivables: ReceivableItem[];
@@ -51,6 +53,7 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
 
   const [selectedFilter, setSelectedFilter] = useState<'Semua' | 'BELUM LUNAS' | 'Lewat Tempo' | 'Mendekati Tempo' | 'LUNAS' | 'Aman'>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
+  const [viewSubTab, setViewSubTab] = useState<'piutang' | 'noo_approval'>('piutang');
   
   // Payment Modal State
   const [payingItem, setPayingItem] = useState<ReceivableItem | null>(null);
@@ -204,7 +207,39 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
         </div>
       </div>
 
-      {/* 4 Summary / KPI Cards with Theme-Consistent Neon Border Glow on Hover */}
+      {/* Sub-Tab Navigation for AR & Penagihan */}
+      <div className="flex items-center gap-2 p-1 bg-slate-900/90 rounded-xl border border-slate-800 shrink-0">
+        <button
+          onClick={() => setViewSubTab('piutang')}
+          className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+            viewSubTab === 'piutang'
+              ? 'bg-amber-500 text-slate-950 shadow-sm'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <DollarSign className="w-3.5 h-3.5" />
+          <span>Buku Piutang &amp; Tagihan Aktif</span>
+        </button>
+        <button
+          onClick={() => setViewSubTab('noo_approval')}
+          className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+            viewSubTab === 'noo_approval'
+              ? 'bg-cyan-500 text-slate-950 shadow-sm'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Store className="w-3.5 h-3.5" />
+          <span>Approval Mitra Baru (NOO)</span>
+        </button>
+      </div>
+
+      {viewSubTab === 'noo_approval' ? (
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <NooApprovalPanel onNotify={(msg) => alert(msg)} />
+        </div>
+      ) : (
+        <>
+          {/* 4 Summary / KPI Cards with Theme-Consistent Neon Border Glow on Hover */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
         {/* Card 1: Total Piutang Aktif (Neon Amber/Kuning) */}
         <div className="glass-panel p-2.5 px-3 rounded-xl border border-slate-700/60 bg-amber-950/20 [body.light-theme_&]:bg-white border-t-4 border-t-amber-500 transition-all duration-300 hover:border-amber-400 hover:shadow-[0_0_20px_rgba(251,191,36,0.45)] hover:-translate-y-1 cursor-default">
@@ -429,9 +464,14 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
                         <div className={`font-mono font-black text-sm ${isLunas ? 'text-emerald-400 [body.light-theme_&]:text-emerald-700' : 'text-amber-300 [body.light-theme_&]:text-slate-900'}`}>
                           Rp {item.amount.toLocaleString('id-ID')}
                         </div>
-                        <span className="text-[9px] text-slate-400 [body.light-theme_&]:text-slate-600 font-medium">
+                        <span className="text-[9px] text-slate-400 [body.light-theme_&]:text-slate-600 font-medium block">
                           {isLunas ? '✅ Lunas dibukukan' : 'Belum terbayar'}
                         </span>
+                        {item.creditNoteOffset && item.creditNoteOffset > 0 && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 [body.light-theme_&]:bg-cyan-50 [body.light-theme_&]:text-cyan-800 text-[8.5px] font-mono font-bold">
+                            CN {(item.creditNoteNumbers || []).join(', ')}: -Rp {item.creditNoteOffset.toLocaleString('id-ID')}
+                          </span>
+                        )}
                       </td>
 
                       {/* Jumlah Galon Dipinjam */}
@@ -809,6 +849,8 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

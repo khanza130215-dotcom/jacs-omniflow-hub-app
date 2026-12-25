@@ -24,6 +24,8 @@ export const AccessRestrictedView: React.FC<AccessRestrictedViewProps> = ({
         return 'Super Admin 🔒 ROOT';
       case 'admin-dokumen':
         return 'Executive Manager & Keuangan VIP';
+      case 'finance-akuntansi':
+        return 'Finance & Akuntansi';
       case 'piutang':
         return 'Buku Piutang & Tagihan Toko';
       case 'dashboard':

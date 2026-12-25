@@ -135,7 +135,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
       case 'sirkulasi-galon':
         return 'Klaim Retur & Aset Logistik';
       case 'kasir':
-        return 'Kasir & Penjualan';
+        return 'AR & Penagihan';
       case 'driver-mobile':
         return 'Pesanan Toko (Kanvaser)';
       case 'whatsapp':

@@ -15,6 +15,7 @@ export type ActiveMenu =
   | 'driver-mobile'
   | 'super-admin'
   | 'kanvaser'
+  | 'finance-akuntansi'
   | 'water_fmcg';
 
 export type StoreMapStatus = 'active-order' | 'delivered-safe' | 'empty-debt';
@@ -133,7 +134,7 @@ export interface OrderItem {
   customerName: string;
   customerType: 'Agen / Pangkalan' | 'Toko Kelontong' | 'Rumah Tangga' | 'Resto / Cafe';
   residentialDetail?: string; // Blok / RT-RW / Patokan (khusus rumah tangga)
-  gallonScheme: GallonOwnershipScheme; // Skema kepemilikan galon
+  gallonScheme?: GallonOwnershipScheme; // Skema kepemilikan galon
   priceTier?: PriceTier; // Tier harga otomatis terkunci
   depositAmount?: number; // Nilai deposit jika Pinjam Galon Depo
   phone: string;
@@ -196,6 +197,40 @@ export interface OrderItem {
   isKasirSettled?: boolean;
   settledInvoiceId?: string;
   sjIssued?: boolean;
+  stockDeductedOnDispatch?: boolean;
+  armadaLoadApplied?: boolean;
+  vehiclePlate?: string;
+  // Order-to-Cash B2B Cycle Fields
+  salesOrderId?: string;
+  lockedPromoCodes?: string[];
+  lockedPromoDiscountRp?: number;
+  lockedPromoBonusRp?: number;
+  lockedPrincipalClaimRp?: number;
+  doNumber?: string;
+  fefoBatchAllocations?: Array<{
+    productId: string;
+    productName: string;
+    batchId: string;
+    batchNumber: string;
+    expiredDate: string;
+    qty: number;
+  }>;
+  // DO Short-Ship (Selisih Bongkar) & Proportional Promo Recalculation
+  isShortShipped?: boolean;
+  shortShippedNote?: string;
+  promoRecalculationNote?: string;
+  originalOrderItems?: Array<{
+    productId: string;
+    productName: string;
+    qty: number;
+    unit: string;
+    price: number;
+    subtotal: number;
+  }>;
+  // Fleet Management: Rute Sales vs Zona Pengiriman Armada & Jam Buka Toko
+  salesRoute?: string;
+  deliveryZone?: string;
+  storeOpeningHours?: string;
 }
 
 // Aliases for convenience in app components
@@ -340,11 +375,13 @@ export interface ProductMasterItem {
   // Real-Time Stock Allocation & Siap Jual
   allocatedStock?: number; // Ter-booking dari PO Toko Terverifikasi yang belum diselesaikan Kasir
   availableStock?: number; // Stok Siap Jual = Math.max(0, stock - allocatedStock)
+  quarantineStock?: number; // Stok tertahan di Gudang Karantina (QUARANTINE_WH)
 }
 
 export type InventoryMovementType =
   | 'ALLOCATE_PO'
   | 'RELEASE_ALLOCATE'
+  | 'OUTBOUND_SURAT_JALAN'
   | 'OUTBOUND_KASIR'
   | 'INBOUND_PO_PABRIK'
   | 'INBOUND_BONGKAR'
@@ -421,6 +458,7 @@ export interface KasirTransaction {
     selisihAsetQty?: number;
     notes?: string;
   };
+  orderId?: string;
   returnSummary?: string;
 }
 
@@ -508,6 +546,13 @@ export interface IntegratedVisitReceipt {
   notes?: string;
 }
 
+export type TripLifecycleStatus =
+  | 'Loading'
+  | 'Departed'
+  | 'Arrived'
+  | 'Unloading'
+  | 'Completed';
+
 export interface ArmadaItem {
   id: string;
   plateNumber: string;
@@ -516,6 +561,12 @@ export interface ArmadaItem {
   capacityGalon: number;
   capacityKoli?: number;
   maxWeightKg?: number;
+  maxVolumeM3?: number;
+  deliveryZone?: string;
+  stnkExpiry?: string; // YYYY-MM-DD
+  kirExpiry?: string;  // YYYY-MM-DD
+  operatingWindow?: string; // e.g. "07:00 - 17:00 WIB"
+  tripStatus?: TripLifecycleStatus;
   currentLoad: number;
   currentLoadKoli?: number;
   status: 'Tersedia' | 'Sedang Jalan' | 'Bongkar Muat' | 'Servis' | 'Siap Muat' | 'Dalam Pengantaran' | 'Selesai Rute';
@@ -526,6 +577,7 @@ export interface ArmadaItem {
 export interface ReceivableItem {
   id: string;
   orderId?: string;
+  invoiceId?: string;
   customerName: string;
   address: string;
   phone: string;
@@ -537,6 +589,12 @@ export interface ReceivableItem {
   paidAt?: string;
   paidAmount?: number;
   paymentMethod?: string;
+  creditNoteOffset?: number;
+  creditNoteNumbers?: string[];
+  settlementPendingMethod?: 'BILYET_GIRO' | 'QRIS';
+  pendingSettlementRef?: string;
+  pendingSettlementAmount?: number;
+  lastPaymentMethod?: string;
 }
 
 export interface CommissionSchemeConfig {
@@ -653,14 +711,18 @@ export interface UserAccessItem {
 }
 
 export interface DriverCargoInventory {
-  galonAqua: number;
-  galonLeMinerale: number;
-  galonCleo: number;
-  dusBotolAqua600: number;
+  dusMinyakGoreng: number;
+  dusBerasPremium: number;
+  dusMieInstan: number;
+  dusSabunCuci: number;
+  dusDeterjen: number;
+  dusSusuKental: number;
+  dusKopiGula: number;
   dusBotolVit600: number;
   dusCupAqua220: number;
   dusCupCleo220: number;
   emptyGallonsCollected: number;
+  koliRetur: number;
 }
 
 export interface DispatchAssignment {
@@ -672,8 +734,10 @@ export interface DispatchAssignment {
   armadaId: string;
   capacityInfo: string;
   priorityNote: string;
-  currentLoadGallons: number;
-  maxGallons: number;
+  currentLoadKoli: number;
+  currentLoadGallons?: number;
+  maxKoli: number;
+  maxGallons?: number;
   assignedAt: string;
   isLocked: boolean;
 }
@@ -721,6 +785,8 @@ export interface InboundReceiptLog {
   driverName: string; // Nama Driver Pabrik
   notes?: string; // Catatan
   receiverName?: string; // Nama Petugas Penerima Gudang
+  batchNumber?: string; // Nomor Batch wajib inbound
+  expiredDate?: string; // Tanggal Kedaluwarsa (YYYY-MM-DD)
 }
 
 export type PurchaseOrderStatus =

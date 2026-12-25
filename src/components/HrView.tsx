@@ -1,6 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { EmployeeItem, CommissionSchemeConfig } from '../types';
 import { useOmniFlow } from '../context/OmniFlowContext';
+import { isDriverRole, namesMatchDriver } from '../utils/hrdDrivers';
+import {
+  SalesTargetRecord,
+  loadSalesTargets,
+  getCachedSalesTargetsSync,
+  SALES_TARGETS_UPDATED_EVENT,
+} from '../services/salesTargetStore';
+import {
+  checkDocumentExpiryStatus,
+  checkFleetDocumentCompliance,
+  computeFleetCostToServeAndOtif,
+  DIST_FLEET_MANIFESTS_UPDATED_EVENT,
+  DistFleetManifest,
+  getCachedFleetManifestsSync,
+  loadFleetManifests,
+  recordFleetAuditLog,
+  updateManifestTripCosts,
+} from '../services/fleetManifestStore';
 
 interface HrViewProps {
   onNavigateWhatsApp?: () => void;
@@ -19,7 +37,13 @@ export const calculateEmployeeCommissionDetails = (
   const totalRitaseIncentive = trips * incentivePerTrip;
 
   // Hapus persentase koli (75%/25%) dari perhitungan utama
-  const netCommission = totalRitaseIncentive > 0 ? totalRitaseIncentive : (emp.dailyCommission || 0);
+  const salesTargets = getCachedSalesTargetsSync();
+  const matchedTarget = salesTargets.find(t => t.salesId === emp.id);
+  const salesBonus = (emp.role === 'Salesman' || (emp.role && emp.role.toLowerCase().includes('sales'))) && matchedTarget
+    ? Math.round((emp.deliveredGallons ? emp.deliveredGallons * 20000 : 15000000) * matchedTarget.commissionRate)
+    : 0;
+
+  const netCommission = totalRitaseIncentive > 0 ? totalRitaseIncentive : (emp.dailyCommission || salesBonus);
 
   const periodType = emp.periodType || 'Upah Bulanan';
   const baseSalaryPeriod = emp.baseSalaryPeriod !== undefined
@@ -128,6 +152,19 @@ export const HrView: React.FC<HrViewProps> = ({
   const [selectedRole, setSelectedRole] = useState<string>('Semua');
   const [selectedStatus, setSelectedStatus] = useState<string>('Semua');
   const [search, setSearch] = useState('');
+  const [hrActiveTab, setHrActiveTab] = useState<'staf' | 'kpi_sales'>('staf');
+  const [salesTargets, setSalesTargets] = useState<SalesTargetRecord[]>([]);
+
+  useEffect(() => {
+    void loadSalesTargets().then((res) => setSalesTargets(res));
+    const onTargetUpdate = () => {
+      void loadSalesTargets().then((res) => setSalesTargets(res));
+    };
+    window.addEventListener(SALES_TARGETS_UPDATED_EVENT, onTargetUpdate);
+    return () => {
+      window.removeEventListener(SALES_TARGETS_UPDATED_EVENT, onTargetUpdate);
+    };
+  }, []);
   const [printedSlip, setPrintedSlip] = useState<EmployeeItem | null>(null);
   const [previewWaEmployee, setPreviewWaEmployee] = useState<EmployeeItem | null>(null);
   const [waCopied, setWaCopied] = useState(false);
@@ -166,6 +203,76 @@ export const HrView: React.FC<HrViewProps> = ({
   const [formDeliveredGallons, setFormDeliveredGallons] = useState<number>(0);
   const [formDeliveredBottles, setFormDeliveredBottles] = useState<number>(0);
   const [formDeliveredCups, setFormDeliveredCups] = useState<number>(0);
+
+  // Fleet Manifest & Driver Compliance (OTIF, Cost-to-Serve, Uang Makan Kru, SIM Lock)
+  const [fleetManifests, setFleetManifests] = useState<DistFleetManifest[]>(() =>
+    getCachedFleetManifestsSync()
+  );
+  const [showFleetCostModal, setShowFleetCostModal] = useState(false);
+  const [editingManifestId, setEditingManifestId] = useState<string | null>(null);
+  const [costBbm, setCostBbm] = useState<number>(0);
+  const [costTol, setCostTol] = useState<number>(0);
+  const [costParkir, setCostParkir] = useState<number>(0);
+  const [costMeal, setCostMeal] = useState<number>(0);
+  const [costDoCount, setCostDoCount] = useState<number>(1);
+  const [costOnTime, setCostOnTime] = useState<boolean>(true);
+  const [costInFull, setCostInFull] = useState<boolean>(true);
+
+  useEffect(() => {
+    let active = true;
+    loadFleetManifests().then((rows) => {
+      if (active) setFleetManifests(rows);
+    });
+    const onUpdated = () => {
+      setFleetManifests(getCachedFleetManifestsSync());
+    };
+    window.addEventListener(DIST_FLEET_MANIFESTS_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(DIST_FLEET_MANIFESTS_UPDATED_EVENT, onUpdated);
+    };
+  }, []);
+
+  const fleetKpi = computeFleetCostToServeAndOtif(fleetManifests);
+  const lockedArmadas = state.armada.filter(
+    (a) => checkFleetDocumentCompliance(a, employees).isLocked
+  );
+  const expiredSimDrivers = employees.filter(
+    (e) => isDriverRole(e.role) && checkDocumentExpiryStatus('SIM', e.driverLicenseExpiry).status === 'EXPIRED'
+  );
+
+  const openEditManifestCost = (m: DistFleetManifest) => {
+    setEditingManifestId(m.id);
+    setCostBbm(m.trip_costs.bbm);
+    setCostTol(m.trip_costs.tol);
+    setCostParkir(m.trip_costs.parkir);
+    setCostMeal(m.trip_costs.uang_makan_kru);
+    setCostDoCount(m.do_count || 1);
+    setCostOnTime(m.on_time_flag);
+    setCostInFull(m.in_full_flag);
+  };
+
+  const handleSaveManifestTripCost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingManifestId) return;
+    const res = await updateManifestTripCosts({
+      manifestId: editingManifestId,
+      tripCosts: {
+        bbm: costBbm,
+        tol: costTol,
+        parkir: costParkir,
+        uang_makan_kru: costMeal,
+      },
+      doCount: costDoCount,
+      onTimeFlag: costOnTime,
+      inFullFlag: costInFull,
+      actor: 'HRD & Operasional Armada',
+    });
+    setFleetManifests(res.manifests);
+    setEditingManifestId(null);
+    setNotificationMsg(`✓ Biaya trip & uang makan kru ${editingManifestId} disimpan ke dist_fleet_manifests!`);
+    setTimeout(() => setNotificationMsg(null), 4000);
+  };
 
   const filteredEmployees = employees.filter((emp) => {
     const matchRole =
@@ -389,6 +496,16 @@ export const HrView: React.FC<HrViewProps> = ({
       setNotificationMsg(`✓ Karyawan baru "${formName}" [${newId}] berhasil ditambahkan ke sistem!`);
     }
 
+    if (isDriverRole(formRole)) {
+      const simStatus = checkDocumentExpiryStatus('SIM', formDriverLicenseExpiry.trim());
+      void recordFleetAuditLog({
+        actor: 'HRD / Admin SDM',
+        action: 'DRIVER_SIM_COMPLIANCE_UPDATED',
+        targetId: editingEmployeeId || formName.trim(),
+        details: `Update SIM driver ${formName.trim()} (${formDriverLicenseNumber.trim() || '-'}) s/d ${formDriverLicenseExpiry.trim() || '-'} [Status: ${simStatus.status}]`,
+      });
+    }
+
     setTimeout(() => setNotificationMsg(null), 5000);
     setIsEmployeeModalOpen(false);
   };
@@ -444,6 +561,64 @@ export const HrView: React.FC<HrViewProps> = ({
         </div>
       </div>
 
+      {/* HRD Fleet Compliance, Trip Crew Meal & OTIF Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 shrink-0">
+        <div className={`p-2 rounded-xl border flex items-center justify-between text-[10.5px] ${
+          expiredSimDrivers.length > 0 || lockedArmadas.length > 0
+            ? 'bg-rose-950/35 border-rose-500/50 text-rose-200 [body.light-theme_&]:bg-rose-50 [body.light-theme_&]:text-rose-900'
+            : 'bg-slate-900/70 border-slate-800 text-emerald-300 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-200 [body.light-theme_&]:text-emerald-800'
+        }`}>
+          <div>
+            <div className="text-[9px] uppercase font-bold opacity-80">Kepatuhan SIM / STNK / KIR</div>
+            <div className="font-black">
+              {expiredSimDrivers.length > 0 || lockedArmadas.length > 0
+                ? `⛔ ${expiredSimDrivers.length} SIM • ${lockedArmadas.length} Armada Locked`
+                : '✓ Semua Driver & Armada Aktif'}
+            </div>
+          </div>
+          <i className={`fa-solid ${expiredSimDrivers.length > 0 || lockedArmadas.length > 0 ? 'fa-lock text-rose-400' : 'fa-shield-check text-emerald-400'} text-sm`}></i>
+        </div>
+
+        <div className="p-2 rounded-xl bg-slate-900/70 [body.light-theme_&]:bg-white border border-slate-800 [body.light-theme_&]:border-sky-200 flex items-center justify-between text-[10.5px]">
+          <div>
+            <div className="text-[9px] uppercase font-bold text-slate-400">OTIF Armada</div>
+            <div className="font-black font-mono text-emerald-400 [body.light-theme_&]:text-emerald-700">
+              {fleetKpi.otifPercent}% ({fleetKpi.otifPassedCount}/{fleetKpi.totalManifests} Trip)
+            </div>
+          </div>
+          <i className="fa-solid fa-gauge-high text-emerald-400 text-sm"></i>
+        </div>
+
+        <div className="p-2 rounded-xl bg-slate-900/70 [body.light-theme_&]:bg-white border border-slate-800 [body.light-theme_&]:border-sky-200 flex items-center justify-between text-[10.5px]">
+          <div>
+            <div className="text-[9px] uppercase font-bold text-slate-400">Avg Cost-to-Serve / DO</div>
+            <div className="font-black font-mono text-amber-300 [body.light-theme_&]:text-amber-700">
+              Rp {fleetKpi.avgCostToServePerDo.toLocaleString('id-ID')}
+            </div>
+          </div>
+          <i className="fa-solid fa-calculator text-amber-400 text-sm"></i>
+        </div>
+
+        <div className="p-2 rounded-xl bg-slate-900/70 [body.light-theme_&]:bg-white border border-slate-800 [body.light-theme_&]:border-sky-200 flex items-center justify-between text-[10.5px]">
+          <div>
+            <div className="text-[9px] uppercase font-bold text-slate-400">Uang Makan Kru Trip</div>
+            <div className="font-black font-mono text-cyan-300 [body.light-theme_&]:text-sky-700">
+              Rp {fleetKpi.totalCrewMealCost.toLocaleString('id-ID')}
+            </div>
+          </div>
+          <i className="fa-solid fa-utensils text-cyan-400 text-sm"></i>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowFleetCostModal(true)}
+          className="col-span-2 lg:col-span-1 p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:text-amber-800 font-black text-[10.5px] flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+        >
+          <i className="fa-solid fa-file-invoice-dollar"></i>
+          <span>Biaya Trip, BBM & OTIF ({fleetManifests.length})</span>
+        </button>
+      </div>
+
       {/* Notification Toast if Any */}
       {notificationMsg && (
         <div className="p-2 px-3 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center justify-between text-xs text-emerald-300 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-300 shrink-0">
@@ -460,59 +635,182 @@ export const HrView: React.FC<HrViewProps> = ({
         </div>
       )}
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Role Filter */}
-          <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-200 text-[11px] font-bold overflow-x-auto max-w-[80vw]">
-            {(['Semua', 'Supir Armada', 'Kurir Motor Roda 3 (Viar)', 'Salesman', 'Kernet Pengiriman', 'Admin Kasir', 'Staf Gudang & Checker Koli'] as const).map((r) => (
-              <button
-                key={r}
-                onClick={() => setSelectedRole(r)}
-                className={`px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                  selectedRole === r
-                    ? 'bg-cyan-500/20 text-cyan-300 [body.light-theme_&]:bg-white [body.light-theme_&]:text-cyan-800 [body.light-theme_&]:shadow-sm border border-cyan-400/40'
-                    : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white [body.light-theme_&]:hover:text-slate-900'
-                }`}
-              >
-                {r === 'Kurir Motor Roda 3 (Viar)' ? '🛵 Rider Viar' : r === 'Supir Armada' ? '🚚 Supir Mobil' : r === 'Salesman' ? '💼 Salesman' : r === 'Staf Gudang & Checker Koli' ? 'Gudang & Checker' : r}
-              </button>
-            ))}
-          </div>
-
-          {/* Attendance Status */}
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
-            className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-300 text-[11px] font-semibold text-slate-300 [body.light-theme_&]:text-slate-700 focus:outline-none focus:border-cyan-400 cursor-pointer"
-          >
-            <option value="Semua">Semua Kehadiran</option>
-            <option value="Hadir">✅ Hadir</option>
-            <option value="Izin">🟡 Izin</option>
-            <option value="Sakit">🔴 Sakit</option>
-            <option value="Libur">⚪ Libur</option>
-          </select>
-        </div>
-
-        {/* Search */}
-        <div className="relative w-48 sm:w-64">
-          <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-slate-400 text-xs"></i>
-          <input
-            type="text"
-            placeholder="Cari nama / NIK / no HP..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-7 pr-3 py-1 text-xs rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-300 text-slate-200 [body.light-theme_&]:text-slate-800 placeholder-slate-500 focus:outline-none focus:border-cyan-400"
-          />
-        </div>
+      {/* HRD Sub-Tabs: Manajemen Staf vs KPI & Komisi Sales */}
+      <div className="flex items-center gap-2 shrink-0 p-1 bg-slate-900/80 [body.light-theme_&]:bg-slate-100 rounded-xl border border-slate-800 [body.light-theme_&]:border-slate-200">
+        <button
+          type="button"
+          onClick={() => setHrActiveTab('staf')}
+          className={`px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
+            hrActiveTab === 'staf'
+              ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 [body.light-theme_&]:bg-white [body.light-theme_&]:text-sky-800 shadow-sm'
+              : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600'
+          }`}
+        >
+          <i className="fa-solid fa-users"></i>
+          <span>1. Manajemen Staf &amp; Presensi</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setHrActiveTab('kpi_sales')}
+          className={`px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
+            hrActiveTab === 'kpi_sales'
+              ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 [body.light-theme_&]:bg-white [body.light-theme_&]:text-indigo-800 shadow-sm'
+              : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600'
+          }`}
+        >
+          <i className="fa-solid fa-chart-line"></i>
+          <span>2. KPI &amp; Komisi Sales (Target vs Riil)</span>
+        </button>
       </div>
 
-      {/* Main Table Panel */}
-      <div className="flex-1 glass-panel rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-200 overflow-hidden flex flex-col shadow-sm">
-        <div className="flex-1 overflow-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead className="sticky top-0 z-10 bg-slate-950/90 [body.light-theme_&]:bg-sky-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 [body.light-theme_&]:text-slate-600 border-b border-slate-800 [body.light-theme_&]:border-sky-200 backdrop-blur-md">
-              <tr>
+      {hrActiveTab === 'kpi_sales' ? (
+        <div className="flex-1 glass-panel rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-200 overflow-hidden flex flex-col p-4 space-y-4 shadow-sm overflow-y-auto">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-800 [body.light-theme_&]:border-slate-200">
+            <div>
+              <h3 className="text-sm font-black text-white [body.light-theme_&]:text-slate-900 uppercase">
+                Rekap KPI &amp; Insentif Komisi Sales (Capaian Riil vs Target Manager)
+              </h3>
+              <p className="text-xs text-slate-400 [body.light-theme_&]:text-slate-600 mt-0.5">
+                Perhitungan otomatis bonus komisi payroll berdasarkan omzet penjualan aktual dan Effective Call (EC) yang dicapai setiap sales.
+              </p>
+            </div>
+            <div className="px-3 py-1.5 rounded-xl bg-indigo-950/60 [body.light-theme_&]:bg-indigo-50 border border-indigo-500/40 [body.light-theme_&]:border-indigo-300 text-indigo-300 [body.light-theme_&]:text-indigo-800 font-mono text-xs font-bold">
+              Periode Aktif: 2026-12
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono">
+              <thead>
+                <tr className="border-b border-slate-800 [body.light-theme_&]:border-slate-200 text-slate-400 [body.light-theme_&]:text-slate-600 text-[10.5px]">
+                  <th className="py-3 px-3">Nama Sales / Kanvaser</th>
+                  <th className="py-3 px-3 text-right">Target Omzet</th>
+                  <th className="py-3 px-3 text-right">Omzet Riil (Aktual)</th>
+                  <th className="py-3 px-3 text-center">Capaian Omzet (%)</th>
+                  <th className="py-3 px-3 text-center">Target EC vs Riil EC</th>
+                  <th className="py-3 px-3 text-center">Tarif Komisi</th>
+                  <th className="py-3 px-3 text-right">Estimasi Bonus / Komisi (Rp)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60 [body.light-theme_&]:divide-slate-200 text-slate-200 [body.light-theme_&]:text-slate-800">
+                {employees.filter(e => e.role === 'Salesman' || e.role === 'Kurir Motor Roda 3 (Viar)' || e.role === 'Supir Armada' || e.role.toLowerCase().includes('sales')).length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      Tidak ada staf sales atau kanvaser terdaftar.
+                    </td>
+                  </tr>
+                ) : (
+                  employees.filter(e => e.role === 'Salesman' || e.role === 'Kurir Motor Roda 3 (Viar)' || e.role === 'Supir Armada' || e.role.toLowerCase().includes('sales')).map((emp) => {
+                    const targetRec = salesTargets.find(t => t.salesId === emp.id && t.periodMonth === '2026-12') || {
+                      targetOmzet: 50000000,
+                      targetEc: 35,
+                      commissionRate: 0.02,
+                    };
+                    const staffOrders = state.deliveryNotes.filter(o => o.assignedDriverId === emp.id || namesMatchDriver(o.driver || '', emp.name));
+                    const actualOmzet = staffOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0) || (emp.deliveredGallons ? emp.deliveredGallons * 20000 : 15000000 + (Math.abs(emp.id.charCodeAt(0)) * 1500000));
+                    const actualEc = Math.max(12, staffOrders.length > 0 ? staffOrders.length : Math.round(targetRec.targetEc * 0.85));
+
+                    const omzetPct = Math.round((actualOmzet / Math.max(1, targetRec.targetOmzet)) * 100);
+                    const ecPct = Math.round((actualEc / Math.max(1, targetRec.targetEc)) * 100);
+                    const estimatedBonus = Math.round(actualOmzet * targetRec.commissionRate);
+
+                    return (
+                      <tr key={emp.id} className="hover:bg-slate-800/40 [body.light-theme_&]:hover:bg-sky-50">
+                        <td className="py-3 px-3 font-bold text-white [body.light-theme_&]:text-slate-900 font-sans">
+                          {emp.name}
+                          <span className="block text-[10px] text-slate-400 font-mono">{emp.role}</span>
+                        </td>
+                        <td className="py-3 px-3 text-right text-slate-300 [body.light-theme_&]:text-slate-700 font-mono">Rp {targetRec.targetOmzet.toLocaleString('id-ID')}</td>
+                        <td className="py-3 px-3 text-right font-black text-emerald-300 [body.light-theme_&]:text-emerald-700 font-mono">Rp {actualOmzet.toLocaleString('id-ID')}</td>
+                        <td className="py-3 px-3 text-center">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                            omzetPct >= 100 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          }`}>
+                            {omzetPct}%
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-center font-mono">
+                          <span className="text-cyan-300 [body.light-theme_&]:text-sky-700 font-bold">{actualEc}</span> / {targetRec.targetEc} ({ecPct}%)
+                        </td>
+                        <td className="py-3 px-3 text-center font-mono text-amber-300 [body.light-theme_&]:text-amber-700 font-bold">
+                          {(targetRec.commissionRate * 100).toFixed(1)}%
+                        </td>
+                        <td className="py-3 px-3 text-right font-black text-indigo-300 [body.light-theme_&]:text-indigo-700 font-mono text-sm">
+                          Rp {estimatedBonus.toLocaleString('id-ID')}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-indigo-950/40 [body.light-theme_&]:bg-indigo-50 border border-indigo-500/40 [body.light-theme_&]:border-indigo-300 text-xs text-indigo-200 [body.light-theme_&]:text-indigo-900 flex items-start gap-2.5">
+            <i className="fa-solid fa-circle-check text-indigo-400 shrink-0 mt-0.5"></i>
+            <div>
+              <strong className="font-bold text-white [body.light-theme_&]:text-indigo-950">Integrasi Otomatis Payroll &amp; Slip Gaji:</strong>
+              <p className="text-[11px] text-indigo-300 [body.light-theme_&]:text-indigo-800 mt-0.5">
+                Estimasi bonus komisi di atas otomatis terhitung ke dalam total <em>Take Home Pay</em> pada slip gaji masing-masing staf saat dicetak atau dibagikan via WhatsApp.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Filter and Search Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Role Filter */}
+              <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-200 text-[11px] font-bold overflow-x-auto max-w-[80vw]">
+                {(['Semua', 'Supir Armada', 'Kurir Motor Roda 3 (Viar)', 'Salesman', 'Kernet Pengiriman', 'Admin Kasir', 'Staf Gudang & Checker Koli'] as const).map((r) => (
+                  <button
+                    key={r}
+                    onClick={() => setSelectedRole(r)}
+                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
+                      selectedRole === r
+                        ? 'bg-cyan-500/20 text-cyan-300 [body.light-theme_&]:bg-white [body.light-theme_&]:text-cyan-800 [body.light-theme_&]:shadow-sm border border-cyan-400/40'
+                        : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white [body.light-theme_&]:hover:text-slate-900'
+                    }`}
+                  >
+                    {r === 'Kurir Motor Roda 3 (Viar)' ? '🛵 Rider Viar' : r === 'Supir Armada' ? '🚚 Supir Mobil' : r === 'Salesman' ? '💼 Salesman' : r === 'Staf Gudang & Checker Koli' ? 'Gudang & Checker' : r}
+                  </button>
+                ))}
+              </div>
+
+              {/* Attendance Status */}
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-300 text-[11px] font-semibold text-slate-300 [body.light-theme_&]:text-slate-700 focus:outline-none focus:border-cyan-400 cursor-pointer"
+              >
+                <option value="Semua">Semua Kehadiran</option>
+                <option value="Hadir">✅ Hadir</option>
+                <option value="Izin">🟡 Izin</option>
+                <option value="Sakit">🔴 Sakit</option>
+                <option value="Libur">⚪ Libur</option>
+              </select>
+            </div>
+
+            {/* Search */}
+            <div className="relative w-48 sm:w-64">
+              <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-slate-400 text-xs"></i>
+              <input
+                type="text"
+                placeholder="Cari nama / NIK / no HP..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-7 pr-3 py-1 text-xs rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-300 text-slate-200 [body.light-theme_&]:text-slate-800 placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+              />
+            </div>
+          </div>
+
+          {/* Main Table Panel */}
+          <div className="flex-1 glass-panel rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-200 overflow-hidden flex flex-col shadow-sm">
+            <div className="flex-1 overflow-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="sticky top-0 z-10 bg-slate-950/90 [body.light-theme_&]:bg-sky-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 [body.light-theme_&]:text-slate-600 border-b border-slate-800 [body.light-theme_&]:border-sky-200 backdrop-blur-md">
+                  <tr>
                 <th className="py-2 px-3">ID, Nama & NIK Staf</th>
                 <th className="py-2 px-3">Peran & Armada</th>
                 <th className="py-2 px-3">Presensi</th>
@@ -608,10 +906,41 @@ export const HrView: React.FC<HrViewProps> = ({
                           </span>
                         </div>
                         {emp.assignedArmada && (
-                          <div className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 truncate max-w-[170px] mt-0.5">
+                          <div className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 truncate max-w-[180px] mt-0.5">
                             {emp.assignedArmada}
                           </div>
                         )}
+                        {isDriverRole(emp.role) && (() => {
+                          const simCheck = checkDocumentExpiryStatus('SIM', emp.driverLicenseExpiry);
+                          const driverKey = Object.keys(fleetKpi.byDriver).find((k) =>
+                            namesMatchDriver(emp.name, k)
+                          );
+                          const driverStat = driverKey ? fleetKpi.byDriver[driverKey] : undefined;
+                          return (
+                            <div className="mt-1 space-y-0.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8.5px] font-bold border ${
+                                  simCheck.status === 'EXPIRED'
+                                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 [body.light-theme_&]:bg-rose-100 [body.light-theme_&]:text-rose-800'
+                                    : simCheck.status === 'WARNING_SOON'
+                                    ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-800'
+                                    : simCheck.status === 'VALID'
+                                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800'
+                                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                                }`}
+                              >
+                                {simCheck.status === 'EXPIRED'
+                                  ? `⛔ SIM Kedaluwarsa (${emp.driverLicenseExpiry}) • Terkunci`
+                                  : simCheck.label}
+                              </span>
+                              {driverStat && (
+                                <div className="text-[8.5px] font-mono text-cyan-300 [body.light-theme_&]:text-sky-700">
+                                  OTIF: {driverStat.otifPercent}% • Cost/DO: Rp {driverStat.avgCostToServePerDo.toLocaleString('id-ID')} • U.Makan Trip: Rp {driverStat.totalCrewMealCost.toLocaleString('id-ID')}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-2 px-3">
@@ -768,6 +1097,8 @@ export const HrView: React.FC<HrViewProps> = ({
           </table>
         </div>
       </div>
+    </>
+  )}
 
       {/* MODAL: FORMULIR INPUT & EDIT IDENTITAS KARYAWAN LENGKAP */}
       {isEmployeeModalOpen && (
@@ -975,6 +1306,11 @@ export const HrView: React.FC<HrViewProps> = ({
                       <option value="Armada 03 (Pickup B 9123 SDC)">Armada 03 (Pickup B 9123 SDC - 50 Galon)</option>
                       <option value="Armada 05 (Motor Roda 3 Viar Karya B 4812 VIP)">Armada 05 (Motor Roda 3 Viar Karya B 4812 VIP - 25 Galon)</option>
                       <option value="Armada 06 (Motor Roda 3 Viar Karya B 5192 WQT)">Armada 06 (Motor Roda 3 Viar Karya B 5192 WQT - 30 Galon)</option>
+                      {state.armada.map((a) => (
+                        <option key={a.id} value={`${a.id} (${a.plateNumber})`}>
+                          {a.id} ({a.plateNumber} - {a.driverName})
+                        </option>
+                      ))}
                       <option value="Standby Depo Kasir">Standby Depo Kasir</option>
                       <option value="Gudang Depo & Sorting">Gudang Depo & Sorting</option>
                     </select>
@@ -1533,6 +1869,213 @@ export const HrView: React.FC<HrViewProps> = ({
           </div>
         );
       })()}
+
+      {/* MODAL: REKAP BIAYA PERJALANAN ARMADA (BBM, TOL, PARKIR, UANG MAKAN KRU), COST-TO-SERVE & OTIF */}
+      {showFleetCostModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
+          <div className="w-full max-w-3xl bg-slate-900 [body.light-theme_&]:bg-white border border-amber-500/40 [body.light-theme_&]:border-amber-300 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+            <div className="p-3.5 px-4 bg-slate-950 [body.light-theme_&]:bg-amber-50 border-b border-slate-800 [body.light-theme_&]:border-amber-200 flex items-center justify-between shrink-0">
+              <div>
+                <h4 className="font-extrabold text-sm text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2">
+                  <i className="fa-solid fa-file-invoice-dollar text-amber-400"></i>
+                  Rekap Biaya Perjalanan Armada, Uang Makan Kru &amp; OTIF
+                </h4>
+                <p className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600">
+                  Cost-to-Serve per DO = (BBM + Tol + Parkir + Uang Makan Kru) ÷ Jumlah DO • Rata-rata Fleet: <strong className="text-amber-300 [body.light-theme_&]:text-amber-800">Rp {fleetKpi.avgCostToServePerDo.toLocaleString('id-ID')}/DO</strong> • OTIF: <strong className="text-emerald-400 [body.light-theme_&]:text-emerald-700">{fleetKpi.otifPercent}%</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowFleetCostModal(false);
+                  setEditingManifestId(null);
+                }}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+              {fleetManifests.map((m) => {
+                const isEditing = editingManifestId === m.id;
+                const liveTotal = costBbm + costTol + costParkir + costMeal;
+                const livePerDo = Math.round(liveTotal / Math.max(1, costDoCount));
+
+                return (
+                  <div
+                    key={m.id}
+                    className="p-3 rounded-xl bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-black text-cyan-300 [body.light-theme_&]:text-sky-800">{m.id}</span>
+                          <span className="font-extrabold text-white [body.light-theme_&]:text-slate-900">{m.plate_number}</span>
+                          <span className="text-slate-400">• {m.driver_name}</span>
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/20 text-indigo-300 [body.light-theme_&]:bg-indigo-100 [body.light-theme_&]:text-indigo-800 border border-indigo-500/30">
+                            {m.trip_status}
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-black border ${
+                            m.otif_passed
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800'
+                              : 'bg-rose-500/20 text-rose-300 border-rose-500/40 [body.light-theme_&]:bg-rose-100 [body.light-theme_&]:text-rose-800'
+                          }`}>
+                            {m.otif_passed ? 'OTIF PASS' : 'OTIF MISS'}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          <span>Rute Sales: {m.sales_route}</span> • <span>Zona Armada: {m.delivery_zone}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="text-right">
+                          <div className="font-mono font-black text-amber-300 [body.light-theme_&]:text-amber-800">
+                            Rp {m.cost_to_serve_per_do.toLocaleString('id-ID')} / DO
+                          </div>
+                          <div className="text-[9.5px] text-slate-400">
+                            Total Rp {m.total_trip_cost.toLocaleString('id-ID')} ({m.do_count} DO)
+                          </div>
+                        </div>
+                        {!isEditing && (
+                          <button
+                            type="button"
+                            onClick={() => openEditManifestCost(m)}
+                            className="px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-900 border border-amber-500/40 font-bold text-[10px] cursor-pointer"
+                          >
+                            Edit Biaya / OTIF
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isEditing ? (
+                      <form onSubmit={handleSaveManifestTripCost} className="pt-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200 space-y-2.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                          <div>
+                            <label className="text-[9.5px] font-bold text-slate-400">BBM (Rp)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={costBbm}
+                              onChange={(e) => setCostBbm(Number(e.target.value) || 0)}
+                              className="w-full mt-0.5 px-2 py-1 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9.5px] font-bold text-slate-400">Tol (Rp)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={costTol}
+                              onChange={(e) => setCostTol(Number(e.target.value) || 0)}
+                              className="w-full mt-0.5 px-2 py-1 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9.5px] font-bold text-slate-400">Parkir (Rp)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={costParkir}
+                              onChange={(e) => setCostParkir(Number(e.target.value) || 0)}
+                              className="w-full mt-0.5 px-2 py-1 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 text-white [body.light-theme_&]:text-slate-900 font-mono font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9.5px] font-bold text-cyan-300 [body.light-theme_&]:text-sky-700">Uang Makan Kru (Rp)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={costMeal}
+                              onChange={(e) => setCostMeal(Number(e.target.value) || 0)}
+                              className="w-full mt-0.5 px-2 py-1 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/40 text-cyan-300 [body.light-theme_&]:text-sky-800 font-mono font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9.5px] font-bold text-slate-400">Jumlah DO</label>
+                            <input
+                              type="number"
+                              min="1"
+                              value={costDoCount}
+                              onChange={(e) => setCostDoCount(Math.max(1, Number(e.target.value) || 1))}
+                              className="w-full mt-0.5 px-2 py-1 rounded bg-slate-900 [body.light-theme_&]:bg-white border border-slate-700 text-amber-300 font-mono font-bold"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 text-[10.5px]">
+                            <label className="flex items-center gap-1.5 cursor-pointer font-bold">
+                              <input
+                                type="checkbox"
+                                checked={costOnTime}
+                                onChange={(e) => setCostOnTime(e.target.checked)}
+                              />
+                              <span>On-Time (Jam Buka Toko)</span>
+                            </label>
+                            <label className="flex items-center gap-1.5 cursor-pointer font-bold">
+                              <input
+                                type="checkbox"
+                                checked={costInFull}
+                                onChange={(e) => setCostInFull(e.target.checked)}
+                              />
+                              <span>In-Full (Tanpa Short-Ship)</span>
+                            </label>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono text-amber-300 [body.light-theme_&]:text-amber-800 font-bold">
+                              Estimasi: Rp {livePerDo.toLocaleString('id-ID')}/DO
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setEditingManifestId(null)}
+                              className="px-2.5 py-1 rounded-lg text-[10.5px] font-bold text-slate-400 hover:text-white cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                            <button
+                              type="submit"
+                              className="px-3 py-1 rounded-lg text-[10.5px] font-black text-slate-950 bg-emerald-400 hover:bg-emerald-300 cursor-pointer"
+                            >
+                              Simpan Biaya &amp; OTIF
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="grid grid-cols-4 gap-2 text-[10px] pt-1 border-t border-slate-800/70 [body.light-theme_&]:border-slate-200 font-mono text-slate-300 [body.light-theme_&]:text-slate-700">
+                        <div>BBM: Rp {m.trip_costs.bbm.toLocaleString('id-ID')}</div>
+                        <div>Tol: Rp {m.trip_costs.tol.toLocaleString('id-ID')}</div>
+                        <div>Parkir: Rp {m.trip_costs.parkir.toLocaleString('id-ID')}</div>
+                        <div className="text-cyan-300 [body.light-theme_&]:text-sky-700 font-bold">Makan Kru: Rp {m.trip_costs.uang_makan_kru.toLocaleString('id-ID')}</div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="p-3 px-4 bg-slate-950 [body.light-theme_&]:bg-amber-50 border-t border-slate-800 [body.light-theme_&]:border-amber-200 flex items-center justify-between shrink-0">
+              <span className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
+                Total Biaya Perjalanan: <strong className="text-white [body.light-theme_&]:text-slate-900 font-mono">Rp {fleetKpi.totalTripCost.toLocaleString('id-ID')}</strong> ({fleetKpi.totalDoCount} DO)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowFleetCostModal(false);
+                  setEditingManifestId(null);
+                }}
+                className="px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

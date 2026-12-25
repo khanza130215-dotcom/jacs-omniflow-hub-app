@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { PettyCashItem, PettyCashCategory } from '../../types';
 import {
   Wallet,
@@ -21,6 +21,8 @@ interface PettyCashPanelProps {
   plafon: number;
   onUpdatePettyCash: (items: PettyCashItem[]) => void;
   onUpdatePlafon: (newPlafon: number) => void;
+  approverLabel?: string;
+  readOnlyApproval?: boolean;
 }
 
 export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
@@ -28,11 +30,19 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
   plafon,
   onUpdatePettyCash,
   onUpdatePlafon,
+  approverLabel = 'Finance & Akuntansi',
+  readOnlyApproval = false,
 }) => {
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [isEditingPlafon, setIsEditingPlafon] = useState(false);
   const [plafonInput, setPlafonInput] = useState(plafon.toString());
+
+  useEffect(() => {
+    if (!isEditingPlafon) {
+      setPlafonInput(plafon.toString());
+    }
+  }, [plafon, isEditingPlafon]);
 
   // Form state
   const [formCategory, setFormCategory] = useState<PettyCashCategory>('BBM Armada');
@@ -70,7 +80,7 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
       month: 'short',
       year: 'numeric',
     });
-    const timeStr = `${now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB`;
+    const timeStr = `${now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WITA`;
 
     const newItem: PettyCashItem = {
       id: `KAS-${Date.now().toString().slice(-4)}`,
@@ -91,13 +101,13 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
 
   const handleApprove = (id: string) => {
     const now = new Date();
-    const timeStr = `${now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB`;
+    const timeStr = `${now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WITA`;
     const updated = pettyCashList.map((item) =>
       item.id === id
         ? {
             ...item,
             status: 'DISETUJUI' as const,
-            approvedBy: 'Executive Manager',
+            approvedBy: approverLabel,
             approvedAt: timeStr,
           }
         : item
@@ -112,17 +122,17 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
     onUpdatePettyCash(updated);
   };
 
-  const getCategoryIcon = (cat: PettyCashCategory) => {
+  const getCategoryIcon = (cat: string) => {
     switch (cat) {
       case 'BBM Armada':
         return <Fuel className="w-3.5 h-3.5 text-cyan-400" />;
       case 'Uang Makan / Jalan Supir':
         return <Utensils className="w-3.5 h-3.5 text-amber-400" />;
-      case 'Pembelian Tisu / Segel Galon':
+      case 'Pembelian Perlengkapan Gudang':
         return <Sparkles className="w-3.5 h-3.5 text-emerald-400" />;
       case 'Tambal Ban & Servis Ringan':
         return <Wrench className="w-3.5 h-3.5 text-rose-400" />;
-      case 'Maintenance Mesin Cuci / Filter':
+      case 'Maintenance Peralatan Kantor':
         return <Boxes className="w-3.5 h-3.5 text-indigo-400" />;
       default:
         return <HelpCircle className="w-3.5 h-3.5 text-slate-400" />;
@@ -140,7 +150,7 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
       {/* 4 Glowing Metric Cards Kas Kecil */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         {/* Plafon Kas Kecil */}
-        <div className="glass-panel p-3.5 rounded-xl border border-cyan-500/50 shadow-[0_0_15px_rgba(6,182,212,0.25)] hover:shadow-[0_0_20px_rgba(6,182,212,0.4)] transition-all [body.light-theme_&]:bg-white [body.light-theme_&]:border-cyan-400">
+        <div className="glass-panel petty-card-cyan p-3.5 rounded-xl border-2 border-cyan-500 border-l-4 border-l-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.25)] hover:shadow-[0_0_20px_rgba(6,182,212,0.4)] transition-all [body.light-theme_&]:bg-white">
           <div className="flex justify-between items-start">
             <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider block">Plafon Kas Kecil</span>
             <button
@@ -164,7 +174,7 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
               />
               <button
                 type="submit"
-                className="px-2 py-1 bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] rounded font-bold cursor-pointer"
+                className="px-2 py-1 bg-cyan-600 hover:bg-cyan-500 text-white force-text-white text-[10px] rounded font-bold cursor-pointer"
               >
                 Simpan
               </button>
@@ -178,7 +188,7 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
         </div>
 
         {/* Realisasi Pengeluaran */}
-        <div className="glass-panel p-3.5 rounded-xl border border-rose-500/50 shadow-[0_0_15px_rgba(244,63,94,0.25)] hover:shadow-[0_0_20px_rgba(244,63,94,0.4)] transition-all [body.light-theme_&]:bg-white [body.light-theme_&]:border-rose-400">
+        <div className="glass-panel petty-card-rose p-3.5 rounded-xl border-2 border-rose-500 border-l-4 border-l-rose-400 shadow-[0_0_15px_rgba(244,63,94,0.25)] hover:shadow-[0_0_20px_rgba(244,63,94,0.4)] transition-all [body.light-theme_&]:bg-white">
           <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider block">Total Realisasi Terpotong</span>
           <span className="text-base sm:text-lg font-black text-rose-400 [body.light-theme_&]:text-rose-700 font-mono block mt-0.5">
             Rp {approvedTotal.toLocaleString('id-ID')}
@@ -189,8 +199,8 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
         </div>
 
         {/* Sisa Kas Kecil Otomatis */}
-        <div className="glass-panel p-3.5 rounded-xl border-2 border-emerald-500/60 shadow-[0_0_18px_rgba(16,185,129,0.3)] hover:shadow-[0_0_25px_rgba(16,185,129,0.5)] transition-all [body.light-theme_&]:bg-white [body.light-theme_&]:border-emerald-500">
-          <span className="text-[10px] text-emerald-400 uppercase font-black tracking-wider block">Sisa Kas Fisik Depo</span>
+        <div className="glass-panel petty-card-emerald p-3.5 rounded-xl border-2 border-emerald-500 border-l-4 border-l-emerald-400 shadow-[0_0_18px_rgba(16,185,129,0.3)] hover:shadow-[0_0_25px_rgba(16,185,129,0.5)] transition-all [body.light-theme_&]:bg-white">
+          <span className="text-[10px] text-emerald-400 uppercase font-black tracking-wider block">Sisa Kas Fisik Gudang</span>
           <span className="text-base sm:text-lg font-black text-emerald-400 [body.light-theme_&]:text-emerald-700 font-mono block mt-0.5">
             Rp {remainingBalance.toLocaleString('id-ID')}
           </span>
@@ -200,7 +210,7 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
         </div>
 
         {/* Menunggu Persetujuan */}
-        <div className="glass-panel p-3.5 rounded-xl border border-amber-500/50 shadow-[0_0_15px_rgba(245,158,11,0.25)] hover:shadow-[0_0_20px_rgba(245,158,11,0.4)] transition-all [body.light-theme_&]:bg-white [body.light-theme_&]:border-amber-400">
+        <div className="glass-panel petty-card-amber p-3.5 rounded-xl border-2 border-amber-500 border-l-4 border-l-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.25)] hover:shadow-[0_0_20px_rgba(245,158,11,0.4)] transition-all [body.light-theme_&]:bg-white">
           <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider block">Menunggu Otorisasi</span>
           <span className="text-base sm:text-lg font-black text-amber-400 [body.light-theme_&]:text-amber-700 font-mono block mt-0.5">
             Rp {pendingTotal.toLocaleString('id-ID')}
@@ -223,12 +233,12 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
                 Pencatatan Cepat Pengeluaran Kas Kecil Operasional
               </h3>
               <p className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
-                Input pengeluaran BBM, makan supir, tisu segel galon, dan maintenance depo
+                Input pengeluaran BBM, makan supir, perlengkapan & pengemasan, serta pemeliharaan gudang/aset
               </p>
             </div>
           </div>
-          <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-bold">
-            OTORISASI CEPAT
+          <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:text-amber-800 font-bold">
+            {readOnlyApproval ? 'MAKER • APPROVAL MANAGER' : 'OTORISASI CEPAT'}
           </span>
         </div>
 
@@ -244,10 +254,10 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
             >
               <option value="BBM Armada">BBM Armada</option>
               <option value="Uang Makan / Jalan Supir">Uang Makan / Jalan Supir</option>
-              <option value="Pembelian Tisu / Segel Galon">Pembelian Tisu / Segel Galon</option>
+              <option value="Pembelian Perlengkapan Gudang">Pembelian Perlengkapan Gudang</option>
               <option value="Tambal Ban & Servis Ringan">Tambal Ban & Servis Ringan</option>
-              <option value="Maintenance Mesin Cuci / Filter">Maintenance Mesin Cuci / Filter</option>
-              <option value="Operasional Depo Lainnya">Operasional Depo Lainnya</option>
+              <option value="Maintenance Peralatan Kantor">Maintenance Peralatan Kantor</option>
+              <option value="Operasional Distributor Lainnya">Operasional Distributor Lainnya</option>
             </select>
           </div>
 
@@ -300,7 +310,7 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
           <div className="sm:col-span-2 lg:col-span-4 flex justify-end">
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs shadow-[0_0_15px_rgba(16,185,129,0.4)] transition-all cursor-pointer flex items-center gap-2 active:scale-95"
+              className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white force-text-white font-black text-xs shadow-[0_0_15px_rgba(16,185,129,0.4)] transition-all cursor-pointer flex items-center gap-2 active:scale-95"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Ajukan Pengeluaran Kas Kecil</span>
@@ -331,10 +341,10 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
               <option value="ALL">Semua Kategori</option>
               <option value="BBM Armada">BBM Armada</option>
               <option value="Uang Makan / Jalan Supir">Uang Makan Supir</option>
-              <option value="Pembelian Tisu / Segel Galon">Tisu & Segel</option>
+              <option value="Pembelian Perlengkapan Gudang">Perlengkapan Gudang</option>
               <option value="Tambal Ban & Servis Ringan">Tambal Ban & Servis</option>
-              <option value="Maintenance Mesin Cuci / Filter">Maintenance Mesin</option>
-              <option value="Operasional Depo Lainnya">Operasional Lainnya</option>
+              <option value="Maintenance Peralatan Kantor">Maintenance Peralatan</option>
+              <option value="Operasional Distributor Lainnya">Operasional Lainnya</option>
             </select>
 
             <select
@@ -359,7 +369,7 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
                 <th className="py-2.5 px-3">Keterangan & Penerima</th>
                 <th className="py-2.5 px-3 text-right">Nominal (Rp)</th>
                 <th className="py-2.5 px-3 text-center">Status</th>
-                <th className="py-2.5 px-3 text-center">Otorisasi Manager</th>
+                <th className="py-2.5 px-3 text-center">Otorisasi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 [body.light-theme_&]:divide-slate-200 text-[11px]">
@@ -404,50 +414,56 @@ export const PettyCashPanel: React.FC<PettyCashPanelProps> = ({
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       {item.status === 'DISETUJUI' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800 border border-emerald-500/40">
                           <CheckCircle2 className="w-3 h-3" />
-                          <span>DISETUJUI</span>
+                          <span>{readOnlyApproval ? 'DISETUJUI MANAGER' : 'DISETUJUI'}</span>
                         </span>
                       )}
                       {item.status === 'MENUNGGU_PERSETUJUAN' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/40 animate-pulse">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/20 text-amber-300 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:text-amber-800 border border-amber-500/40">
                           <AlertCircle className="w-3 h-3" />
-                          <span>MENUNGGU</span>
+                          <span>{readOnlyApproval ? 'MENUNGGU APPROVAL MANAGER' : 'MENUNGGU'}</span>
                         </span>
                       )}
                       {item.status === 'DITOLAK' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-500/20 text-rose-300 [body.light-theme_&]:bg-rose-50 [body.light-theme_&]:text-rose-800 border border-rose-500/40">
                           <X className="w-3 h-3" />
-                          <span>DITOLAK</span>
+                          <span>{readOnlyApproval ? 'DITOLAK MANAGER' : 'DITOLAK'}</span>
                         </span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       {item.status === 'MENUNGGU_PERSETUJUAN' ? (
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            onClick={() => handleApprove(item.id)}
-                            className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10px] shadow-sm flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
-                            title="Setujui dan potong langsung dari kas fisik"
-                          >
-                            <Check className="w-3 h-3" />
-                            <span>Setujui Beban</span>
-                          </button>
-                          <button
-                            onClick={() => handleReject(item.id)}
-                            className="px-2 py-1 rounded bg-rose-900/60 hover:bg-rose-800 text-rose-300 text-[10px] font-bold cursor-pointer"
-                            title="Tolak pengeluaran"
-                          >
-                            Tolak
-                          </button>
-                        </div>
+                        readOnlyApproval ? (
+                          <span className="text-[10px] font-mono text-amber-400 [body.light-theme_&]:text-amber-700 font-bold block">
+                            Menunggu Tab Manager
+                          </span>
+                        ) : (
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() => handleApprove(item.id)}
+                              className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white force-text-white font-bold text-[10px] shadow-sm flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                              title="Setujui dan potong langsung dari kas fisik"
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>Setujui Beban</span>
+                            </button>
+                            <button
+                              onClick={() => handleReject(item.id)}
+                              className="px-2 py-1 rounded bg-rose-700 hover:bg-rose-600 text-white font-bold force-text-white text-[10px] cursor-pointer transition-colors"
+                              title="Tolak pengeluaran"
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        )
                       ) : item.status === 'DISETUJUI' ? (
-                        <span className="text-[10px] font-mono text-emerald-400/90 block">
-                          Disahkan {item.approvedAt || 'Manager'}
+                        <span className="text-[10px] font-mono text-emerald-400/90 [body.light-theme_&]:text-emerald-700 block">
+                          Disahkan {item.approvedAt || approverLabel}
                         </span>
                       ) : (
-                        <span className="text-[10px] font-mono text-slate-500">
-                          Tidak disetujui
+                        <span className="text-[10px] font-mono text-rose-400/90 [body.light-theme_&]:text-rose-700">
+                          Ditolak Manager
                         </span>
                       )}
                     </td>

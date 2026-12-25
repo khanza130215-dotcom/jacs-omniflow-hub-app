@@ -432,7 +432,7 @@ export const QuickStockInput: React.FC<QuickStockInputProps> = ({
                       ref={nameInputRef}
                       type="text"
                       required
-                      placeholder="Contoh: Aqua Galon 19L Refill / Beras Ramos 5kg..."
+                      placeholder="Contoh: Minyak Goreng 2L / Beras Ramos 5kg..."
                       value={intakeName}
                       onChange={(e) => setIntakeName(e.target.value)}
                       onKeyDown={(e) => {

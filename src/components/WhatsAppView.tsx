@@ -41,20 +41,19 @@ const PLACEHOLDER_TAGS = [
 ];
 
 export const WhatsAppView: React.FC = () => {
-  // Parameters
-  const [targetPhone, setTargetPhone] = useState('6281234567890');
-  const [customerName, setCustomerName] = useState('Pangkalan Berkah Sejahtera');
-  const [invoiceAmount, setInvoiceAmount] = useState('1.450.000');
-  const [gallonsCount, setGallonsCount] = useState('45');
-  const [driverName, setDriverName] = useState('Pak Bambang (Carry B 9421 KDA)');
+  // Parameters (Zeroed / Empty by default per global sweep requirements)
+  const [targetPhone, setTargetPhone] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [invoiceAmount, setInvoiceAmount] = useState('');
+  const [gallonsCount, setGallonsCount] = useState('');
+  const [driverName, setDriverName] = useState('');
   
   // Dynamic Depo & Bank account settings (synced with Executive Manager profile & localStorage)
   const [depoName, setDepoName] = useState(() => {
-    return localStorage.getItem('wa_setting_depo_name') || getDepoProfile().name || 'JacS DepoHub Subang';
+    return localStorage.getItem('wa_setting_depo_name') || getDepoProfile().name || '';
   });
   const [bankAccount, setBankAccount] = useState(() => {
-    const prof = getDepoProfile();
-    return localStorage.getItem('wa_setting_bank_account') || `${prof.bankName} ${prof.bankAccount} (a/n ${prof.bankHolder})`;
+    return localStorage.getItem('wa_setting_bank_account') || '';
   });
 
   const [templateType, setTemplateType] = useState<'tagihan' | 'kirim' | 'galon_kosong'>('tagihan');

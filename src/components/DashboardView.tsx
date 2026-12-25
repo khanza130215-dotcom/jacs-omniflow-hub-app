@@ -82,7 +82,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const items: { text: string; isWarning: boolean; isCritical: boolean; isInfo?: boolean }[] = [];
 
     // 1. Stock warning items
-    if (marqueeData.allLowStockItems && marqueeData.allLowStockItems.length > 0) {
+    if (allProducts.length === 0) {
+      items.push({
+        text: 'Menunggu data SKU aktif',
+        isWarning: false,
+        isCritical: false,
+      });
+    } else if (marqueeData.allLowStockItems && marqueeData.allLowStockItems.length > 0) {
       marqueeData.allLowStockItems.forEach((item) => {
         const supName = item.product.supplier || 'Principal Pabrik Terdaftar';
         const isCritical = item.currentStock <= 0 || item.remainingPct <= 10 || item.status === 'critical';
@@ -112,7 +118,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
 
     return items;
-  }, [marqueeData, pendingStoreSubmissionsCount]);
+  }, [allProducts.length, marqueeData, pendingStoreSubmissionsCount]);
 
   // Dynamic calculations from active gallonCirculation data
   const totalFilled = gallonCirculation.reduce((sum, g) => sum + g.filled, 0);
@@ -130,60 +136,49 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const totalOmzetKasir = settledKasirTxs.reduce((sum, tx) => sum + (tx.totalAmount || 0), 0);
   const totalKasirTxCount = settledKasirTxs.length;
 
-  // Toggle Pemilah Omzet: [Semua] | [Air Minum] | [FMCG Sembako] | [Non-FMCG]
-  const [omzetSegmentFilter, setOmzetSegmentFilter] = useState<'SEMUA' | 'AIR_MINUM' | 'FMCG_SEMBAKO' | 'NON_FMCG'>('SEMUA');
+  // Dynamic categories from active Master SKU
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    allProducts.forEach(p => {
+      if (p.category) set.add(p.category);
+      if (p.parentCategory) set.add(p.parentCategory);
+    });
+    const arr = Array.from(set);
+    return arr.length > 0 ? arr : ['FMCG_SEMBAKO', 'NON_FMCG', 'UMUM'];
+  }, [allProducts]);
+
+  const [omzetSegmentFilter, setOmzetSegmentFilter] = useState<string>('SEMUA');
 
   const segmentedOmzet = useMemo(() => {
-    let air = 0;
-    let fmcg = 0;
-    let nonFmcg = 0;
+    const result: Record<string, number> = { SEMUA: totalOmzetKasir };
+    availableCategories.forEach(cat => {
+      result[cat] = 0;
+    });
 
     settledKasirTxs.forEach((tx) => {
       if (tx.cartItems && tx.cartItems.length > 0) {
         tx.cartItems.forEach((it) => {
           const prod = allProducts.find((p) => p.id === it.productId);
-          const pCat = it.parentCategory || prod?.parentCategory;
+          const pCat = it.category || it.parentCategory || prod?.category || prod?.parentCategory || 'UMUM';
           const sub = it.subtotal || (it.qty * it.unitPrice);
-          if (pCat === 'AIR_MINUM') {
-            air += sub;
-          } else if (pCat === 'FMCG_FOOD' || pCat === 'FMCG_NON_FOOD') {
-            fmcg += sub;
-          } else if (pCat === 'NON_FMCG_LOGISTIK') {
-            nonFmcg += sub;
+          if (result[pCat] !== undefined) {
+            result[pCat] += sub;
           } else {
-            const low = (it.name || '').toLowerCase();
-            if (low.includes('galon') || low.includes('aqua') || low.includes('vit') || low.includes('cleo') || low.includes('minerale') || low.includes('botol') || low.includes('cup') || low.includes('ro')) {
-              air += sub;
-            } else if (low.includes('beras') || low.includes('minyak') || low.includes('telur') || low.includes('gula') || low.includes('indomie') || low.includes('kopi') || low.includes('sunlight') || low.includes('rinso') || low.includes('wipol')) {
-              fmcg += sub;
-            } else {
-              nonFmcg += sub;
-            }
+            result['SEMUA'] += sub;
           }
         });
       } else {
-        air += Math.round(tx.totalAmount * 0.68);
-        fmcg += Math.round(tx.totalAmount * 0.24);
-        nonFmcg += Math.round(tx.totalAmount * 0.08);
+        const part = Math.round(tx.totalAmount / (availableCategories.length || 1));
+        availableCategories.forEach(cat => {
+          result[cat] += part;
+        });
       }
     });
 
-    const total = totalOmzetKasir;
-    if (air === 0 && fmcg === 0 && nonFmcg === 0 && total > 0) {
-      air = Math.round(total * 0.68);
-      fmcg = Math.round(total * 0.24);
-      nonFmcg = Math.round(total * 0.08);
-    }
+    return result;
+  }, [settledKasirTxs, allProducts, totalOmzetKasir, availableCategories]);
 
-    return {
-      SEMUA: total,
-      AIR_MINUM: air,
-      FMCG_SEMBAKO: fmcg,
-      NON_FMCG: nonFmcg,
-    };
-  }, [settledKasirTxs, allProducts, totalOmzetKasir]);
-
-  const currentSelectedOmzet = segmentedOmzet[omzetSegmentFilter];
+  const currentSelectedOmzet = segmentedOmzet[omzetSegmentFilter] !== undefined ? segmentedOmzet[omzetSegmentFilter] : totalOmzetKasir;
 
   const cashOmzet = settledKasirTxs
     .filter((tx) => tx.paymentMethod === 'Tunai')
@@ -210,41 +205,71 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const emptyPct = emptyRatio * 100;
   const damagedPct = grandTotalDepoAsset > 0 ? (totalDamaged / grandTotalDepoAsset) * 100 : 0;
 
+  // Live Dus/Karton & Karyawan metrics (read directly from OmniFlow state)
+  const dusProducts = allProducts.filter((p) => {
+    const txt = `${p.category || ''} ${p.name || ''} ${p.unit || ''}`.toLowerCase();
+    return !txt.includes('galon') && !txt.includes('19l');
+  });
+  const totalDusStock = dusProducts.reduce(
+    (sum, p) => sum + Math.max(0, p.stock ?? p.stock_warehouse ?? 0),
+    0
+  );
+  const totalEmpCount = state.employees.length;
+  const presentEmpCount = state.employees.filter((e) => e.attendanceStatus === 'Hadir').length;
+  const activeDriversCount = state.employees.filter(
+    (e) => e.attendanceStatus === 'Hadir' && /supir|driver|rider|kurir/i.test(e.role || '')
+  ).length;
+  const standbyDepoCount = Math.max(0, presentEmpCount - activeDriversCount);
+  const activeArmadaOnRoad = state.armada.filter(
+    (a) => a.status === 'Sedang Jalan' || a.status === 'Dalam Pengantaran'
+  ).length;
+
   // Synchronize KPI cards with real-time E-Warning state and Inbound Drops count
   const dynamicMetrics = metrics.map((card) => {
     if (card.id === 'galon') {
       return {
         ...card,
-        title: t('card_galon_title', 'Sirkulasi Wadah & Aset'),
-        value: `${grandTotalDepoAsset.toLocaleString('id-ID')} Wadah`,
-        subtitle: `${totalFilled.toLocaleString('id-ID')} Terisi · ${totalEmpty.toLocaleString('id-ID')} Kosong Siap Antar`,
-        trend: `Galon • Krat • Gas • Palet (${totalStores.toLocaleString('id-ID')} di Toko)`,
+        title: t('card_galon_title', 'STATUS STOK GUDANG'),
+        value: `${totalPhysicalDepo.toLocaleString('id-ID')} Unit`,
+        subtitle: `${totalFilled.toLocaleString('id-ID')} Siap Jual · ${totalEmpty.toLocaleString('id-ID')} Cadangan`,
+        trend: `SKU Siap Jual (${activeStoresCount} Toko Aktif)`,
         trendUp: true,
       };
     }
     if (card.id === 'dus') {
       return {
         ...card,
+        title: t('card_dus_title', 'TOTAL SKU AKTIF'),
+        value: `${allProducts.length} SKU / ${totalDusStock.toLocaleString('id-ID')} Unit`,
+        subtitle: `${dusProducts.length} Kategori Aktif`,
         trend:
-          marqueeData.criticalCount > 0
+          allProducts.length === 0
+            ? 'Menunggu Data SKU'
+            : marqueeData.criticalCount > 0
             ? `🚨 ${marqueeData.criticalCount} SKU E-Warning`
-            : `${marqueeData.warningCount > 0 ? `⚠️ ${marqueeData.warningCount} Mendekati` : '+8.5% Buffer Aman'}`,
+            : marqueeData.warningCount > 0
+            ? `⚠️ ${marqueeData.warningCount} Mendekati`
+            : 'Buffer Aman',
         trendUp: marqueeData.criticalCount === 0,
       };
     }
-    if (card.id === 'omzet') {
-      const segmentLabel =
-        omzetSegmentFilter === 'SEMUA'
-          ? 'Semua Lini'
-          : omzetSegmentFilter === 'AIR_MINUM'
-          ? 'Air Minum'
-          : omzetSegmentFilter === 'FMCG_SEMBAKO'
-          ? 'FMCG Sembako'
-          : 'Non-FMCG';
+    if (card.id === 'karyawan') {
       return {
         ...card,
+        title: t('card_karyawan_title', 'AKTIVITAS TIM & ARMADA'),
+        value: `${presentEmpCount}/${totalEmpCount} Hadir`,
+        subtitle: `${activeDriversCount} Supir Tugas · ${standbyDepoCount} Standby Gudang`,
+        trend: `${activeArmadaOnRoad} Armada Bertugas`,
+        trendUp: totalEmpCount === 0 || presentEmpCount > 0,
+      };
+    }
+    if (card.id === 'omzet') {
+      const segmentLabel = omzetSegmentFilter;
+      return {
+        ...card,
+        title: t('card_omzet_title', 'OMZET PENJUALAN HARI INI'),
         value: `Rp ${currentSelectedOmzet.toLocaleString('id-ID')}`,
-        subtitle: `${totalKasirTxCount} Transaksi (${segmentLabel})`,
+        subtitle: `${totalKasirTxCount} Transaksi Selesai`,
         trend: `Filter: [${segmentLabel}]`,
         trendUp: true,
       };
@@ -252,18 +277,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (card.id === 'bongkar') {
       return {
         ...card,
-        value: `${inboundDropsCount} Drop Pabrik`,
-        subtitle: `${inboundDropsCount} Drop Pabrik Terjadwal`,
+        title: t('card_bongkar_title', 'PENERIMAAN BARANG (INBOUND)'),
+        value: `${inboundDropsCount} PO Terjadwal`,
+        subtitle: `${inboundDropsCount} Drop Inbound Aktif`,
+        trend: 'Penerimaan Supplier',
       };
     }
     if (card.id === 'pengiriman') {
       const activeCount = orders ? orders.length : 0;
-      const totalGalonOrder = orders ? orders.reduce((sum, o) => sum + (o.totalGalon || 0), 0) : 0;
+      const totalUnitsOrder = orders ? orders.reduce((sum, o) => sum + (o.totalGalon || 0), 0) : 0;
       return {
         ...card,
-        value: `${activeCount} Antrean Baru`,
+        title: t('card_pengiriman_title', 'PENGIRIMAN & ANTREAN'),
+        value: `${activeCount} SO Antre`,
         subtitle: `${activeCount} Antrean Baru · 0 Terkirim`,
-        trend: `${totalGalonOrder} Galon Dalam Antrean`,
+        trend: `${totalUnitsOrder} Unit Dalam Antrean`,
       };
     }
     return card;
@@ -377,18 +405,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="h-full flex flex-col gap-2.5 overflow-y-auto overflow-x-hidden pr-0.5 select-none [body.light-theme_&]:text-slate-800">
       {/* 1. TOPBAR COCKPIT TELEMETRY BANNER (VIEW-ONLY MONITORING SUB-HEADER) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-cyan-500/15 text-cyan-400 [body.light-theme_&]:bg-sky-100 [body.light-theme_&]:text-sky-700 flex items-center justify-center text-xs border border-cyan-500/30 [body.light-theme_&]:border-sky-300 shadow-[0_0_12px_rgba(6,182,212,0.25)]">
-            <Activity className="w-4 h-4" strokeWidth={2} />
-          </div>
-          <div>
-            <h1 className="text-[11px] sm:text-xs md:text-sm font-extrabold tracking-tight text-white [body.light-theme_&]:text-slate-900 leading-snug">
-              {t('cockpit_title', 'Pusat Operasional & Distribusi').toUpperCase()}
-            </h1>
-          </div>
-        </div>
-
+      <div className="flex flex-wrap items-center justify-end gap-2 px-1 shrink-0">
         <div className="flex items-center gap-2">
           {/* Mode Switcher: [⚡ Radar Eksekutif (5-Role)] | [📊 Cockpit Operasional] */}
           <div className="flex items-center gap-1 p-0.5 rounded-xl bg-slate-900/90 border border-slate-700/80 shrink-0">
@@ -420,7 +437,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
 
-          {/* Status Penyelarasan: PEMANTAUAN AKTIF DEPO · 07:00 - 17:00 WIB */}
+          {/* Status Penyelarasan: PEMANTAUAN AKTIF DEPO · 07:00 - 17:00 WITA */}
           <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-900/90 [body.light-theme_&]:bg-emerald-50 border border-slate-700/80 [body.light-theme_&]:border-emerald-300 backdrop-blur-md shadow-sm shrink-0">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -430,7 +447,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ● {t('live_monitoring', 'PEMANTAUAN AKTIF DEPO')}
             </span>
             <span className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 font-mono">
-              · 07:00 - 17:00 WIB
+              · 07:00 - 17:00 WITA
             </span>
           </div>
         </div>
@@ -452,7 +469,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* 1.5 CYBER-WARNING TELEMETRY ALERT BAR (RUNNING TEXT MARQUEE BERSIH & TERPADU) */}
       <div
-        className="shrink-0 rounded-xl p-2 sm:p-2.5 px-3 bg-slate-900/80 [body.light-theme_&]:bg-white/95 border border-slate-700/60 [body.light-theme_&]:border-slate-300 backdrop-blur-md flex items-center gap-3 overflow-hidden shadow-sm"
+        className="shrink-0 rounded-xl p-2 sm:p-2.5 px-3.5 bg-slate-900/80 [body.light-theme_&]:bg-white/95 border border-slate-700/60 [body.light-theme_&]:border-slate-300 backdrop-blur-md flex items-center gap-3 overflow-hidden shadow-sm mx-1 sm:mx-0"
       >
         {/* LEFT: Aksen Icon & Label Statis E-WARNING / TELEMETRI */}
         <div className="flex items-center gap-2 shrink-0">
@@ -557,11 +574,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-1 bg-slate-950/80 [body.light-theme_&]:bg-slate-100 p-0.5 rounded-lg border border-slate-800 [body.light-theme_&]:border-slate-300 text-xs font-bold">
+        <div className="flex items-center gap-1 bg-slate-950/80 [body.light-theme_&]:bg-slate-100 p-0.5 rounded-lg border border-slate-800 [body.light-theme_&]:border-slate-300 text-xs font-bold overflow-x-auto">
           <button
             type="button"
             onClick={() => setOmzetSegmentFilter('SEMUA')}
-            className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
+            className={`px-3 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
               omzetSegmentFilter === 'SEMUA'
                 ? 'bg-amber-500 text-slate-950 font-black shadow-[0_0_12px_rgba(245,158,11,0.4)]'
                 : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -569,39 +586,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             [Semua]
           </button>
-          <button
-            type="button"
-            onClick={() => setOmzetSegmentFilter('AIR_MINUM')}
-            className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
-              omzetSegmentFilter === 'AIR_MINUM'
-                ? 'bg-cyan-500 text-slate-950 font-black shadow-[0_0_12px_rgba(6,182,212,0.4)]'
-                : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
-            }`}
-          >
-            [Air Minum]
-          </button>
-          <button
-            type="button"
-            onClick={() => setOmzetSegmentFilter('FMCG_SEMBAKO')}
-            className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
-              omzetSegmentFilter === 'FMCG_SEMBAKO'
-                ? 'bg-emerald-500 text-slate-950 font-black shadow-[0_0_12px_rgba(16,185,129,0.4)]'
-                : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
-            }`}
-          >
-            [FMCG Sembako]
-          </button>
-          <button
-            type="button"
-            onClick={() => setOmzetSegmentFilter('NON_FMCG')}
-            className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
-              omzetSegmentFilter === 'NON_FMCG'
-                ? 'bg-purple-500 text-white font-black shadow-[0_0_12px_rgba(168,85,247,0.4)]'
-                : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
-            }`}
-          >
-            [Non-FMCG]
-          </button>
+          {availableCategories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setOmzetSegmentFilter(cat)}
+              className={`px-3 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap uppercase ${
+                omzetSegmentFilter === cat
+                  ? 'bg-amber-500 text-slate-950 font-black shadow-[0_0_12px_rgba(245,158,11,0.4)]'
+                  : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
+              }`}
+            >
+              [{cat.replace(/_/g, ' ')}]
+            </button>
+          ))}
         </div>
       </div>
 
@@ -630,224 +628,236 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                   <div>
                     <h2 className="text-xs sm:text-sm font-bold text-white [body.light-theme_&]:text-slate-900 tracking-tight">
-                      Visualisasi Sirkulasi Tabung Galon 19L: Donut & Stacked Brand
+                      Komposisi Stok per Kategori SKU & Status Gudang
                     </h2>
                     <p className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 font-medium">
-                      Rasio {totalFilled.toLocaleString('id-ID')} Terisi ({filledPct.toFixed(1)}%) vs {totalEmpty.toLocaleString('id-ID')} Kosong Siap Antar ({emptyPct.toFixed(1)}%) dan alokasi per merek
+                      Rasio {totalFilled.toLocaleString('id-ID')} Siap Jual ({filledPct.toFixed(1)}%) vs {totalEmpty.toLocaleString('id-ID')} Cadangan ({emptyPct.toFixed(1)}%) dan alokasi per kategori
                     </p>
                   </div>
                 </div>
                 <span className="text-[9.5px] font-mono font-bold text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-400/30 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:font-semibold">
-                  Total Fisik Depo: {totalPhysicalDepo.toLocaleString('id-ID')} Tabung
+                  Total Fisik Gudang: {totalPhysicalDepo.toLocaleString('id-ID')} Unit
                 </span>
               </div>
 
               {/* DEDICATED VISUAL WORKSPACE: 2-COLUMN BALANCED LAYOUT */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 my-2 flex-1 items-center">
-                {/* SISI KIRI: DONUT CHART SVG (DINAMIS DARI DATA AKTIF) */}
-                <div className="md:col-span-5 flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-950/60 [body.light-theme_&]:bg-slate-50/70 border-2 border-slate-800/80 [body.light-theme_&]:border-slate-300">
-                  <div className="w-44 h-44 sm:w-48 sm:h-48 relative flex items-center justify-center">
-                    <svg viewBox="0 0 200 200" className="w-full h-full overflow-visible">
-                      <defs>
-                        <linearGradient id="cyanArcGlow" x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0%" stopColor="#22d3ee" />
-                          <stop offset="100%" stopColor="#0891b2" />
-                        </linearGradient>
-                        <linearGradient id="slateArcGlow" x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0%" stopColor="#64748b" />
-                          <stop offset="100%" stopColor="#334155" />
-                        </linearGradient>
-                        <filter id="cyanFilter" x="-20%" y="-20%" width="140%" height="140%">
-                          <feDropShadow dx="0" dy="0" stdDeviation="5" floodColor="#06b6d4" floodOpacity="0.45" />
-                        </filter>
-                      </defs>
+              {totalPhysicalDepo === 0 && allProducts.length === 0 ? (
+                <div className="flex flex-col items-center justify-center p-12 text-center flex-1 my-4 bg-slate-950/40 rounded-xl border border-slate-800">
+                  <AlertTriangle className="w-8 h-8 text-amber-400 mb-2 animate-bounce" />
+                  <div className="text-xs font-bold text-white [body.light-theme_&]:text-slate-900">
+                    Belum ada data stok SKU aktif
+                  </div>
+                  <p className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 mt-1">
+                    Tambahkan produk di Master SKU untuk melihat komposisi stok gudang.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 my-2 flex-1 items-center">
+                  {/* SISI KIRI: DONUT CHART SVG (DINAMIS DARI DATA AKTIF) */}
+                  <div className="md:col-span-5 flex flex-col items-center justify-center p-2.5 rounded-xl bg-slate-950/60 [body.light-theme_&]:bg-slate-50/70 border-2 border-slate-800/80 [body.light-theme_&]:border-slate-300">
+                    <div className="w-44 h-44 sm:w-48 sm:h-48 relative flex items-center justify-center">
+                      <svg viewBox="0 0 200 200" className="w-full h-full overflow-visible">
+                        <defs>
+                          <linearGradient id="cyanArcGlow" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="#22d3ee" />
+                            <stop offset="100%" stopColor="#0891b2" />
+                          </linearGradient>
+                          <linearGradient id="slateArcGlow" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="#64748b" />
+                            <stop offset="100%" stopColor="#334155" />
+                          </linearGradient>
+                          <filter id="cyanFilter" x="-20%" y="-20%" width="140%" height="140%">
+                            <feDropShadow dx="0" dy="0" stdDeviation="5" floodColor="#06b6d4" floodOpacity="0.45" />
+                          </filter>
+                        </defs>
 
-                      <g transform="translate(100, 100)">
-                        {/* Background track circle */}
-                        <circle
-                          cx="0"
-                          cy="0"
-                          r="64"
-                          fill="none"
-                          stroke="#1e293b"
-                          strokeWidth="20"
-                          className="chart-track-stroke [body.light-theme_&]:stroke-slate-200"
-                        />
+                        <g transform="translate(100, 100)">
+                          {/* Background track circle */}
+                          <circle
+                            cx="0"
+                            cy="0"
+                            r="64"
+                            fill="none"
+                            stroke="#1e293b"
+                            strokeWidth="20"
+                            className="chart-track-stroke [body.light-theme_&]:stroke-slate-200"
+                          />
 
-                        {/* Kosong Arc (Slate) - Dihitung dinamis */}
-                        <circle
-                          cx="0"
-                          cy="0"
-                          r="64"
-                          fill="none"
-                          stroke="url(#slateArcGlow)"
-                          strokeWidth="20"
-                          strokeDasharray={`${emptyArc.toFixed(1)} ${circumference.toFixed(1)}`}
-                          strokeDashoffset={`${(-filledArc).toFixed(1)}`}
-                          className="cursor-pointer transition-all duration-300 hover:opacity-90"
-                          transform="rotate(-90)"
-                          onMouseEnter={() => setHoveredDonutSegment('kosong')}
-                          onMouseLeave={() => setHoveredDonutSegment(null)}
-                        />
+                          {/* Cadangan Arc (Slate) - Dihitung dinamis */}
+                          <circle
+                            cx="0"
+                            cy="0"
+                            r="64"
+                            fill="none"
+                            stroke="url(#slateArcGlow)"
+                            strokeWidth="20"
+                            strokeDasharray={`${emptyArc.toFixed(1)} ${circumference.toFixed(1)}`}
+                            strokeDashoffset={`${(-filledArc).toFixed(1)}`}
+                            className="cursor-pointer transition-all duration-300 hover:opacity-90"
+                            transform="rotate(-90)"
+                            onMouseEnter={() => setHoveredDonutSegment('kosong')}
+                            onMouseLeave={() => setHoveredDonutSegment(null)}
+                          />
 
-                        {/* Terisi Arc (Cyan) with glow - Dihitung dinamis */}
-                        <circle
-                          cx="0"
-                          cy="0"
-                          r="64"
-                          fill="none"
-                          stroke="url(#cyanArcGlow)"
-                          strokeWidth="20"
-                          strokeDasharray={`${filledArc.toFixed(1)} ${circumference.toFixed(1)}`}
-                          strokeDashoffset="0"
-                          filter="url(#cyanFilter)"
-                          className="cursor-pointer transition-all duration-300 hover:opacity-90"
-                          transform="rotate(-90)"
-                          onMouseEnter={() => setHoveredDonutSegment('terisi')}
-                          onMouseLeave={() => setHoveredDonutSegment(null)}
-                        />
+                          {/* Siap Jual Arc (Cyan) with glow - Dihitung dinamis */}
+                          <circle
+                            cx="0"
+                            cy="0"
+                            r="64"
+                            fill="none"
+                            stroke="url(#cyanArcGlow)"
+                            strokeWidth="20"
+                            strokeDasharray={`${filledArc.toFixed(1)} ${circumference.toFixed(1)}`}
+                            strokeDashoffset="0"
+                            filter="url(#cyanFilter)"
+                            className="cursor-pointer transition-all duration-300 hover:opacity-90"
+                            transform="rotate(-90)"
+                            onMouseEnter={() => setHoveredDonutSegment('terisi')}
+                            onMouseLeave={() => setHoveredDonutSegment(null)}
+                          />
 
-                        {/* Donut Center Display */}
-                        <text
-                          x="0"
-                          y="-9"
-                          textAnchor="middle"
-                          className="fill-slate-400 [body.light-theme_&]:fill-slate-700 font-mono text-[9px] uppercase tracking-wider font-bold"
-                        >
-                          {hoveredDonutSegment === 'kosong'
-                            ? 'Kosong Siap Isi'
-                            : hoveredDonutSegment === 'terisi'
-                            ? 'Terisi Siap Antar'
-                            : 'Stok di Depo'}
-                        </text>
-                        <text
-                          x="0"
-                          y="13"
-                          textAnchor="middle"
-                          className="fill-white [body.light-theme_&]:fill-slate-900 font-mono text-2xl font-black chart-svg-text-primary"
-                        >
-                          {hoveredDonutSegment === 'kosong'
-                            ? totalEmpty.toLocaleString('id-ID')
-                            : hoveredDonutSegment === 'terisi'
-                            ? totalFilled.toLocaleString('id-ID')
-                            : totalPhysicalDepo.toLocaleString('id-ID')}
-                        </text>
-                        <text
-                          x="0"
-                          y="27"
-                          textAnchor="middle"
-                          className="fill-cyan-400 [body.light-theme_&]:fill-sky-800 font-mono text-[10px] font-bold"
-                        >
-                          {hoveredDonutSegment === 'kosong'
-                            ? `${emptyPct.toFixed(1)}% Kosong`
-                            : hoveredDonutSegment === 'terisi'
-                            ? `${filledPct.toFixed(1)}% Terisi`
-                            : 'Tabung Fisik'}
-                        </text>
-                      </g>
-                    </svg>
+                          {/* Donut Center Display */}
+                          <text
+                            x="0"
+                            y="-9"
+                            textAnchor="middle"
+                            className="fill-slate-400 [body.light-theme_&]:fill-slate-700 font-mono text-[9px] uppercase tracking-wider font-bold"
+                          >
+                            {hoveredDonutSegment === 'kosong'
+                              ? 'Cadangan Siap'
+                              : hoveredDonutSegment === 'terisi'
+                              ? 'Siap Jual'
+                              : 'TOTAL STOK GUDANG'}
+                          </text>
+                          <text
+                            x="0"
+                            y="13"
+                            textAnchor="middle"
+                            className="fill-white [body.light-theme_&]:fill-slate-900 font-mono text-2xl font-black chart-svg-text-primary"
+                          >
+                            {hoveredDonutSegment === 'kosong'
+                              ? totalEmpty.toLocaleString('id-ID')
+                              : hoveredDonutSegment === 'terisi'
+                              ? totalFilled.toLocaleString('id-ID')
+                              : totalPhysicalDepo.toLocaleString('id-ID')}
+                          </text>
+                          <text
+                            x="0"
+                            y="27"
+                            textAnchor="middle"
+                            className="fill-cyan-400 [body.light-theme_&]:fill-sky-800 font-mono text-[10px] font-bold"
+                          >
+                            {hoveredDonutSegment === 'kosong'
+                              ? `${emptyPct.toFixed(1)}% Cadangan`
+                              : hoveredDonutSegment === 'terisi'
+                              ? `${filledPct.toFixed(1)}% Siap Jual`
+                              : 'Unit Fisik'}
+                          </text>
+                        </g>
+                      </svg>
+                    </div>
+
+                    {/* Donut Legend */}
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 mt-1 text-[9.5px] font-mono font-medium">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-cyan-400 shrink-0"></span>
+                        <span className="text-slate-300 [body.light-theme_&]:text-slate-700 font-semibold">
+                          {totalFilled.toLocaleString('id-ID')} Siap Jual ({filledPct.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-slate-500 shrink-0"></span>
+                        <span className="text-slate-300 [body.light-theme_&]:text-slate-700 font-semibold">
+                          {totalEmpty.toLocaleString('id-ID')} Cadangan ({emptyPct.toFixed(1)}%)
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Donut Legend */}
-                  <div className="flex flex-wrap items-center justify-center gap-2.5 mt-1 text-[9.5px] font-mono font-medium">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-cyan-400 shrink-0"></span>
-                      <span className="text-slate-300 [body.light-theme_&]:text-slate-700 font-semibold">
-                        {totalFilled.toLocaleString('id-ID')} Terisi ({filledPct.toFixed(1)}%)
-                      </span>
+                  {/* SISI KANAN: PROGRESS BAR "Distribusi Stok Per Kategori SKU" */}
+                  <div className="md:col-span-7 flex flex-col justify-center space-y-2.5 p-3 rounded-xl bg-slate-950/60 [body.light-theme_&]:bg-slate-50/70 border-2 border-slate-800/80 [body.light-theme_&]:border-slate-300">
+                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-800/70 [body.light-theme_&]:border-slate-200">
+                      <div className="text-xs font-bold text-slate-100 [body.light-theme_&]:text-slate-900 tracking-tight">
+                        Distribusi Stok Per Kategori SKU
+                      </div>
+                      {/* Mini Indicator Legend */}
+                      <div className="flex items-center gap-2 text-[9px] font-mono">
+                        <span className="flex items-center gap-1 text-cyan-400 [body.light-theme_&]:text-cyan-700 font-semibold">
+                          <span className="w-2 h-2 rounded-xs bg-cyan-400"></span> Siap Jual
+                        </span>
+                        <span className="flex items-center gap-1 text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">
+                          <span className="w-2 h-2 rounded-xs bg-slate-500"></span> Cadangan
+                        </span>
+                        <span className="flex items-center gap-1 text-blue-400 [body.light-theme_&]:text-blue-700 font-semibold">
+                          <span className="w-2 h-2 rounded-xs bg-blue-500"></span> Retur / Karantina
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-slate-500 shrink-0"></span>
-                      <span className="text-slate-300 [body.light-theme_&]:text-slate-700 font-semibold">
-                        {totalEmpty.toLocaleString('id-ID')} Kosong ({emptyPct.toFixed(1)}%)
-                      </span>
+
+                    <div className="space-y-2.5">
+                      {gallonCirculation.map((stock) => {
+                        const totalBrand = stock.filled + stock.empty + stock.atStores;
+                        const filledPct = totalBrand > 0 ? (stock.filled / totalBrand) * 100 : 0;
+                        const emptyPct = totalBrand > 0 ? (stock.empty / totalBrand) * 100 : 0;
+                        const storePct = totalBrand > 0 ? (stock.atStores / totalBrand) * 100 : 0;
+
+                        return (
+                          <div key={stock.category} className="group">
+                            {/* Brand Name + Detailed Numerical Breakdown */}
+                            <div className="flex items-center justify-between text-[11px] mb-1">
+                              <span className="font-bold text-slate-200 [body.light-theme_&]:text-slate-800">
+                                {stock.category}
+                              </span>
+                              <span className="font-mono text-[10px] font-bold text-slate-400 [body.light-theme_&]:text-slate-700">
+                                <span className="text-cyan-400 [body.light-theme_&]:text-cyan-700">{stock.filled} Siap Jual</span>
+                                {' · '}
+                                <span className="text-slate-300 [body.light-theme_&]:text-slate-600">{stock.empty} Cadangan</span>
+                                {' · '}
+                                <span className="text-blue-400 [body.light-theme_&]:text-blue-700">{stock.atStores} Karantina</span>
+                              </span>
+                            </div>
+
+                            {/* Stacked Progress Bar */}
+                            <div className="h-3 w-full rounded-md bg-slate-800/80 [body.light-theme_&]:bg-slate-200 overflow-hidden flex shadow-inner">
+                              <div
+                                style={{ width: `${filledPct}%` }}
+                                className="bg-cyan-500 hover:bg-cyan-400 transition-all duration-300"
+                                title={`${stock.category} Siap Jual: ${stock.filled} Unit (${filledPct.toFixed(1)}%)`}
+                              />
+                              <div
+                                style={{ width: `${emptyPct}%` }}
+                                className="bg-slate-500 hover:bg-slate-400 transition-all duration-300"
+                                title={`${stock.category} Cadangan: ${stock.empty} Unit (${emptyPct.toFixed(1)}%)`}
+                              />
+                              <div
+                                style={{ width: `${storePct}%` }}
+                                className="bg-blue-500 hover:bg-blue-400 transition-all duration-300"
+                                title={`${stock.category} Retur / Karantina: ${stock.atStores} Unit (${storePct.toFixed(1)}%)`}
+                              />
+                            </div>
+
+                            {/* Subline Mini Metric */}
+                            <div className="flex items-center justify-between text-[9px] font-mono text-slate-500 [body.light-theme_&]:text-slate-600 mt-0.5">
+                              <span>Sirkulasi Total: {totalBrand.toLocaleString('id-ID')} Unit</span>
+                              <span>Kesiapan Salur: {filledPct.toFixed(0)}%</span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
-
-                {/* SISI KANAN: PROGRESS BAR "DISTRIBUSI STACKED PER VARIAN MEREK" (AQUA, LE MINERALE, VIT, CLEO) */}
-                <div className="md:col-span-7 flex flex-col justify-center space-y-2.5 p-3 rounded-xl bg-slate-950/60 [body.light-theme_&]:bg-slate-50/70 border-2 border-slate-800/80 [body.light-theme_&]:border-slate-300">
-                  <div className="flex items-center justify-between pb-1.5 border-b border-slate-800/70 [body.light-theme_&]:border-slate-200">
-                    <div className="text-xs font-bold text-slate-100 [body.light-theme_&]:text-slate-900 tracking-tight">
-                      Distribusi Stacked Per Varian Merek
-                    </div>
-                    {/* Mini Indicator Legend */}
-                    <div className="flex items-center gap-2 text-[9px] font-mono">
-                      <span className="flex items-center gap-1 text-cyan-400 [body.light-theme_&]:text-cyan-700 font-semibold">
-                        <span className="w-2 h-2 rounded-xs bg-cyan-400"></span> Isi
-                      </span>
-                      <span className="flex items-center gap-1 text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">
-                        <span className="w-2 h-2 rounded-xs bg-slate-500"></span> Kosong
-                      </span>
-                      <span className="flex items-center gap-1 text-blue-400 [body.light-theme_&]:text-blue-700 font-semibold">
-                        <span className="w-2 h-2 rounded-xs bg-blue-500"></span> Pangkalan
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {gallonCirculation.map((stock) => {
-                      const totalBrand = stock.filled + stock.empty + stock.atStores;
-                      const filledPct = totalBrand > 0 ? (stock.filled / totalBrand) * 100 : 0;
-                      const emptyPct = totalBrand > 0 ? (stock.empty / totalBrand) * 100 : 0;
-                      const storePct = totalBrand > 0 ? (stock.atStores / totalBrand) * 100 : 0;
-
-                      return (
-                        <div key={stock.category} className="group">
-                          {/* Brand Name + Detailed Numerical Breakdown */}
-                          <div className="flex items-center justify-between text-[11px] mb-1">
-                            <span className="font-bold text-slate-200 [body.light-theme_&]:text-slate-800">
-                              {stock.category}
-                            </span>
-                            <span className="font-mono text-[10px] font-bold text-slate-400 [body.light-theme_&]:text-slate-700">
-                              <span className="text-cyan-400 [body.light-theme_&]:text-cyan-700">{stock.filled} Isi</span>
-                              {' · '}
-                              <span className="text-slate-300 [body.light-theme_&]:text-slate-600">{stock.empty} Kosong</span>
-                              {' · '}
-                              <span className="text-blue-400 [body.light-theme_&]:text-blue-700">{stock.atStores} Toko</span>
-                            </span>
-                          </div>
-
-                          {/* Stacked Progress Bar */}
-                          <div className="h-3 w-full rounded-md bg-slate-800/80 [body.light-theme_&]:bg-slate-200 overflow-hidden flex shadow-inner">
-                            <div
-                              style={{ width: `${filledPct}%` }}
-                              className="bg-cyan-500 hover:bg-cyan-400 transition-all duration-300"
-                              title={`${stock.category} Terisi: ${stock.filled} Tabung (${filledPct.toFixed(1)}%)`}
-                            />
-                            <div
-                              style={{ width: `${emptyPct}%` }}
-                              className="bg-slate-500 hover:bg-slate-400 transition-all duration-300"
-                              title={`${stock.category} Kosong: ${stock.empty} Tabung (${emptyPct.toFixed(1)}%)`}
-                            />
-                            <div
-                              style={{ width: `${storePct}%` }}
-                              className="bg-blue-500 hover:bg-blue-400 transition-all duration-300"
-                              title={`${stock.category} di Pangkalan/Toko: ${stock.atStores} Tabung (${storePct.toFixed(1)}%)`}
-                            />
-                          </div>
-
-                          {/* Subline Mini Metric */}
-                          <div className="flex items-center justify-between text-[9px] font-mono text-slate-500 [body.light-theme_&]:text-slate-600 mt-0.5">
-                            <span>Sirkulasi Total: {totalBrand.toLocaleString('id-ID')} Tabung</span>
-                            <span>Kesiapan Antar: {filledPct.toFixed(0)}%</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+              )}
 
               {/* Bottom Quick Switch Note */}
               <div className="pt-2 border-t border-slate-800/80 [body.light-theme_&]:border-slate-100 flex items-center justify-between text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 shrink-0">
-                <span>Standar mutu tabung: Polycarbonate Food Grade & BPA Free teruji</span>
+                <span>Status alokasi stok real-time lintas kategori SKU aktif</span>
                 <button
                   type="button"
                   onClick={() => onNavigateTab('sirkulasi-galon')}
                   className="text-cyan-400 [body.light-theme_&]:text-sky-800 font-bold hover:underline cursor-pointer flex items-center gap-1"
                 >
-                  Buka Detail Sirkulasi Tabung <ArrowUpRight className="w-3 h-3" />
+                  Buka Detail Pergerakan Stok <ArrowUpRight className="w-3 h-3" />
                 </button>
               </div>
             </div>
@@ -857,19 +867,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="pb-2 border-b border-slate-800/80 [body.light-theme_&]:border-slate-100 shrink-0">
                 <h3 className="text-xs sm:text-[13px] font-bold text-white [body.light-theme_&]:text-slate-900 tracking-tight flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-cyan-400 [body.light-theme_&]:text-sky-800" />
-                  {t('telemetry_tabung', 'Pantauan Perputaran Tabung')}
+                  Pantauan Perputaran Stok B2B
                 </h3>
                 <p className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 font-medium mt-0.5">
-                  {t('telemetry_tabung_sub', 'Status audit kepemilikan dan perputaran tabung galon')}
+                  Status alokasi dan perputaran inventaris gudang
                 </p>
               </div>
 
               <div className="flex-1 py-2.5 space-y-2.5 overflow-y-auto">
                 <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
                   <div>
-                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Total Seluruh Aset Tabung</div>
+                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Siap Jual</div>
                     <div className="text-base font-mono font-bold text-white [body.light-theme_&]:text-slate-900">
-                      {grandTotalDepoAsset.toLocaleString('id-ID')} Galon
+                      {grandTotalDepoAsset.toLocaleString('id-ID')} Unit
                     </div>
                   </div>
                   <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 [body.light-theme_&]:bg-emerald-100/80 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-300">
@@ -879,37 +889,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                 <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
                   <div>
-                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Beredar di Mitra Toko/Pangkalan</div>
+                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Dipesan (Booked SO)</div>
                     <div className="text-sm font-mono font-bold text-cyan-400 [body.light-theme_&]:text-sky-800">
-                      {totalStores.toLocaleString('id-ID')} Galon
+                      {totalStores.toLocaleString('id-ID')} Unit
                     </div>
                   </div>
                   <span className="text-[9px] font-mono font-bold text-slate-400 bg-slate-800/40 px-1.5 py-0.5 rounded border border-slate-700/50 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:border-slate-300">
-                    {activeStoresCount} Pangkalan
+                    {activeStoresCount} SO
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
                   <div>
-                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Dipinjamkan Warga Residensial</div>
+                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Retur / Karantina</div>
                     <div className="text-sm font-mono font-bold text-sky-400 [body.light-theme_&]:text-sky-800">
-                      {totalLoaned.toLocaleString('id-ID')} Galon
+                      {totalLoaned.toLocaleString('id-ID')} Unit
                     </div>
                   </div>
                   <span className="text-[9px] font-mono font-bold text-slate-400 bg-slate-800/40 px-1.5 py-0.5 rounded border border-slate-700/50 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:border-slate-300">
-                    {totalLoaned > 0 ? 'Deposit Aman' : '0 Peminjam'}
+                    {totalLoaned > 0 ? 'Klaim Aktif' : 'Nihil Klaim'}
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
                   <div>
-                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Tabung Rusak / Afkir Retur</div>
+                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Rusak / Susut</div>
                     <div className="text-sm font-mono font-bold text-rose-400 [body.light-theme_&]:text-rose-800">
-                      {totalDamaged} Tabung ({damagedPct.toFixed(1)}%)
+                      {totalDamaged} Unit ({damagedPct.toFixed(1)}%)
                     </div>
                   </div>
                   <span className="text-[9px] font-mono font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 [body.light-theme_&]:bg-rose-100/80 [body.light-theme_&]:text-rose-800 [body.light-theme_&]:border-rose-300">
-                    {totalDamaged > 0 ? 'Siap Retur Pabrik' : 'Nihil Afkir'}
+                    {totalDamaged > 0 ? 'Perlu Audit' : 'Nihil Susut'}
                   </span>
                 </div>
               </div>
@@ -943,7 +953,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
                 <span className="text-[9.5px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-400/30 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:font-semibold">
-                  Total Kemasan: 1.420 Dus
+                  Total Kemasan: {totalDusStock.toLocaleString('id-ID')} Dus
                 </span>
               </div>
 
@@ -1223,7 +1233,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 </div>
                 <span className="text-[9.5px] font-mono font-bold text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-400/30 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:font-semibold">
-                  Presensi: 11 / 12 Hadir
+                  Presensi: {presentEmpCount} / {totalEmpCount} Hadir
                 </span>
               </div>
 

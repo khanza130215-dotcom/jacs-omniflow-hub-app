@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ActiveMenu, ProductMasterItem } from '../types';
 import { useLanguage } from '../utils/i18n';
 import { UserRole } from '../utils/rbac';
+import { OMNIFLOW_FEATURE_FLAGS } from '../config/featureFlags';
 import {
   Sun,
   Moon,
@@ -46,10 +47,18 @@ const getFeatureProfileInfo = (menu: ActiveMenu): FeatureProfileInfo => {
         name: 'Katalog SKU & Inventarisasi',
         gradient: 'from-violet-600 to-purple-600',
       };
+    case 'finance-akuntansi':
+      return {
+        initials: 'FIN',
+        name: 'Finance & Akuntansi',
+        gradient: 'from-emerald-600 to-cyan-600',
+      };
     case 'kasir':
       return {
-        initials: 'SOK',
-        name: 'Sales Order & Kasir Hub B2B PRO',
+        initials: OMNIFLOW_FEATURE_FLAGS.enablePOS ? 'SOK' : 'AR',
+        name: OMNIFLOW_FEATURE_FLAGS.enablePOS
+          ? 'Sales Order & Kasir Hub B2B PRO'
+          : 'Penagihan & Piutang B2B',
         gradient: 'from-emerald-600 to-teal-600',
       };
     case 'sirkulasi-galon':
@@ -139,6 +148,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleTheme,
   isSidebarCollapsed = false,
   onToggleSidebar,
+  products = [],
 }) => {
   const { language, setLanguage, t } = useLanguage();
   const [currentTime, setCurrentTime] = useState<string>('');
@@ -234,10 +244,25 @@ export const Header: React.FC<HeaderProps> = ({
         };
       case 'kasir':
         return {
-          title: t('kasir_title', 'Sales Order & Kasir Hub B2B PRO'),
-          desc: t('kasir_desc', 'Pencatatan Transaksi Tunai, Transfer Bank, QRIS, dan PPN Otomatis'),
+          title: t(
+            'kasir_title',
+            OMNIFLOW_FEATURE_FLAGS.enablePOS
+              ? 'Sales Order & Kasir Hub B2B PRO'
+              : 'Penagihan & Piutang B2B (AR & Settlement)'
+          ),
+          desc: t(
+            'kasir_desc',
+            OMNIFLOW_FEATURE_FLAGS.enablePOS
+              ? 'Pencatatan Transaksi Tunai, Transfer Bank, QRIS, dan PPN Otomatis'
+              : 'Pencatatan Penagihan Nota B2B, Settlement Rekening & Pelunasan Piutang'
+          ),
         };
-      case 'piutang':
+      case 'finance-akuntansi':
+      return {
+        title: t('finance_title', 'Finance & Akuntansi'),
+        desc: t('finance_desc', 'Treasury, Jurnal Umum & COA, Hutang (AP) & Piutang (AR), Laporan Keuangan & Tutup Buku'),
+      };
+    case 'piutang':
         return {
           title: t('piutang_title', 'Buku Piutang & Tempo'),
           desc: t('piutang_desc', 'Buku Piutang Pangkalan / Toko Langganan & Monitoring Batas Kredit Galon'),
@@ -286,10 +311,10 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header
       id="jacs-header"
-      className="h-13 px-3 sm:px-4 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-xl flex items-center justify-between sticky top-0 z-30 shrink-0 [body.light-theme_&]:bg-white/95 [body.light-theme_&]:border-slate-200 shadow-sm"
+      className="h-14 px-3 sm:px-4 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-xl flex items-center justify-between gap-2 min-w-0 overflow-hidden sticky top-0 z-30 shrink-0 [body.light-theme_&]:bg-white/95 [body.light-theme_&]:border-slate-200 shadow-sm"
     >
       {/* KIRI: TOGGLE SIDEBAR + LOGO RAIL + JUDUL TUNGGAL PROPORSI / TIDAK BERTUMPUK */}
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center gap-2.5 min-w-0 flex-1">
         {onToggleSidebar && (
           <button
             id="btn-toggle-sidebar"
@@ -314,14 +339,36 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Judul Tunggal Bersih & Proporsional */}
-        <h2 className="text-[11px] sm:text-xs md:text-sm font-extrabold text-slate-100 [body.light-theme_&]:text-slate-900 tracking-tight leading-snug">
-          {pageInfo.title}
-        </h2>
+        {/* Judul White-Label & Subjudul Pusat Operasional */}
+        <div className="flex flex-col min-w-0">
+          <h2 className="text-[11px] sm:text-xs md:text-sm font-black text-white [body.light-theme_&]:text-slate-900 tracking-tight leading-tight truncate">
+            {(() => {
+              try {
+                const saved = localStorage.getItem('jacs_depo_profile');
+                if (saved) {
+                  const p = JSON.parse(saved);
+                  if (p?.name) return p.name;
+                }
+              } catch {}
+              return 'PT CAKRAWALA HALILINTAR';
+            })()}
+          </h2>
+          <p className="text-[9.5px] text-cyan-400 [body.light-theme_&]:text-cyan-700 font-bold uppercase tracking-wider truncate">
+            Pusat Operasional &amp; Distribusi
+          </p>
+        </div>
       </div>
 
       {/* KANAN: JAM WITA, SWITCH TEMA, TOGGLE BAHASA, DAN PROFIL DINAMIS DI SUDUT PALING KANAN */}
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        {/* Simulation Mode Active Status Banner if simulation active */}
+        {(localStorage.getItem('omni_data_mode') === 'SIMULATION' || (products && products.length > 0)) && (
+          <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-[10px] font-mono font-bold text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.35)] animate-pulse shrink-0" title="Aplikasi sedang dalam Mode Simulasi / Data Dummy. Kembalikan ke Mode Riil Kosong di Super Admin sebelum serah terima.">
+            <span className="w-2 h-2 rounded-full bg-amber-400" />
+            <span>MODE: SIMULASI / DUMMY</span>
+          </div>
+        )}
+
         {/* 1. Jam Ringkas Digital ("00:48 WITA") */}
         <div
           id="header-clock"

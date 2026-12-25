@@ -63,6 +63,8 @@ import {
 import { resetReceiptCounters } from '../../utils/receiptCounter';
 import { useOmniFlow } from '../../context/OmniFlowContext';
 import { getManagerPin, setManagerPin } from '../ManagerPinModal';
+import { DbProductsImportPanel } from '../shared/DbProductsImportPanel';
+import { SuperAdmin21AgentSimulatorPanel } from './SuperAdmin21AgentSimulatorPanel';
 
 interface SuperAdminDashboardProps {
   onLockSession: () => void;
@@ -717,7 +719,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
       dispatch({
         type: 'RESET_OPERATIONAL_DATA',
-        payload: { preserveMasterSku: resetStockOption === 'preserve_master_zero_stock' },
+        payload: { preserveMasterSku: false },
       });
 
       // Perbarui versi state penyimpanan agar browser merender tampilan yang benar-benar bersih (Fresh State)
@@ -1762,6 +1764,17 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 </div>
               </div>
             </div>
+
+            <DbProductsImportPanel
+              roleLabel="Super Admin Console"
+              products={state.products}
+              onApplyProductsUpdate={(nextProducts) =>
+                dispatch({ type: 'SET_PRODUCTS', payload: nextProducts })
+              }
+              onNotify={showToast}
+            />
+
+            <SuperAdmin21AgentSimulatorPanel onNotify={showToast} />
           </div>
         )}
 

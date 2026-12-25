@@ -235,16 +235,16 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
   const [receiverStaff, setReceiverStaff] = useState('Joko Prabowo (Kepala Gudang)');
   const [checkerStaff, setCheckerStaff] = useState('Agus Santoso (Checker Gudang)');
   const [emptyGallonsExchanged, setEmptyGallonsExchanged] = useState<number>(350);
-  const [emptyGallonNotes, setEmptyGallonNotes] = useState('Tukar 1:1 Sesuai DO Pabrik (350 tabung kosong depo dibawa balik truk)');
+  const [emptyGallonNotes, setEmptyGallonNotes] = useState('Tukar 1:1 Sesuai DO Pabrik (350 dus kemasan depo dibawa balik truk)');
   const [receiptItems, setReceiptItems] = useState<(FactoryDeliveryReceiptItem & { defectReason?: string })[]>([
     {
       productId: 'PRD-01',
-      productName: 'Aqua Galon 19L Segel QR Code',
+      productName: 'Minyak Goreng Sunco 2L Segel QR Code',
       totalReceived: 350,
       goodCondition: 348,
       damagedCondition: 2,
-      unit: 'Tabung',
-      defectReason: 'Leher galon bocor mikro & rembes segel pabrik',
+      unit: 'Dus',
+      defectReason: 'Tutup botol rembes mikro & rusak seal kemasan',
     },
     {
       productId: 'PRD-06',
@@ -1371,7 +1371,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
                             ref={nameInputRef}
                             type="text"
                             required
-                            placeholder="Contoh: Aqua Galon 19L Refill / Beras Ramos 5kg..."
+                            placeholder="Contoh: Minyak Goreng 2L / Beras Ramos 5kg..."
                             value={intakeName}
                             onChange={(e) => setIntakeName(e.target.value)}
                             onKeyDown={(e) => {

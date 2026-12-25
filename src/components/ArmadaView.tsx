@@ -1,5 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArmadaItem, DispatchAssignment, OrderItem } from '../types';
+import { useOmniFlow } from '../context/OmniFlowContext';
+import {
+  checkFleetDocumentCompliance,
+  computeFleetCostToServeAndOtif,
+  DIST_FLEET_MANIFESTS_UPDATED_EVENT,
+  DistFleetManifest,
+  FLEET_DELIVERY_ZONES,
+  getCachedFleetManifestsSync,
+  getVehicleDeliveryZone,
+  getVehicleMaxVolumeM3,
+  loadFleetManifests,
+  recordFleetAuditLog,
+  TRIP_LIFECYCLE_STEPS,
+} from '../services/fleetManifestStore';
 
 interface ArmadaViewProps {
   armadaList: ArmadaItem[];
@@ -69,10 +83,29 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
   onUpdateDispatchAssignment,
   orders = [],
 }) => {
+  const { state } = useOmniFlow();
   const [filterType, setFilterType] = useState<'Semua' | 'Mobil' | 'Viar'>('Semua');
   const [statusFilter, setStatusFilter] = useState<'Semua' | 'Siap Muat' | 'Dalam Pengantaran' | 'Selesai Rute' | 'Servis'>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [fleetManifests, setFleetManifests] = useState<DistFleetManifest[]>(() =>
+    getCachedFleetManifestsSync()
+  );
+
+  useEffect(() => {
+    let active = true;
+    loadFleetManifests().then((rows) => {
+      if (active) setFleetManifests(rows);
+    });
+    const onUpdated = () => {
+      setFleetManifests(getCachedFleetManifestsSync());
+    };
+    window.addEventListener(DIST_FLEET_MANIFESTS_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(DIST_FLEET_MANIFESTS_UPDATED_EVENT, onUpdated);
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -86,6 +119,11 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
   const [newDriverName, setNewDriverName] = useState('');
   const [newCapacityKoli, setNewCapacityKoli] = useState<number>(25); // default 25 Koli untuk Viar
   const [newMaxWeightKg, setNewMaxWeightKg] = useState<number>(500); // 500 kg untuk Viar
+  const [newMaxVolumeM3, setNewMaxVolumeM3] = useState<number>(1.8);
+  const [newDeliveryZone, setNewDeliveryZone] = useState<string>(FLEET_DELIVERY_ZONES[4]);
+  const [newOperatingWindow, setNewOperatingWindow] = useState<string>('07:00 - 17:00 WIB');
+  const [newStnkExpiry, setNewStnkExpiry] = useState<string>('2028-06-30');
+  const [newKirExpiry, setNewKirExpiry] = useState<string>('2027-12-31');
   const [newCurrentRoute, setNewCurrentRoute] = useState('Rute Pemukiman & Gang Toko Kelontong');
   const [newStatus, setNewStatus] = useState<ArmadaItem['status']>('Siap Muat');
 
@@ -104,18 +142,26 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
     if (type === 'Motor Roda Tiga / Viar') {
       setNewCapacityKoli(25);
       setNewMaxWeightKg(500);
+      setNewMaxVolumeM3(1.8);
+      setNewDeliveryZone(FLEET_DELIVERY_ZONES[4]);
       setNewCurrentRoute('Rute Pemukiman & Gang Toko Kelontong');
     } else if (type === 'Suzuki Carry Pickup') {
       setNewCapacityKoli(100);
       setNewMaxWeightKg(1000);
+      setNewMaxVolumeM3(4.5);
+      setNewDeliveryZone(FLEET_DELIVERY_ZONES[0]);
       setNewCurrentRoute('Rute Wilayah Barat & Ruko Boulevard');
     } else if (type === 'Daihatsu Gran Max') {
       setNewCapacityKoli(150);
       setNewMaxWeightKg(1250);
+      setNewMaxVolumeM3(6.2);
+      setNewDeliveryZone(FLEET_DELIVERY_ZONES[1]);
       setNewCurrentRoute('Rute Wilayah Timur & Pasar Induk');
     } else if (type === 'Truk Mitsubishi Canter') {
       setNewCapacityKoli(320);
       setNewMaxWeightKg(3500);
+      setNewMaxVolumeM3(14.0);
+      setNewDeliveryZone(FLEET_DELIVERY_ZONES[3]);
       setNewCurrentRoute('Drop Pabrik Curah & Pangkalan Besar');
     }
   };
@@ -139,6 +185,12 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
       capacityGalon: Number(newCapacityKoli) || 25,
       capacityKoli: Number(newCapacityKoli) || 25,
       maxWeightKg: Number(newMaxWeightKg) || 500,
+      maxVolumeM3: Number(newMaxVolumeM3) || 1.8,
+      deliveryZone: newDeliveryZone,
+      operatingWindow: newOperatingWindow.trim() || '07:00 - 17:00 WIB',
+      stnkExpiry: newStnkExpiry || undefined,
+      kirExpiry: newKirExpiry || undefined,
+      tripStatus: newStatus === 'Dalam Pengantaran' ? 'Departed' : newStatus === 'Selesai Rute' ? 'Completed' : 'Loading',
       currentLoad: 0,
       currentLoadKoli: 0,
       emptyGallonLoad: 0,
@@ -156,6 +208,7 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
     setNewDriverName('');
     setNewCapacityKoli(25);
     setNewMaxWeightKg(500);
+    setNewMaxVolumeM3(1.8);
   };
 
   const handleOpenLoadModal = (item: ArmadaItem) => {
@@ -183,6 +236,18 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
       computedStatus = clampedLoad > 0 ? 'Dalam Pengantaran' : 'Siap Muat';
     }
 
+    const compliance = checkFleetDocumentCompliance(editingLoadItem, state.employees);
+    if (compliance.isLocked && (computedStatus === 'Dalam Pengantaran' || clampedLoad > 0)) {
+      showToast(`⛔ Penugasan dikunci: ${compliance.lockReasons.join(' • ')}`);
+      void recordFleetAuditLog({
+        actor: 'Armada Manager',
+        action: 'BLOCKED_EXPIRED_DOCUMENT_LOAD',
+        targetId: editingLoadItem.id,
+        details: `Pemakaian armada ${editingLoadItem.plateNumber} diblokir: ${compliance.lockReasons.join('; ')}`,
+      });
+      return;
+    }
+
     const updated: ArmadaItem = {
       ...editingLoadItem,
       capacityKoli: maxCap,
@@ -190,6 +255,12 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
       currentLoadKoli: clampedLoad,
       emptyGallonLoad: clampedEmpty,
       status: computedStatus,
+      tripStatus:
+        computedStatus === 'Dalam Pengantaran'
+          ? 'Departed'
+          : computedStatus === 'Selesai Rute'
+          ? 'Completed'
+          : 'Loading',
     };
 
     if (onUpdateArmada) {
@@ -308,6 +379,10 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
     (acc, a) => acc + (a.currentLoadKoli ?? a.currentLoad ?? 0),
     0
   );
+  const fleetKpi = computeFleetCostToServeAndOtif(fleetManifests);
+  const lockedFleetCount = armadaList.filter(
+    (a) => checkFleetDocumentCompliance(a, state.employees).isLocked
+  ).length;
 
   // Helper untuk membuat daftar multi-drop toko tujuan serah terima manifest
   const getMultiDropStops = (item: ArmadaItem): MultiDropStoreStop[] => {
@@ -408,7 +483,7 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
       },
       {
         id: 'STOP-03',
-        name: 'Agen Galon Barokah Jaya',
+        name: 'Toko Grosir Barokah Jaya',
         ownerName: 'Bpk. Ahmad Fauzi',
         phone: '0857-4433-2211',
         address: 'Jl. Veteran Utara No. 45, Samping Alfamidi',
@@ -588,6 +663,34 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
         </div>
       </div>
 
+      {/* Fleet Compliance, OTIF & Cost-to-Serve Telemetry Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
+        <div className="px-2.5 py-1.5 rounded-lg bg-slate-900/70 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between text-[10px]">
+          <span className="text-slate-400 font-bold">Kepatuhan STNK/KIR/SIM:</span>
+          <span className={`font-black ${lockedFleetCount > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+            {lockedFleetCount > 0 ? `⛔ ${lockedFleetCount} Unit Terkunci` : '✓ 100% Layak Jalan'}
+          </span>
+        </div>
+        <div className="px-2.5 py-1.5 rounded-lg bg-slate-900/70 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between text-[10px]">
+          <span className="text-slate-400 font-bold">OTIF Pengiriman:</span>
+          <span className="font-mono font-black text-emerald-400 [body.light-theme_&]:text-emerald-700">
+            {fleetKpi.otifPercent}% ({fleetKpi.otifPassedCount}/{fleetKpi.totalManifests} Trip)
+          </span>
+        </div>
+        <div className="px-2.5 py-1.5 rounded-lg bg-slate-900/70 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between text-[10px]">
+          <span className="text-slate-400 font-bold">Cost-to-Serve / DO:</span>
+          <span className="font-mono font-black text-amber-300 [body.light-theme_&]:text-amber-700">
+            Rp {fleetKpi.avgCostToServePerDo.toLocaleString('id-ID')}
+          </span>
+        </div>
+        <div className="px-2.5 py-1.5 rounded-lg bg-slate-900/70 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between text-[10px]">
+          <span className="text-slate-400 font-bold">Total Biaya Trip + Kru:</span>
+          <span className="font-mono font-black text-cyan-300 [body.light-theme_&]:text-cyan-700">
+            Rp {fleetKpi.totalTripCost.toLocaleString('id-ID')}
+          </span>
+        </div>
+      </div>
+
       {/* Search & Status Filters Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 flex-1 min-w-[260px]">
@@ -595,7 +698,7 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
             <i className="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
             <input
               type="text"
-              placeholder="Cari plat nomor, supir/rider, atau rute..."
+              placeholder="Cari plat nomor, supir/rider, atau zona..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 text-slate-200 [body.light-theme_&]:text-slate-800 placeholder-slate-500 focus:outline-none focus:border-amber-400"
@@ -635,9 +738,19 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
           
           const loadData = getVehicleLoadData(item);
           const normalizedStatus = normalizeArmadaStatus(item.status);
+          const compliance = checkFleetDocumentCompliance(item, state.employees);
+          const maxVolM3 = getVehicleMaxVolumeM3(item);
+          const estVolM3 = Number((loadData.effectiveLoadKoli * 0.042).toFixed(2));
+          const deliveryZone = getVehicleDeliveryZone(item);
+          const activeManifest = fleetManifests.find((m) => m.vehicle_id === item.id);
+          const tripStep = activeManifest?.trip_status || item.tripStatus || (
+            normalizedStatus === 'Dalam Pengantaran' ? 'Departed' : normalizedStatus === 'Selesai Rute' ? 'Completed' : 'Loading'
+          );
 
           const statusGlowClass =
-            normalizedStatus === 'Dalam Pengantaran'
+            compliance.isLocked
+              ? 'border-2 border-rose-500/70 shadow-[0_0_16px_rgba(244,63,94,0.2)] bg-rose-950/20 [body.light-theme_&]:bg-rose-50/40'
+              : normalizedStatus === 'Dalam Pengantaran'
               ? 'border-2 border-slate-700/60 shadow-sm transition-all duration-300 hover:border-cyan-400 hover:shadow-[0_0_20px_rgba(6,182,212,0.45)] bg-cyan-950/15 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:hover:border-cyan-500'
               : normalizedStatus === 'Siap Muat'
               ? 'border-2 border-slate-700/60 shadow-sm transition-all duration-300 hover:border-emerald-400 hover:shadow-[0_0_20px_rgba(52,211,153,0.45)] bg-emerald-950/15 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:hover:border-emerald-500'
@@ -660,12 +773,14 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
               className={`glass-panel rounded-xl p-3 flex flex-col justify-between transition-all ${statusGlowClass}`}
             >
               <div>
-                {/* Header Kartu: Plat Nomor, Jenis Kendaraan, Batas Beban Kg/Ton, & Status Jalan */}
-                <div className="flex items-start justify-between pb-2 mb-2 border-b border-slate-800/80 [body.light-theme_&]:border-slate-200">
+                {/* Header Kartu: Plat Nomor, Jenis Kendaraan, Batas Beban Kg/Ton & Volume m³ */}
+                <div className="flex items-start justify-between pb-2 mb-2 border-b border-slate-800/80 [body.light-theme_&]:border-slate-200 gap-2">
                   <div className="flex items-center gap-2">
                     <div
                       className={`w-9 h-9 rounded-lg flex items-center justify-center text-sm border shrink-0 ${
-                        isViar
+                        compliance.isLocked
+                          ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                          : isViar
                           ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40 [body.light-theme_&]:text-emerald-700 [body.light-theme_&]:bg-emerald-100'
                           : 'bg-amber-500/15 text-amber-400 border-amber-500/30 [body.light-theme_&]:text-amber-700 [body.light-theme_&]:bg-amber-100'
                       }`}
@@ -677,15 +792,18 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
                         <span className="text-xs font-black text-white [body.light-theme_&]:text-slate-900 font-mono tracking-wide">
                           {item.plateNumber}
                         </span>
-                        {isViar && (
-                          <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-emerald-500/25 text-emerald-300 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-900 border border-emerald-500/40">
-                            🛵 Motor Roda 3 Viar
+                        {compliance.isLocked ? (
+                          <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-300 border border-rose-500/50">
+                            ⛔ LOCKED: Dokumen Kedaluwarsa
+                          </span>
+                        ) : (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800 border border-emerald-500/30">
+                            ✓ STNK/KIR/SIM Aktif
                           </span>
                         )}
-                        {/* Batas Kapasitas Beban Berat Kg / Ton pada Kartu Armada */}
                         <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-900 border border-amber-500/30 flex items-center gap-1">
                           <i className="fa-solid fa-weight-hanging text-[8px]"></i>
-                          Beban Maks: {loadData.weightInfo.tonText}
+                          {loadData.weightInfo.kg.toLocaleString('id-ID')} Kg • {maxVolM3} m³
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-500 font-medium">
@@ -694,8 +812,8 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Status Jalan Armada: "Siap Muat", "Dalam Pengantaran", "Selesai Rute", atau "Servis" */}
-                  <div className="flex items-center gap-1.5">
+                  {/* Status Jalan Armada & Trip Lifecycle */}
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {item.status === 'Servis' ? (
                       <div className="flex items-center gap-1">
                         <span className="px-2 py-0.5 rounded text-[9.5px] font-black bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1 shadow-xs">
@@ -714,17 +832,17 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
                     ) : normalizedStatus === 'Dalam Pengantaran' ? (
                       <span className="px-2 py-0.5 rounded text-[9.5px] font-black bg-sky-500/20 text-sky-300 border border-sky-500/40 flex items-center gap-1 shadow-xs">
                         <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
-                        <span>🚚 Dalam Pengantaran</span>
+                        <span>🚚 {tripStep}</span>
                       </span>
                     ) : normalizedStatus === 'Selesai Rute' ? (
                       <span className="px-2 py-0.5 rounded text-[9.5px] font-black bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 flex items-center gap-1 shadow-xs">
                         <i className="fa-solid fa-flag-checkered text-indigo-400"></i>
-                        <span>🏁 Selesai Rute</span>
+                        <span>🏁 Completed</span>
                       </span>
                     ) : (
                       <span className="px-2 py-0.5 rounded text-[9.5px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1 shadow-xs">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                        <span>✅ Siap Muat</span>
+                        <span>✅ {tripStep}</span>
                       </span>
                     )}
 
@@ -741,11 +859,18 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
                   </div>
                 </div>
 
-                {/* Info Driver & Rute */}
+                {/* Lock Alert Banner jika STNK/KIR/SIM Kedaluwarsa */}
+                {compliance.isLocked && (
+                  <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-rose-950/60 [body.light-theme_&]:bg-rose-100 border border-rose-500/50 text-[10px] text-rose-200 [body.light-theme_&]:text-rose-900 font-bold">
+                    ⛔ Kunci Otomatis Aktif: {compliance.lockReasons.join(' • ')}
+                  </div>
+                )}
+
+                {/* Info Driver, Zona Armada & Kepatuhan Dokumen */}
                 <div className="space-y-1.5 text-[11px]">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-400 [body.light-theme_&]:text-slate-500">
-                      {isViar ? 'Rider Viar Penanggung Jawab:' : 'Supir Penanggung Jawab:'}
+                      {isViar ? 'Rider Viar:' : 'Supir Penanggung Jawab:'}
                     </span>
                     <span className="font-bold text-slate-200 [body.light-theme_&]:text-slate-800 flex items-center gap-1">
                       <i className={isViar ? 'fa-solid fa-id-badge text-emerald-400 text-[10px]' : 'fa-solid fa-user text-amber-400 text-[10px]'}></i>
@@ -753,22 +878,62 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-400 [body.light-theme_&]:text-slate-500">Rute Multi-Drop:</span>
-                    <span className="font-medium text-cyan-400 [body.light-theme_&]:text-cyan-700 text-right truncate max-w-[220px]" title={item.currentRoute}>
-                      {item.currentRoute}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400 [body.light-theme_&]:text-slate-500 shrink-0">Zona Pengiriman Armada:</span>
+                    <span className="font-bold text-indigo-300 [body.light-theme_&]:text-indigo-700 text-right truncate max-w-[230px]" title={deliveryZone}>
+                      {deliveryZone}
                     </span>
                   </div>
 
-                  {/* Indikator Muatan Koli / Karton & Persentase Keterisian Berdasarkan Pesanan Toko */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400 [body.light-theme_&]:text-slate-500 shrink-0">Jam Operasional / Rute:</span>
+                    <span className="font-medium text-cyan-400 [body.light-theme_&]:text-cyan-700 text-right truncate max-w-[230px]" title={item.currentRoute}>
+                      {item.operatingWindow || '07:00 - 17:00 WIB'} • {item.currentRoute}
+                    </span>
+                  </div>
+
+                  {/* STNK / KIR / SIM Expiry Strip */}
+                  <div className="grid grid-cols-3 gap-1 text-[9.5px] pt-0.5">
+                    <div className={`px-1.5 py-0.5 rounded border text-center font-mono ${compliance.stnk.status === 'EXPIRED' ? 'bg-rose-500/20 border-rose-500/40 text-rose-300 font-bold' : 'bg-slate-900/60 [body.light-theme_&]:bg-slate-100 border-slate-800 [body.light-theme_&]:border-slate-200 text-slate-300 [body.light-theme_&]:text-slate-700'}`}>
+                      STNK: {item.stnkExpiry || '-'}
+                    </div>
+                    <div className={`px-1.5 py-0.5 rounded border text-center font-mono ${compliance.kir.status === 'EXPIRED' ? 'bg-rose-500/20 border-rose-500/40 text-rose-300 font-bold' : 'bg-slate-900/60 [body.light-theme_&]:bg-slate-100 border-slate-800 [body.light-theme_&]:border-slate-200 text-slate-300 [body.light-theme_&]:text-slate-700'}`}>
+                      KIR: {item.kirExpiry || '-'}
+                    </div>
+                    <div className={`px-1.5 py-0.5 rounded border text-center font-mono ${compliance.sim.status === 'EXPIRED' ? 'bg-rose-500/20 border-rose-500/40 text-rose-300 font-bold' : 'bg-slate-900/60 [body.light-theme_&]:bg-slate-100 border-slate-800 [body.light-theme_&]:border-slate-200 text-slate-300 [body.light-theme_&]:text-slate-700'}`}>
+                      SIM: {compliance.matchedDriver?.driverLicenseExpiry || '-'}
+                    </div>
+                  </div>
+
+                  {/* Trip Lifecycle Stepper Mini */}
+                  <div className="flex items-center gap-0.5 pt-0.5">
+                    {TRIP_LIFECYCLE_STEPS.map((st, idx) => {
+                      const activeIdx = TRIP_LIFECYCLE_STEPS.indexOf(tripStep);
+                      const passed = idx <= activeIdx;
+                      return (
+                        <div
+                          key={st}
+                          className={`flex-1 py-0.5 text-center rounded text-[8.5px] font-bold border ${
+                            passed
+                              ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-200 [body.light-theme_&]:bg-cyan-100 [body.light-theme_&]:text-cyan-900'
+                              : 'bg-slate-900/40 border-slate-800/70 text-slate-500 [body.light-theme_&]:bg-slate-100'
+                          }`}
+                        >
+                          {st}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Indikator Muatan Koli, Berat Kg & Volume m³ */}
                   <div className={`pt-1 bg-slate-950/40 [body.light-theme_&]:bg-slate-100/70 p-2 rounded-lg border border-slate-800/80 [body.light-theme_&]:border-slate-200 transition-all duration-300 ${progressBarHoverGlow}`}>
                     <div className="flex justify-between items-center text-[10px] mb-1 font-bold">
                       <span className="text-slate-300 [body.light-theme_&]:text-slate-700 flex items-center gap-1">
                         <i className="fa-solid fa-boxes-packing text-cyan-400"></i>
-                        <span>Muatan Koli / Karton (Kapasitas: {loadData.capacityKoli} Koli):</span>
+                        <span>Kapasitas 3D (Koli · Kg · m³):</span>
                       </span>
                       <span className="text-white [body.light-theme_&]:text-slate-900 font-mono">
-                        {loadData.effectiveLoadKoli} / {loadData.capacityKoli} Koli ({loadData.loadPercent}%)
+                        {loadData.effectiveLoadKoli}/{loadData.capacityKoli} Koli ({loadData.loadPercent}%)
                       </span>
                     </div>
 
@@ -790,11 +955,17 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
 
                     <div className="flex justify-between items-center text-[9px] text-slate-400 [body.light-theme_&]:text-slate-500 mt-1.5 flex-wrap gap-1">
                       <span>
-                        Beban Terisi: <strong className="text-slate-200 [body.light-theme_&]:text-slate-700">~{loadData.estimatedWeightKg.toLocaleString('id-ID')} Kg</strong> / Batas Maks {loadData.weightInfo.tonText}
+                        Berat: <strong className="text-slate-200 [body.light-theme_&]:text-slate-700">{loadData.estimatedWeightKg.toLocaleString('id-ID')}/{loadData.weightInfo.kg.toLocaleString('id-ID')} Kg</strong> • Vol: <strong className="text-slate-200 [body.light-theme_&]:text-slate-700">{estVolM3}/{maxVolM3} m³</strong>
                       </span>
-                      <span className="text-cyan-400 [body.light-theme_&]:text-cyan-700 font-bold bg-cyan-500/10 [body.light-theme_&]:bg-cyan-100 px-1.5 py-0.5 rounded">
-                        {loadData.assignedOrders.length > 0 ? `${loadData.assignedOrders.length} Toko Terjadwal` : 'Rute Siap Muat'}
-                      </span>
+                      {activeManifest ? (
+                        <span className="text-amber-300 [body.light-theme_&]:text-amber-800 font-bold bg-amber-500/15 px-1.5 py-0.5 rounded">
+                          Rp {activeManifest.cost_to_serve_per_do.toLocaleString('id-ID')}/DO • {activeManifest.otif_passed ? 'OTIF OK' : 'OTIF MISS'}
+                        </span>
+                      ) : (
+                        <span className="text-cyan-400 [body.light-theme_&]:text-cyan-700 font-bold bg-cyan-500/10 [body.light-theme_&]:bg-cyan-100 px-1.5 py-0.5 rounded">
+                          {loadData.assignedOrders.length > 0 ? `${loadData.assignedOrders.length} Toko Terjadwal` : 'Rute Siap Muat'}
+                        </span>
+                      )}
                     </div>
 
                     {/* Retur / Tabung Kosong Armada */}
@@ -827,12 +998,22 @@ export const ArmadaView: React.FC<ArmadaViewProps> = ({
 
                   {/* Tombol [Muat Barang / Koli] */}
                   <button
-                    onClick={() => handleOpenLoadModal(item)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-black text-slate-950 bg-gradient-to-r from-cyan-400 to-teal-300 hover:from-cyan-300 hover:to-teal-200 shadow-[0_0_12px_rgba(6,182,212,0.4)] cursor-pointer flex items-center gap-1.5 transition-all active:scale-95"
-                    title="Pusat Muat Barang / Koli: Atur muatan koli isi & tabung kosong retur"
+                    onClick={() => {
+                      if (compliance.isLocked) {
+                        showToast(`⛔ Armada ${item.plateNumber} terkunci: ${compliance.lockReasons.join(' • ')}`);
+                        return;
+                      }
+                      handleOpenLoadModal(item);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all ${
+                      compliance.isLocked
+                        ? 'bg-rose-950/60 text-rose-300 border border-rose-500/40 cursor-not-allowed'
+                        : 'text-slate-950 bg-gradient-to-r from-cyan-400 to-teal-300 hover:from-cyan-300 hover:to-teal-200 shadow-[0_0_12px_rgba(6,182,212,0.4)] cursor-pointer active:scale-95'
+                    }`}
+                    title={compliance.isLocked ? compliance.lockReasons.join(' • ') : 'Pusat Muat Barang / Koli: Atur muatan koli isi & tabung kosong retur'}
                   >
-                    <i className="fa-solid fa-boxes-packing"></i>
-                    <span>Muat Barang / Koli</span>
+                    <i className={compliance.isLocked ? 'fa-solid fa-lock' : 'fa-solid fa-boxes-packing'}></i>
+                    <span>{compliance.isLocked ? 'Terkunci STNK/KIR/SIM' : 'Muat Barang / Koli'}</span>
                   </button>
                 </div>
               </div>
@@ -1424,11 +1605,11 @@ ${stops
                 </div>
               </div>
 
-              {/* Parameter Kapasitas Koli & Batas Beban Kg/Ton */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Parameter Kapasitas Koli, Beban Kg/Ton & Volume m³ */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 block mb-1">
-                    Kapasitas Muatan (Koli / Karton) *
+                    Kapasitas Koli *
                   </label>
                   <input
                     type="number"
@@ -1438,12 +1619,11 @@ ${stops
                     onChange={(e) => setNewCapacityKoli(Number(e.target.value) || 25)}
                     className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 text-cyan-400 font-mono font-bold focus:outline-none focus:border-cyan-400"
                   />
-                  <span className="text-[9px] text-slate-400">Contoh: 25 Koli (Viar), 150 Koli (Gran Max)</span>
                 </div>
 
                 <div>
                   <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 block mb-1">
-                    Batas Kapasitas Beban Berat (Kg) *
+                    Batas Beban (Kg) *
                   </label>
                   <input
                     type="number"
@@ -1454,9 +1634,79 @@ ${stops
                     onChange={(e) => setNewMaxWeightKg(Number(e.target.value) || 500)}
                     className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 text-amber-400 font-mono font-bold focus:outline-none focus:border-amber-400"
                   />
-                  <span className="text-[9px] text-slate-400">
-                    Setara: {(newMaxWeightKg / 1000).toFixed(2)} Ton
-                  </span>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 block mb-1">
+                    Kapasitas Volume (m³) *
+                  </label>
+                  <input
+                    type="number"
+                    min="0.5"
+                    max="40"
+                    step="0.1"
+                    value={newMaxVolumeM3}
+                    onChange={(e) => setNewMaxVolumeM3(Number(e.target.value) || 1.8)}
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 text-indigo-300 font-mono font-bold focus:outline-none focus:border-indigo-400"
+                  />
+                </div>
+              </div>
+
+              {/* Zona Pengiriman Armada & Jam Operasional */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 block mb-1">
+                    Zona Pengiriman Armada
+                  </label>
+                  <select
+                    value={newDeliveryZone}
+                    onChange={(e) => setNewDeliveryZone(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-semibold focus:outline-none focus:border-cyan-400 cursor-pointer"
+                  >
+                    {FLEET_DELIVERY_ZONES.map((z) => (
+                      <option key={z} value={z}>{z}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 block mb-1">
+                    Jam Operasional Armada
+                  </label>
+                  <input
+                    type="text"
+                    value={newOperatingWindow}
+                    onChange={(e) => setNewOperatingWindow(e.target.value)}
+                    placeholder="07:00 - 17:00 WIB"
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-mono focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
+              </div>
+
+              {/* Kepatuhan Dokumen: STNK & KIR */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-amber-300 [body.light-theme_&]:text-amber-700 block mb-1">
+                    Masa Berlaku STNK *
+                  </label>
+                  <input
+                    type="date"
+                    value={newStnkExpiry}
+                    onChange={(e) => setNewStnkExpiry(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-mono focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-bold text-amber-300 [body.light-theme_&]:text-amber-700 block mb-1">
+                    Masa Berlaku Uji KIR *
+                  </label>
+                  <input
+                    type="date"
+                    value={newKirExpiry}
+                    onChange={(e) => setNewKirExpiry(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-mono focus:outline-none focus:border-amber-400"
+                  />
                 </div>
               </div>
 
