@@ -42,14 +42,14 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
         }
       }}
     >
-      <div className="w-full max-w-5xl h-[92vh] max-h-[92vh] bg-slate-950 [body.light-theme_&]:bg-slate-50 border-2 border-cyan-400 rounded-2xl p-3 shadow-2xl flex flex-col overflow-hidden text-slate-100 [body.light-theme_&]:text-slate-900">
+      <div className="relative w-full max-w-5xl h-[88vh] max-h-[88vh] bg-slate-950 [body.light-theme_&]:bg-slate-50 border-2 border-cyan-400 rounded-xl p-3 shadow-2xl flex flex-col overflow-hidden my-auto text-slate-100 [body.light-theme_&]:text-slate-900">
         <SettlementView
           orders={orders}
           armadaList={armadaList}

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { OrderItem } from '../types';
 import { Printer, Share2, X, CheckCircle2, Clock, Phone, MapPin, Truck, AlertCircle } from 'lucide-react';
-import { getDepoProfile } from '../utils/depoProfile';
+import { getDepoProfile, getCompanyLogoUrl, DEPO_PROFILE_UPDATED_EVENT } from '../utils/depoProfile';
 
 export interface ThermalReceiptModalProps {
   isOpen: boolean;
@@ -128,6 +128,18 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   const [paperFormat, setPaperFormat] = useState<'58mm' | '80mm'>('58mm');
   const [isCopied, setIsCopied] = useState(false);
   const [restrictedToast, setRestrictedToast] = useState(false);
+  const [companyLogo, setCompanyLogo] = useState<string>(() => getCompanyLogoUrl());
+  const [logoError, setLogoError] = useState(false);
+
+  React.useEffect(() => {
+    const syncLogo = () => {
+      setCompanyLogo(getCompanyLogoUrl());
+      setLogoError(false);
+    };
+    syncLogo();
+    window.addEventListener(DEPO_PROFILE_UPDATED_EVENT, syncLogo);
+    return () => window.removeEventListener(DEPO_PROFILE_UPDATED_EVENT, syncLogo);
+  }, [isOpen]);
 
   const profile = getDepoProfile();
   const depoName = propDepoName && propDepoName !== 'JacS DepoHub Pro' ? propDepoName : (profile.name || 'JacS DepoHub Pro');
@@ -295,14 +307,16 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             </div>
             {/* Header Thermal */}
             <div className="text-center pb-2 border-b border-dashed border-slate-400 space-y-0.5">
-              <div className="flex justify-center mb-1">
-                <img
-                  src="/assets/logo-jacs-enterprise.png"
-                  alt="JACS ENTERPRISE"
-                  className="h-8 w-auto object-contain"
-                />
-              </div>
-              <div className="font-black text-[11px] tracking-widest uppercase">JACS ENTERPRISE</div>
+              {companyLogo && !logoError && (
+                <div className="flex justify-center mb-1">
+                  <img
+                    src={companyLogo}
+                    alt={depoName}
+                    onError={() => setLogoError(true)}
+                    className="h-9 max-w-[120px] w-auto object-contain rounded"
+                  />
+                </div>
+              )}
               <div className="font-black text-sm tracking-wider">{depoName}</div>
               <div className="text-[9px] text-slate-600 leading-tight">{depoAddress}</div>
               <div className="text-[9px] text-slate-600">Hotline: {depoPhone}{profile.nib ? ` • NIB: ${profile.nib}` : ''}</div>

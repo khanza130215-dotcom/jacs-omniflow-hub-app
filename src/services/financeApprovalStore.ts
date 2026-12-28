@@ -40,6 +40,21 @@ export interface ManualApBill {
   rejectionReason?: string;
 }
 
+export interface ClosedPeriodReconciliationSnapshot {
+  cashBankMatched: boolean;
+  cashBankBalance: number;
+  arApMatched: boolean;
+  arOutstanding: number;
+  arCount: number;
+  apOutstanding: number;
+  apCount: number;
+  journalBalanced: boolean;
+  journalDiff: number;
+  voucherCount: number;
+  totalRevenue: number;
+  netProfit: number;
+}
+
 export interface ClosedPeriodRecord {
   id: string;
   period: string; // YYYY-MM
@@ -55,6 +70,9 @@ export interface ClosedPeriodRecord {
   approvedBy?: string;
   approvedAt?: string;
   rejectionReason?: string;
+  managerNotes?: string;
+  clauseAccepted?: boolean;
+  reconciliationSnapshot?: ClosedPeriodReconciliationSnapshot;
 }
 
 export interface FinanceAuditLog {

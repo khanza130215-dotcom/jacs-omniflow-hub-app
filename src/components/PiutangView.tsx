@@ -303,8 +303,8 @@ export const PiutangView: React.FC<PiutangViewProps> = ({
         <div className="flex items-center gap-2 text-xs">
           <Sparkles className="w-4 h-4 text-indigo-400 [body.light-theme_&]:text-indigo-600 shrink-0" />
           <span className="font-semibold text-slate-200 [body.light-theme_&]:text-slate-800 text-[11px]">
-            <strong>Koneksi Otomatis Piutang:</strong> Saat supir menerima uang titipan tagihan di{' '}
-            <span className="text-cyan-400 [body.light-theme_&]:text-indigo-900 font-bold">Portal Driver</span>, status piutang toko di bawah ini langsung otomatis berkurang tanpa perlu input ulang manual.
+            <strong>Koneksi Otomatis Piutang:</strong> Saat tim lapangan menerima uang titipan tagihan di{' '}
+            <span className="text-cyan-400 [body.light-theme_&]:text-indigo-900 font-bold">Sales &amp; Kanvas / Kirim Armada</span>, status piutang toko di bawah ini langsung otomatis berkurang tanpa perlu input ulang manual.
           </span>
         </div>
         <div className="text-[10px] font-mono text-indigo-300 [body.light-theme_&]:text-indigo-800 font-bold">

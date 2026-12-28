@@ -1,6 +1,7 @@
 import { ActiveMenu } from '../types';
 import { getManagerPin, getModulePin } from '../components/ManagerPinModal';
 import { getMasterSuperAdmin } from './rootAuthority';
+import { DEV_BYPASS_RBAC } from '../config/featureFlags';
 
 export type UserRole = 'DEVELOPER' | 'SUPER_ADMIN' | 'OWNER' | 'MANAGER' | 'KANVASER' | 'GUDANG' | 'FINANCE' | 'HRD' | 'CASHIER';
 
@@ -18,14 +19,26 @@ export const ROLE_DEFAULT_PINS = {
   HRD: '5555',
 };
 
-// Menu yang diizinkan untuk setiap Role sesuai spesifikasi RBAC Tahap 2
-export const KANVASER_ALLOWED_MENUS: ActiveMenu[] = [
+// Menu yang diizinkan untuk setiap Role sesuai spesifikasi RBAC
+export const CASHIER_ALLOWED_MENUS: ActiveMenu[] = [
   'dashboard',
-  'kanvaser',
   'kepala-toko',
   'order',
   'maps-pelanggan',
+  'kanvaser',
   'driver-mobile',
+  'kasir',
+  'whatsapp',
+];
+
+export const KANVASER_ALLOWED_MENUS: ActiveMenu[] = [
+  'dashboard',
+  'kepala-toko',
+  'order',
+  'maps-pelanggan',
+  'kanvaser',
+  'driver-mobile',
+  'kasir',
   'whatsapp',
 ];
 
@@ -41,9 +54,7 @@ export const FINANCE_ALLOWED_MENUS: ActiveMenu[] = [
   'dashboard',
   'finance-akuntansi',
   'kasir',
-  'piutang',
   'whatsapp',
-  'admin-dokumen',
 ];
 
 export const HRD_ALLOWED_MENUS: ActiveMenu[] = [
@@ -70,6 +81,7 @@ export const MANAGER_ALLOWED_MENUS: ActiveMenu[] = [
   'super-admin',
   'finance-akuntansi',
   'kanvaser',
+  'settings',
 ];
 
 export const getCurrentRole = (): UserRole => {
@@ -106,12 +118,15 @@ export const setCurrentRole = (role: UserRole): void => {
 };
 
 export const isMenuAllowed = (menu: ActiveMenu, role: UserRole): boolean => {
+  if (DEV_BYPASS_RBAC) return true;
+  if (menu === 'super-admin') {
+    return role === 'DEVELOPER' || role === 'SUPER_ADMIN';
+  }
   switch (role) {
     case 'DEVELOPER':
     case 'SUPER_ADMIN':
     case 'MANAGER':
     case 'OWNER':
-    case 'CASHIER':
       return MANAGER_ALLOWED_MENUS.includes(menu);
     case 'KANVASER':
       return KANVASER_ALLOWED_MENUS.includes(menu);
@@ -121,19 +136,22 @@ export const isMenuAllowed = (menu: ActiveMenu, role: UserRole): boolean => {
       return FINANCE_ALLOWED_MENUS.includes(menu);
     case 'HRD':
       return HRD_ALLOWED_MENUS.includes(menu);
+    case 'CASHIER':
+      return CASHIER_ALLOWED_MENUS.includes(menu);
     default:
-      return MANAGER_ALLOWED_MENUS.includes(menu);
+      return CASHIER_ALLOWED_MENUS.includes(menu);
   }
 };
 
 export const getAllowedMenus = (role: UserRole): ActiveMenu[] => {
+  if (DEV_BYPASS_RBAC) return MANAGER_ALLOWED_MENUS;
   switch (role) {
     case 'DEVELOPER':
     case 'SUPER_ADMIN':
+      return MANAGER_ALLOWED_MENUS;
     case 'MANAGER':
     case 'OWNER':
-    case 'CASHIER':
-      return MANAGER_ALLOWED_MENUS;
+      return MANAGER_ALLOWED_MENUS.filter((m) => m !== 'super-admin');
     case 'KANVASER':
       return KANVASER_ALLOWED_MENUS;
     case 'GUDANG':
@@ -142,8 +160,10 @@ export const getAllowedMenus = (role: UserRole): ActiveMenu[] => {
       return FINANCE_ALLOWED_MENUS;
     case 'HRD':
       return HRD_ALLOWED_MENUS;
+    case 'CASHIER':
+      return CASHIER_ALLOWED_MENUS;
     default:
-      return MANAGER_ALLOWED_MENUS;
+      return CASHIER_ALLOWED_MENUS;
   }
 };
 
@@ -234,12 +254,12 @@ export const getRoleMeta = (role: UserRole) => {
     case 'CASHIER':
     default:
       return {
-        name: 'Admin Kasir & Operasional',
-        badgeText: '[Role: Admin Kasir]',
-        shortLabel: 'Kasir',
+        name: 'Admin Sales',
+        badgeText: '[Role: Admin Sales]',
+        shortLabel: 'Admin Sales',
         bgClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 [body.light-theme_&]:bg-cyan-100 [body.light-theme_&]:text-cyan-900 [body.light-theme_&]:border-cyan-300',
         dotColor: 'bg-cyan-400',
-        desc: 'Akses operasional penuh B2B.',
+        desc: 'Akses Dashboard (read-only) dan AR & Penagihan.',
       };
   }
 };

@@ -89,6 +89,17 @@ export const executeCleanZeroStateReset = async (dispatch: any, currentState: Om
   clearArSettlementStores();
   clearDistCreditNotesStore();
 
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('omniflow_hrd_punishments_v1');
+      localStorage.removeItem('omniflow_hrd_punishments_v2');
+      localStorage.removeItem('omniflow_hrd_payrolls_v1');
+      localStorage.removeItem('omniflow_hrd_salary_adjustments_v1');
+    }
+  } catch {
+    // ignore storage errors
+  }
+
   await logDistAuditToStore(
     'Super Admin',
     'CLEAN_ZERO_STATE_RESET',

@@ -1102,10 +1102,10 @@ export const HrView: React.FC<HrViewProps> = ({
 
       {/* MODAL: FORMULIR INPUT & EDIT IDENTITAS KARYAWAN LENGKAP */}
       {isEmployeeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
           <form
             onSubmit={handleSaveEmployee}
-            className="w-full max-w-2xl bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-sky-300 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
+            className="relative w-full max-w-2xl bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-sky-300 rounded-xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto"
           >
             {/* Modal Header with Back Button */}
             <div className="flex items-center justify-between p-3.5 px-4 border-b border-slate-800 [body.light-theme_&]:border-sky-200 bg-slate-950/80 [body.light-theme_&]:bg-sky-50 shrink-0">
@@ -1628,8 +1628,8 @@ export const HrView: React.FC<HrViewProps> = ({
         const cleanPhone = printedSlip.phone.replace(/^0/, '').replace(/-/g, '');
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn overflow-y-auto">
-            <div className="w-full max-w-lg bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-sky-300 rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5 my-auto max-h-[95vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm animate-fadeIn overflow-y-auto">
+            <div className="relative w-full max-w-lg bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-sky-300 rounded-xl shadow-2xl p-4 sm:p-5 space-y-3.5 my-auto max-h-[88vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-sky-200 pb-3">
                 <div>
                   <h4 className="font-extrabold text-xs sm:text-sm text-white [body.light-theme_&]:text-slate-900 flex items-center gap-1.5">
@@ -1792,8 +1792,8 @@ export const HrView: React.FC<HrViewProps> = ({
         const cleanPhone = previewWaEmployee.phone.replace(/^0/, '').replace(/-/g, '');
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-            <div className="w-full max-w-lg bg-slate-900 [body.light-theme_&]:bg-white border border-emerald-500/40 [body.light-theme_&]:border-emerald-300 rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5 my-auto max-h-[95vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
+            <div className="relative w-full max-w-lg bg-slate-900 [body.light-theme_&]:bg-white border border-emerald-500/40 [body.light-theme_&]:border-emerald-300 rounded-xl shadow-2xl p-4 sm:p-5 space-y-3.5 my-auto max-h-[88vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-2.5">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm border border-emerald-500/40">
@@ -1872,8 +1872,8 @@ export const HrView: React.FC<HrViewProps> = ({
 
       {/* MODAL: REKAP BIAYA PERJALANAN ARMADA (BBM, TOL, PARKIR, UANG MAKAN KRU), COST-TO-SERVE & OTIF */}
       {showFleetCostModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-          <div className="w-full max-w-3xl bg-slate-900 [body.light-theme_&]:bg-white border border-amber-500/40 [body.light-theme_&]:border-amber-300 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
+          <div className="relative w-full max-w-3xl bg-slate-900 [body.light-theme_&]:bg-white border border-amber-500/40 [body.light-theme_&]:border-amber-300 rounded-xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto">
             <div className="p-3.5 px-4 bg-slate-950 [body.light-theme_&]:bg-amber-50 border-b border-slate-800 [body.light-theme_&]:border-amber-200 flex items-center justify-between shrink-0">
               <div>
                 <h4 className="font-extrabold text-sm text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2">

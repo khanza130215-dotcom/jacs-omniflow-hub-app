@@ -77,7 +77,7 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
       setCurrentRole('CASHIER');
       onRoleChanged('CASHIER');
       if (onShowToast) {
-        onShowToast('✓ Beralih ke Otoritas: [Role: Admin Kasir]');
+        onShowToast('✓ Beralih ke Otoritas: [Role: Admin Sales]');
       }
       onClose();
       return;
@@ -192,7 +192,7 @@ export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <strong className="text-xs font-black text-slate-900 dark:text-white">Admin / Kasir Depo</strong>
+                    <strong className="text-xs font-black text-slate-900 dark:text-white">Admin Sales (Dashboard &amp; AR)</strong>
                     <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 font-mono font-bold">
                       CASHIER
                     </span>

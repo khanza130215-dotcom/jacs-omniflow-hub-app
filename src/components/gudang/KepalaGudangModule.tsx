@@ -118,7 +118,9 @@ import {
   Lock,
   Scale,
   Trash2,
+  Upload,
 } from 'lucide-react';
+import { DbProductsImportPanel } from '../shared/DbProductsImportPanel';
 
 export type KepalaGudangTab = 'armada' | 'master-data' | 'sirkulasi-galon' | 'po-pabrik' | 'blind-count' | 'multi-warehouse';
 
@@ -197,6 +199,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
   // Modals
   const [selectedOrderForSJ, setSelectedOrderForSJ] = useState<OrderItem | null>(null);
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   // =========================================================================
   // STATE & HANDLERS: BATCH FEFO & PENERIMAAN BERTAHAP PO PABRIK
@@ -230,6 +233,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
   const [inboundNotes, setInboundNotes] = useState<string>('');
   const [inboundFilter, setInboundFilter] = useState<'Semua' | 'Siap Terima' | 'Menunggu Approval' | 'Selesai'>('Semua');
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
+  const [rmaFilter, setRmaFilter] = useState<'Semua' | 'Layak Jual' | 'Rusak/Expired' | 'Klaim Prinsipal' | 'Selesai'>('Semua');
 
   // FEFO Picking Confirmation Modal for Issuing DO / Surat Jalan
   const [pickingModalOrder, setPickingModalOrder] = useState<OrderItem | null>(null);
@@ -1333,122 +1337,143 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
         {/* =================================================================== */}
         {/* GLOWING EMERALD (#10b981) 3-TAB SWITCHER SUB-MENU */}
         {/* =================================================================== */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-950/80 border border-emerald-500/30 shadow-inner">
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-950/80 border border-emerald-500/30 shadow-inner overflow-x-auto whitespace-nowrap">
           {/* Tab 1: Pengiriman & Armada */}
           <button
             type="button"
             onClick={() => setActiveTab('armada')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer ${
               activeTab === 'armada'
                 ? 'bg-gradient-to-r from-emerald-500/25 to-teal-500/25 text-emerald-300 border border-emerald-500/60 shadow-[0_0_16px_rgba(16,185,129,0.45)] font-black'
                 : 'text-slate-400 hover:text-emerald-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <Truck className="w-3.5 h-3.5 text-emerald-400" />
+            <Truck className="w-3.5 h-3.5 text-emerald-400 transition-transform duration-200 group-hover:scale-110" />
             <span>Pengiriman &amp; Armada</span>
-            <span
-              className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full border ${
-                activeArmadaCount > 0
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40 shadow-[0_0_8px_rgba(16,185,129,0.3)]'
-                  : 'bg-slate-800 text-slate-400 border-slate-700'
-              }`}
-            >
-              {activeArmadaCount} Jalan
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full border bg-slate-800 text-slate-300 border-slate-700">
+              ({filteredSuratJalan.length})
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-emerald-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'armada' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
 
           {/* Tab 2: Stok Gudang & Master */}
           <button
             type="button"
             onClick={() => setActiveTab('master-data')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer ${
               activeTab === 'master-data'
                 ? 'bg-gradient-to-r from-emerald-500/25 to-teal-500/25 text-emerald-300 border border-emerald-500/60 shadow-[0_0_16px_rgba(16,185,129,0.45)] font-black'
                 : 'text-slate-400 hover:text-emerald-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <Boxes className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Stok Gudang &amp; Master</span>
-            <span
-              className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full border ${
-                bufferAnalysis.criticalCount > 0
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 animate-pulse'
-                  : 'bg-slate-800 text-emerald-300 border-slate-700'
-              }`}
-            >
-              {products.length} SKU {bufferAnalysis.criticalCount > 0 ? `(${bufferAnalysis.criticalCount} Kritis)` : ''}
+            <Boxes className="w-3.5 h-3.5 text-emerald-400 transition-transform duration-200 group-hover:scale-110" />
+            <span>Stok &amp; Master</span>
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full border bg-slate-800 text-slate-300 border-slate-700">
+              ({products.length})
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-emerald-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'master-data' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
 
-          {/* Tab 3: Klaim Retur & Aset */}
+          {/* Tab 3: Retur (RMA) */}
           <button
             type="button"
             onClick={() => setActiveTab('sirkulasi-galon')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer ${
               activeTab === 'sirkulasi-galon'
                 ? 'bg-gradient-to-r from-emerald-500/25 to-teal-500/25 text-emerald-300 border border-emerald-500/60 shadow-[0_0_16px_rgba(16,185,129,0.45)] font-black'
                 : 'text-slate-400 hover:text-emerald-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <RotateCcw className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Retur Barang &amp; Klaim (RMA)</span>
-            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 text-emerald-300 border border-slate-700">
-              RMA
+            <RotateCcw className="w-3.5 h-3.5 text-emerald-400 transition-transform duration-200 group-hover:scale-110" />
+            <span>Retur (RMA)</span>
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full border bg-slate-800 text-slate-300 border-slate-700">
+              ({creditNoteRecords.length})
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-emerald-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'sirkulasi-galon' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
 
-          {/* Tab 4: Rencana Barang Masuk (Inbound Manifest) */}
+          {/* Tab 4: Inbound PO / GRN */}
           <button
             type="button"
             onClick={() => setActiveTab('po-pabrik')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer ${
               activeTab === 'po-pabrik'
                 ? 'bg-gradient-to-r from-amber-500/25 to-orange-500/25 text-amber-300 border border-amber-500/60 shadow-[0_0_16px_rgba(245,158,11,0.45)] font-black'
                 : 'text-slate-400 hover:text-amber-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <PackageCheck className="w-3.5 h-3.5 text-amber-400" />
-            <span>Penerimaan Barang (Inbound PO / GRN)</span>
-            <span
-              className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full border ${
-                approvedInboundCount > 0
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40 animate-pulse'
-                  : 'bg-slate-800 text-slate-400 border-slate-700'
-              }`}
-            >
-              {approvedInboundCount > 0 ? `${approvedInboundCount} Siap Terima` : `${purchaseOrders.length} PO`}
+            <PackageCheck className="w-3.5 h-3.5 text-amber-400 transition-transform duration-200 group-hover:scale-110" />
+            <span>Inbound PO / GRN</span>
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full border bg-slate-800 text-slate-300 border-slate-700">
+              ({purchaseOrders.length})
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-amber-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'po-pabrik' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
 
-          {/* Tab 5: Stock Opname (Blind Count) */}
+          {/* Tab 5: Stock Opname */}
           <button
             type="button"
             onClick={() => setActiveTab('blind-count')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer ${
               activeTab === 'blind-count'
                 ? 'bg-gradient-to-r from-indigo-500/25 to-slate-500/25 text-indigo-300 border border-indigo-500/60 shadow-[0_0_16px_rgba(99,102,241,0.45)] font-black'
                 : 'text-slate-400 hover:text-indigo-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <Scale className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Stock Opname (Blind Count)</span>
+            <Scale className="w-3.5 h-3.5 text-indigo-400 transition-transform duration-200 group-hover:scale-110" />
+            <span>Stock Opname</span>
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full border bg-slate-800 text-slate-300 border-slate-700">
+              (0)
+            </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-indigo-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'blind-count' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
 
-          {/* Tab 6: Mutasi Multi-Gudang */}
+          {/* Tab 6: Mutasi Gudang */}
           <button
             type="button"
             onClick={() => setActiveTab('multi-warehouse')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer ${
               activeTab === 'multi-warehouse'
                 ? 'bg-gradient-to-r from-indigo-500/25 to-slate-500/25 text-indigo-300 border border-indigo-500/60 shadow-[0_0_16px_rgba(99,102,241,0.45)] font-black'
                 : 'text-slate-400 hover:text-indigo-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <Warehouse className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Mutasi Multi-Gudang</span>
-            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 text-indigo-300 border border-slate-700">
-              {warehouseMutations.length}
+            <Warehouse className="w-3.5 h-3.5 text-indigo-400 transition-transform duration-200 group-hover:scale-110" />
+            <span>Mutasi Gudang</span>
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full border bg-slate-800 text-slate-300 border-slate-700">
+              ({warehouseMutations.length})
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-indigo-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'multi-warehouse' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
         </div>
       </div>
@@ -1457,6 +1482,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
       {/* TAB CONTENT: 2-PANEL SPLIT FOR TAB 1 & TAB 2, OR FULL VIEW TAB 3 */}
       {/* ===================================================================== */}
       <div className="flex-1 min-h-0 overflow-hidden rounded-2xl">
+        <div key={activeTab} className="h-full animate-in fade-in slide-in-from-bottom-2 duration-200">
         {/* =================================================================== */}
         {/* TAB 1: PENGIRIMAN & ARMADA -> SPLIT PANEL (1/2 KIRI & 1/2 KANAN) */}
         {/* =================================================================== */}
@@ -2359,14 +2385,24 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsProductModalOpen(true)}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1 transition shadow-[0_0_12px_rgba(16,185,129,0.35)] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>+ Tambah SKU</span>
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsImportModalOpen(true)}
+                    className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 font-bold text-xs flex items-center gap-1.5 transition border border-cyan-500/40 cursor-pointer shadow-xs"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Import CSV / Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsProductModalOpen(true)}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1 transition shadow-[0_0_12px_rgba(16,185,129,0.35)] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah SKU</span>
+                  </button>
+                </div>
               </div>
 
               {/* Search & Category Tabs */}
@@ -2378,16 +2414,8 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                     placeholder="Cari SKU, Barcode, atau Nama Produk..."
                     value={skuSearchQuery}
                     onChange={(e) => setSkuSearchQuery(e.target.value)}
-                    className="w-full pl-8 pr-12 py-1.5 text-xs rounded-xl bg-slate-900 border border-slate-700/80 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-900 border border-slate-700/80 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setIsMainScannerOpen(true)}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer shadow"
-                    title="Scan Barcode / QR untuk Cari"
-                  >
-                    <i className="fa-solid fa-camera"></i>
-                  </button>
                 </div>
 
                 {/* Category Pills */}
@@ -2439,11 +2467,15 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-emerald-400 border border-slate-700">
-                              SKU: {p.sku || p.id}
+                              SKU: {p.sku_code || p.sku || p.id}
                             </span>
-                            {p.barcode && (
+                            {p.barcode && p.barcode !== (p.sku_code || p.sku || p.id) ? (
                               <span className="font-mono text-[10px] text-cyan-300 bg-cyan-950/40 px-1.5 py-0.2 rounded border border-cyan-800/40">
-                                ║ Barcode Pabrik: {p.barcode}
+                                ║ Barcode: {p.barcode}
+                              </span>
+                            ) : (
+                              <span className="text-[9.5px] text-slate-400 italic bg-slate-900/90 px-1.5 py-0.2 rounded border border-slate-700">
+                                Non-Barcode • Pakai SKU
                               </span>
                             )}
                             <span className="text-[10px] font-bold text-amber-300 bg-amber-500/10 px-1.5 py-0.2 rounded border border-amber-500/30">
@@ -2653,7 +2685,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                     >
                       <span>⏳ Batch FEFO</span>
                       <span className="px-1 rounded bg-slate-800 text-[9px] font-mono">
-                        {activeWhBatches.filter((b) => b.qty > 0).length}
+                        {products.length === 0 ? 0 : activeWhBatches.filter((b) => b.qty > 0).length}
                       </span>
                     </button>
                     <button
@@ -2668,12 +2700,12 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                       <span>🔒 Karantina WH</span>
                       <span
                         className={`px-1 rounded text-[9px] font-mono ${
-                          highExpiryRiskItems.length > 0 || quarantineBatches.length > 0 || pendingQcReturns.length > 0
+                          products.length > 0 && (highExpiryRiskItems.length > 0 || quarantineBatches.length > 0 || pendingQcReturns.length > 0)
                             ? 'bg-rose-500/30 text-rose-200'
                             : 'bg-slate-800'
                         }`}
                       >
-                        {quarantineBatches.length + highExpiryRiskItems.length + pendingQcReturns.length}
+                        {products.length === 0 ? 0 : (quarantineBatches.length + highExpiryRiskItems.length + pendingQcReturns.length)}
                       </span>
                     </button>
                     <button
@@ -3290,14 +3322,156 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
         )}
 
         {/* =================================================================== */}
-        {/* TAB 3: KLAIM RETUR & ASET (FULL INTEGRATION) */}
+        {/* TAB 3: RETUR BARANG & KLAIM (RMA) B2B */}
         {/* =================================================================== */}
-        {activeTab === 'sirkulasi-galon' && (
-          <SirkulasiGalonView
-            gallonCirculation={gallonCirculation}
-            onUpdateGallonCirculation={onUpdateGallonCirculation}
-          />
-        )}
+        {activeTab === 'sirkulasi-galon' && (() => {
+          const totalRma = creditNoteRecords.length;
+          const waitingVerif = creditNoteRecords.filter(r => r.sales_return_status === 'IN_QUARANTINE_QC').length;
+          const goodStock = creditNoteRecords.filter(r => r.sales_return_status === 'QC_INSPECTED_CN_ISSUED').length;
+          const quarantineOrPrincipal = creditNoteRecords.filter(r => r.sales_return_status === 'IN_QUARANTINE_QC').length;
+
+          const filteredRma = creditNoteRecords.filter((r) => {
+            if (rmaFilter === 'Semua') return true;
+            if (rmaFilter === 'Layak Jual') return r.sales_return_status === 'QC_INSPECTED_CN_ISSUED' && r.good_qty > 0;
+            if (rmaFilter === 'Rusak/Expired') return r.sales_return_status === 'QC_INSPECTED_CN_ISSUED' && r.bad_qty > 0;
+            if (rmaFilter === 'Klaim Prinsipal') return Boolean(r.cn_number);
+            if (rmaFilter === 'Selesai') return r.sales_return_status === 'QC_INSPECTED_CN_ISSUED';
+            return true;
+          });
+
+          return (
+            <div className="h-full flex flex-col min-h-0 overflow-hidden bg-slate-900/60 rounded-2xl border border-slate-800 backdrop-blur-xl p-4 space-y-4 overflow-y-auto">
+              {/* Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-950/80 border border-emerald-500/30">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center font-black">
+                    <RotateCcw className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm sm:text-base font-black text-white">
+                      Retur Barang &amp; Klaim (RMA) B2B
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Pengelolaan retur toko, inspeksi QC karantina, dan klaim nota kredit (CN) ke prinsipal / AR.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenCreateReturnModal}
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs shadow-[0_0_15px_rgba(16,185,129,0.4)] cursor-pointer transition flex items-center gap-2"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>+ Buat Pengajuan Retur (RMA)</span>
+                </button>
+              </div>
+
+              {/* 4 KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+                  <div className="text-[10px] text-slate-400 font-bold uppercase">Total Pengajuan RMA</div>
+                  <div className="text-lg font-black text-white font-mono mt-1">{totalRma}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/40">
+                  <div className="text-[10px] text-amber-300 font-bold uppercase">Menunggu Verifikasi QC</div>
+                  <div className="text-lg font-black text-amber-200 font-mono mt-1">{waitingVerif}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/40">
+                  <div className="text-[10px] text-emerald-300 font-bold uppercase">Stok Layak Jual (Good)</div>
+                  <div className="text-lg font-black text-emerald-200 font-mono mt-1">{goodStock}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/40">
+                  <div className="text-[10px] text-rose-300 font-bold uppercase">Karantina / Klaim Prinsipal</div>
+                  <div className="text-lg font-black text-rose-200 font-mono mt-1">{quarantineOrPrincipal}</div>
+                </div>
+              </div>
+
+              {/* Filter Pills */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs font-bold">
+                {(['Semua', 'Layak Jual', 'Rusak/Expired', 'Klaim Prinsipal', 'Selesai'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setRmaFilter(f)}
+                    className={`px-3 py-1.5 rounded-lg cursor-pointer transition-all ${
+                      rmaFilter === f
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 shadow-xs'
+                        : 'bg-slate-950/60 text-slate-400 hover:text-white border border-slate-800'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+
+              {/* Table */}
+              <div className="glass-panel rounded-2xl border border-slate-800 overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs font-mono">
+                    <thead>
+                      <tr className="border-b border-slate-800 bg-slate-950/80 text-slate-400 text-[10.5px]">
+                        <th className="py-3 px-4">No. RMA</th>
+                        <th className="py-3 px-4">Tanggal</th>
+                        <th className="py-3 px-4">Mitra B2B</th>
+                        <th className="py-3 px-4">Ref. SJ / Faktur</th>
+                        <th className="py-3 px-4">SKU &amp; Qty</th>
+                        <th className="py-3 px-4">Kondisi (Good/Bad)</th>
+                        <th className="py-3 px-4">Tindak Lanjut</th>
+                        <th className="py-3 px-4 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60 text-slate-200">
+                      {filteredRma.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="py-8 text-center text-slate-500">
+                            Belum ada pengajuan Retur Barang &amp; Klaim (RMA) B2B.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredRma.map((r) => (
+                          <tr key={r.id} className="hover:bg-slate-800/30">
+                            <td className="py-3 px-4 font-bold text-emerald-300">{r.return_id}</td>
+                            <td className="py-3 px-4 text-slate-400">{r.created_at?.slice(0, 10) || '2026-12-26'}</td>
+                            <td className="py-3 px-4 font-bold text-white">{r.customer_name}</td>
+                            <td className="py-3 px-4 text-cyan-300">{r.invoice_id}</td>
+                            <td className="py-3 px-4">
+                              {r.items.map((it, idx) => (
+                                <div key={idx}>
+                                  {it.productName} — <strong className="text-white">{it.returnQty} {it.unit}</strong>
+                                </div>
+                              ))}
+                            </td>
+                            <td className="py-3 px-4">
+                              <span className="text-amber-300">{r.reason}</span>
+                            </td>
+                            <td className="py-3 px-4 text-slate-300">
+                              {r.cn_number ? `Terbit ${r.cn_number}` : 'Menunggu QC'}
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              {r.sales_return_status === 'IN_QUARANTINE_QC' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenQcReturnModal(r)}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold hover:bg-amber-500/30 cursor-pointer"
+                                >
+                                  Inspeksi QC
+                                </button>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                  {r.sales_return_status}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* =================================================================== */}
         {/* TAB 4: PO PABRIK & PENERIMAAN BERTAHAP (PARTIAL INBOUND) */}
@@ -3643,8 +3817,9 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
               </div>
               <button
                 type="button"
+                disabled={products.length === 0}
                 onClick={() => void handleSendStockOpname()}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-slate-700 hover:from-indigo-500 hover:to-slate-600 text-white font-black text-xs shadow-[0_0_15px_rgba(99,102,241,0.4)] cursor-pointer transition flex items-center gap-2"
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-slate-700 hover:from-indigo-500 hover:to-slate-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-xs shadow-[0_0_15px_rgba(99,102,241,0.4)] cursor-pointer transition flex items-center gap-2"
               >
                 <Send className="w-4 h-4" />
                 <span>Kirim ke Manager</span>
@@ -3748,7 +3923,6 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                     <option value="Gudang Transit Makassar">Gudang Transit Makassar</option>
                     <option value="Depo Cabang Timur">Depo Cabang Timur</option>
                     <option value="Depo Cabang Utara">Depo Cabang Utara</option>
-                    <option value="Gudang Samping Perumahan">Gudang Samping Perumahan</option>
                   </select>
                 </div>
 
@@ -3792,7 +3966,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                     type="text"
                     value={mutPlate}
                     onChange={(e) => setMutPlate(e.target.value)}
-                    placeholder="B 1234 XYZ"
+                    placeholder="Cth: B 1234 ABC"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold"
                   />
                 </div>
@@ -3803,7 +3977,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                     type="text"
                     value={mutDriver}
                     onChange={(e) => setMutDriver(e.target.value)}
-                    placeholder="Bpk. Supriyadi"
+                    placeholder="Nama Supir"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold"
                   />
                 </div>
@@ -3889,6 +4063,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {/* ===================================================================== */}
@@ -3917,6 +4092,58 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
           }}
           existingCount={products.length}
         />
+      )}
+
+      {/* 3b. Modal Import CSV / Excel (Dry-Run & Inject Master SKU) */}
+      {isImportModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-fadeIn">
+          <div className="relative w-full max-w-5xl max-h-[88vh] flex flex-col rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-slate-300 shadow-2xl overflow-hidden my-auto">
+            <div className="px-4 py-3 border-b border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between bg-slate-950/70 [body.light-theme_&]:bg-slate-50 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center">
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white [body.light-theme_&]:text-slate-900">
+                    Import Master SKU, Batch FEFO &amp; Stok (.xlsx / .csv / .json)
+                  </h3>
+                  <p className="text-[11px] text-slate-400 [body.light-theme_&]:text-slate-600">
+                    Validasi Dry-Run sebelum inject data dengan dukungan kode_sku &amp; barcode_id berdampingan.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsImportModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white [body.light-theme_&]:hover:text-slate-900 hover:bg-slate-800 [body.light-theme_&]:hover:bg-slate-200 transition cursor-pointer"
+                title="Tutup Modal Import"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 p-5 overflow-y-auto custom-scrollbar">
+              <DbProductsImportPanel
+                roleLabel="Master SKU & Kepala Gudang"
+                products={products}
+                onApplyProductsUpdate={(nextProducts) => {
+                  if (onUpdateProducts) {
+                    onUpdateProducts(nextProducts);
+                  } else {
+                    dispatch({ type: 'SET_PRODUCTS', payload: nextProducts });
+                  }
+                }}
+                onApplyMovements={(newMovements) => {
+                  dispatch({
+                    type: 'SET_INVENTORY_MOVEMENTS',
+                    payload: [...newMovements, ...state.inventoryMovements],
+                  });
+                }}
+                onNotify={(msg) => showToast(msg)}
+              />
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 4. Mini Modal Edit Muatan Armada Koli */}
@@ -3970,8 +4197,8 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
 
       {/* 5. Modal Terima Barang Masuk (Partial Inbound) */}
       {selectedPoForInbound && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-lg bg-slate-900 border-2 border-emerald-500/80 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-100">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
+          <div className="relative w-full max-w-lg bg-slate-900 border-2 border-emerald-500/80 rounded-xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto text-slate-100">
             {/* Modal Header */}
             <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -3998,7 +4225,8 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
             </div>
 
             {/* Inbound Form Body */}
-            <form onSubmit={handleConfirmInboundReceipt} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+            <form onSubmit={handleConfirmInboundReceipt} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
               {/* PO Target Summary Card */}
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
@@ -4246,8 +4474,9 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                 );
               })()}
 
+              </div>
               {/* Modal Buttons */}
-              <div className="pt-2 flex items-center justify-end gap-2.5">
+              <div className="shrink-0 px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setSelectedPoForInbound(null)}
@@ -4281,8 +4510,8 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
         const doCode = `DO-${pickingModalOrder.id.replace('ORD-', '')}`;
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
-            <div className="w-full max-w-xl bg-slate-900 border-2 border-cyan-500/70 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-100">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
+            <div className="relative w-full max-w-xl bg-slate-900 border-2 border-cyan-500/70 rounded-xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto text-slate-100">
               <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 flex items-center justify-center">
@@ -4309,7 +4538,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs custom-scrollbar">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs custom-scrollbar">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-[10px] text-slate-400">Outlet / Tujuan SO #{pickingModalOrder.id}:</div>
@@ -4480,10 +4709,10 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
             <form
               onSubmit={(e) => void handleConfirmShortShipDO(e)}
-              className="w-full max-w-2xl bg-slate-900 border-2 border-amber-500/70 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-100"
+              className="relative w-full max-w-2xl bg-slate-900 border-2 border-amber-500/70 rounded-xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto text-slate-100"
             >
               <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5">
@@ -4508,7 +4737,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs custom-scrollbar">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs custom-scrollbar">
                 <div className="space-y-2">
                   <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
                     Input Qty Terkirim Aktual per SKU:
@@ -4637,12 +4866,12 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
 
       {/* 8. Modal Pindah Batch ke Gudang Karantina (QUARANTINE_WH) */}
       {quarantineTargetBatch && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
           <form
             onSubmit={(e) => void handleConfirmMoveToQuarantine(e)}
-            className="w-full max-w-md bg-slate-900 border-2 border-amber-500/70 rounded-2xl shadow-2xl overflow-hidden text-slate-100"
+            className="relative w-full max-w-md max-h-[88vh] flex flex-col bg-slate-900 border-2 border-amber-500/70 rounded-xl shadow-2xl overflow-hidden my-auto text-slate-100"
           >
-            <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
+            <div className="shrink-0 px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4 text-amber-400" />
                 <h3 className="text-sm font-black text-white">
@@ -4658,7 +4887,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
               </button>
             </div>
 
-            <div className="p-4 space-y-3 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs">
               <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
                 <div className="font-bold text-white">{quarantineTargetBatch.product_name}</div>
                 <div className="text-[10.5px] font-mono text-cyan-300 mt-0.5">
@@ -4697,7 +4926,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
+            <div className="shrink-0 px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setQuarantineTargetBatch(null)}
@@ -4743,12 +4972,12 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
             <form
               onSubmit={(e) => void handleConfirmSubmitReturnToQuarantine(e)}
-              className="w-full max-w-lg bg-slate-900 border-2 border-cyan-500/70 rounded-2xl shadow-2xl overflow-hidden text-slate-100"
+              className="relative w-full max-w-lg max-h-[88vh] flex flex-col bg-slate-900 border-2 border-cyan-500/70 rounded-xl shadow-2xl overflow-hidden my-auto text-slate-100"
             >
-              <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
+              <div className="shrink-0 px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-black text-white flex items-center gap-2">
                     <RotateCcw className="w-4 h-4 text-cyan-400" />
@@ -4767,7 +4996,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                 </button>
               </div>
 
-              <div className="p-5 space-y-3 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs">
                 <div>
                   <label className="text-[11px] font-bold text-slate-300 block mb-1">
                     Pilih Faktur Terbit (Immutable): *
@@ -4850,7 +5079,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                 </div>
               </div>
 
-              <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
+              <div className="shrink-0 px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowCreateReturnModal(false)}
@@ -4888,12 +5117,12 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
         const estUnapplied = Math.max(0, inspectingReturnRecord.amount - estArCut);
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
             <form
               onSubmit={(e) => void handleConfirmQcInspectionAndCreditNote(e)}
-              className="w-full max-w-lg bg-slate-900 border-2 border-emerald-500/70 rounded-2xl shadow-2xl overflow-hidden text-slate-100"
+              className="relative w-full max-w-lg max-h-[88vh] flex flex-col bg-slate-900 border-2 border-emerald-500/70 rounded-xl shadow-2xl overflow-hidden my-auto text-slate-100"
             >
-              <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
+              <div className="shrink-0 px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-black text-white flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -4913,7 +5142,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                 </button>
               </div>
 
-              <div className="p-5 space-y-3.5 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-white">{inspectingReturnRecord.customer_name}</span>
@@ -5000,7 +5229,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                 </div>
               </div>
 
-              <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
+              <div className="shrink-0 px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setInspectingReturnRecord(null)}
@@ -5036,12 +5265,12 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
         const previewOtif = costOnTime && costInFull;
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
             <form
               onSubmit={(e) => void handleSaveManifestCost(e)}
-              className="w-full max-w-lg bg-slate-900 border-2 border-amber-500/70 rounded-2xl shadow-2xl overflow-hidden text-slate-100"
+              className="relative w-full max-w-lg max-h-[88vh] flex flex-col bg-slate-900 border-2 border-amber-500/70 rounded-xl shadow-2xl overflow-hidden my-auto text-slate-100"
             >
-              <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
+              <div className="shrink-0 px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-black text-white">
                     Biaya Perjalanan Armada &amp; OTIF ({editingManifestCost.id})
@@ -5059,7 +5288,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                 </button>
               </div>
 
-              <div className="p-4 space-y-3 text-xs max-h-[75vh] overflow-y-auto custom-scrollbar">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs custom-scrollbar">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="text-[10px] font-bold text-indigo-300">Rute Sales</label>
@@ -5181,7 +5410,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                 </div>
               </div>
 
-              <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
+              <div className="shrink-0 px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingManifestCost(null)}
@@ -5204,12 +5433,12 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
 
       {/* 10. Modal Perbarui Dokumen STNK / KIR, Volume m³ & Zona Pengiriman Armada */}
       {editingComplianceArmada && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
           <form
             onSubmit={(e) => void handleSaveComplianceModal(e)}
-            className="w-full max-w-md bg-slate-900 border-2 border-cyan-500/70 rounded-2xl shadow-2xl overflow-hidden text-slate-100"
+            className="relative w-full max-w-md max-h-[88vh] flex flex-col bg-slate-900 border-2 border-cyan-500/70 rounded-xl shadow-2xl overflow-hidden my-auto text-slate-100"
           >
-            <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
+            <div className="shrink-0 px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-black text-white">
                   Compliance STNK/KIR &amp; Zona ({editingComplianceArmada.plateNumber})
@@ -5227,7 +5456,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
               </button>
             </div>
 
-            <div className="p-4 space-y-3 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-[10.5px] font-bold text-slate-300">Masa Berlaku STNK *</label>
@@ -5280,7 +5509,7 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
+            <div className="shrink-0 px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditingComplianceArmada(null)}

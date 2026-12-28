@@ -14,9 +14,11 @@ import {
   Lock,
   Unlock,
   KeyRound,
+  AlertTriangle,
+  UserPlus,
 } from 'lucide-react';
 import { useOmniFlow } from '../../context/OmniFlowContext';
-import { EmployeeItem, CommissionSchemeConfig } from '../../types';
+import { EmployeeItem, EmployeeRole, CommissionSchemeConfig } from '../../types';
 import { todayIso } from '../../utils/accounting';
 
 export interface HrdPayrollModuleProps {
@@ -92,10 +94,48 @@ export interface SalaryAdjustmentRecord {
 }
 
 const HRD_STORAGE_KEYS = {
-  punishments: 'omniflow_hrd_punishments_v1',
+  punishments: 'omniflow_hrd_punishments_v2',
+  legacyPunishments: 'omniflow_hrd_punishments_v1',
   payrolls: 'omniflow_hrd_payrolls_v1',
   salaryAdjustments: 'omniflow_hrd_salary_adjustments_v1',
   wageConfig: 'omniflow_hrd_wage_config_v1',
+};
+
+const HRD_ROLE_OPTIONS: EmployeeRole[] = [
+  'Supir Armada',
+  'Kernet Pengiriman',
+  'Salesman',
+  'Staf Gudang & Checker Koli',
+  'Staf Gudang & Tabung',
+  'Admin Kasir',
+  'Kurir Motor Roda 3 (Viar)',
+  'Supir / Kurir Armada (Pengantar - 75%)',
+  'Salesman / Penghubung (25%)',
+];
+
+const formatIsoToDdMmYyyy = (iso: string): string => {
+  if (!iso) return '';
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(iso)) return iso;
+  if (/^\d{4}-\d{2}-\d{2}/.test(iso)) {
+    const [y, m, d] = iso.slice(0, 10).split('-');
+    return `${d}/${m}/${y}`;
+  }
+  return iso;
+};
+
+const formatDdMmYyyyMask = (raw: string): string => {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+};
+
+const parseDdMmYyyyToIso = (val: string): string => {
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(val)) {
+    const [d, m, y] = val.split('/');
+    return `${y}-${m}-${d}`;
+  }
+  return '';
 };
 
 function loadHrdArray<T>(key: string, fallback: T[]): T[] {
@@ -121,8 +161,16 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
   employees: propEmployees,
   onUpdateEmployees: _onUpdateEmployees,
 }) => {
-  const { state } = useOmniFlow();
+  const { state, dispatch } = useOmniFlow();
   const employees = propEmployees ?? (state.employees || []);
+
+  const persistEmployees = (updated: EmployeeItem[]) => {
+    if (_onUpdateEmployees) {
+      _onUpdateEmployees(updated);
+    } else {
+      dispatch({ type: 'SET_EMPLOYEES', payload: updated });
+    }
+  };
 
   const [activeTab, setActiveTab] = useState<'staf' | 'kpi' | 'payroll' | 'trip'>('staf');
   const [employeeSearch, setEmployeeSearch] = useState('');
@@ -142,12 +190,26 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
   });
   const [isSalaryAdjModalOpen, setIsSalaryAdjModalOpen] = useState(false);
   const [adjForm, setAdjForm] = useState({
-    employeeId: employees[0]?.id || '',
+    employeeId: '',
     adjustmentType: 'PERCENTAGE' as 'PERCENTAGE' | 'FIXED_AMOUNT' | 'AUTO_KPI_TENURE',
     adjustmentValue: '10',
-    effectiveDate: todayIso(),
+    effectiveDate: formatIsoToDdMmYyyy(todayIso()),
     reason: '',
     supportingNotes: '',
+  });
+
+  const [isAddEmployeeModalOpen, setIsAddEmployeeModalOpen] = useState(false);
+  const [newEmpForm, setNewEmpForm] = useState({
+    name: '',
+    nik: '',
+    phone: '',
+    role: 'Supir Armada' as EmployeeRole,
+    employmentStatus: 'Tetap' as NonNullable<EmployeeItem['employmentStatus']>,
+    assignedArmada: '',
+    attendanceStatus: 'Hadir' as EmployeeItem['attendanceStatus'],
+    baseSalaryPeriod: String(wageConfig.umpAmount || 3500000),
+    bpjsKesEnabled: false,
+    bpjsTkEnabled: false,
   });
 
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
@@ -190,16 +252,22 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
 
   const handleSaveWageConfig = (e: React.FormEvent) => {
     e.preventDefault();
-    const newUmp = Number(editableUmp) || 3150000;
-    const updated = { ...wageConfig, umpAmount: newUmp };
+    const numericUmp = Number(editableUmp.replace(/\D/g, '')) || 3150000;
+    const updated = { ...wageConfig, umpAmount: numericUmp };
     setWageConfig(updated);
+    setEditableUmp(String(numericUmp));
     setIsWageSchemaModalOpen(false);
     notify('Konfigurasi skema upah & UMP berhasil diperbarui.');
   };
 
-  const [punishments, setPunishments] = useState<HrdPunishmentRecord[]>(() =>
-    loadHrdArray(HRD_STORAGE_KEYS.punishments, [])
-  );
+  const [punishments, setPunishments] = useState<HrdPunishmentRecord[]>(() => {
+    try {
+      localStorage.removeItem(HRD_STORAGE_KEYS.legacyPunishments);
+    } catch {
+      // ignore
+    }
+    return loadHrdArray(HRD_STORAGE_KEYS.punishments, []);
+  });
 
   const [payrolls, setPayrolls] = useState<HrdPayrollRecord[]>(() =>
     loadHrdArray(HRD_STORAGE_KEYS.payrolls, [])
@@ -210,8 +278,40 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
 
   const notify = (msg: string) => {
     setNotification(msg);
-    setTimeout(() => setNotification(null), 3000);
+    setTimeout(() => setNotification(null), 3500);
   };
+
+  // Sinkronkan punishment aktif hanya untuk karyawan yang terdaftar (KPI = 0 saat belum ada staf)
+  const activePunishments = useMemo(() => {
+    if (employees.length === 0) return [];
+    const empIds = new Set(employees.map((e) => e.id));
+    return punishments.filter((p) => empIds.has(p.employeeId));
+  }, [punishments, employees]);
+
+  useEffect(() => {
+    if (employees.length === 0 && punishments.length > 0) {
+      setPunishments([]);
+      saveHrdArray(HRD_STORAGE_KEYS.punishments, []);
+    }
+  }, [employees.length, punishments.length]);
+
+  useEffect(() => {
+    const handleDataReset = () => {
+      setPunishments([]);
+      setPayrolls([]);
+      setSalaryAdjustments([]);
+      try {
+        localStorage.removeItem(HRD_STORAGE_KEYS.legacyPunishments);
+        localStorage.removeItem(HRD_STORAGE_KEYS.punishments);
+        localStorage.removeItem(HRD_STORAGE_KEYS.payrolls);
+        localStorage.removeItem(HRD_STORAGE_KEYS.salaryAdjustments);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('depo_data_reset', handleDataReset);
+    return () => window.removeEventListener('depo_data_reset', handleDataReset);
+  }, []);
 
   useEffect(() => {
     saveHrdArray(HRD_STORAGE_KEYS.punishments, punishments);
@@ -238,13 +338,78 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
     return formatCurrencyId(val);
   };
 
+  const handleAddEmployee = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newEmpForm.name.trim();
+    if (!cleanName) {
+      notify('⚠️ Nama lengkap karyawan wajib diisi.');
+      return;
+    }
+    const salaryPeriod = Math.max(0, Number(newEmpForm.baseSalaryPeriod.replace(/\D/g, '')) || 0);
+    const nextNum = employees.length + 1;
+    const newId = `EMP-${String(nextNum).padStart(3, '0')}-${Date.now().toString().slice(-3)}`;
+    const now = new Date();
+    const checkInTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} WIB`;
+    const newEmployee: EmployeeItem = {
+      id: newId,
+      name: cleanName,
+      nik: newEmpForm.nik.trim() || undefined,
+      phone: newEmpForm.phone.trim() || '-',
+      role: newEmpForm.role,
+      employmentStatus: newEmpForm.employmentStatus,
+      assignedArmada: newEmpForm.assignedArmada.trim() || '-',
+      attendanceStatus: newEmpForm.attendanceStatus,
+      checkInTime: newEmpForm.attendanceStatus === 'Hadir' ? checkInTime : undefined,
+      periodType: newEmpForm.employmentStatus === 'Harian Lepas' ? 'Upah Mingguan' : 'Upah Bulanan',
+      baseSalaryPeriod: salaryPeriod,
+      baseSalaryDaily: Math.round(salaryPeriod / 26),
+      ratePerTripOrGallon: 0,
+      dailyCommission: 0,
+      totalTripsToday: 0,
+      totalGallonsDeliveredToday: 0,
+      deliveredGallons: 0,
+      deliveredBottles: 0,
+      deliveredCups: 0,
+      bpjsKesEnabled: newEmpForm.bpjsKesEnabled,
+      bpjsKesDeduction: newEmpForm.bpjsKesEnabled ? 50000 : 0,
+      bpjsTkEnabled: newEmpForm.bpjsTkEnabled,
+      bpjsTkDeduction: newEmpForm.bpjsTkEnabled ? 75000 : 0,
+    };
+
+    persistEmployees([newEmployee, ...employees]);
+    setIsAddEmployeeModalOpen(false);
+    setNewEmpForm({
+      name: '',
+      nik: '',
+      phone: '',
+      role: 'Supir Armada',
+      employmentStatus: 'Tetap',
+      assignedArmada: '',
+      attendanceStatus: 'Hadir',
+      baseSalaryPeriod: String(wageConfig.umpAmount || 3500000),
+      bpjsKesEnabled: false,
+      bpjsTkEnabled: false,
+    });
+    notify(`✓ Karyawan "${cleanName}" berhasil ditambahkan ke daftar staf aktif.`);
+  };
+
   const handleAddSalaryAdjustment = (e: React.FormEvent) => {
     e.preventDefault();
     const emp = employees.find((x) => x.id === adjForm.employeeId);
     if (!emp) {
-      notify('Pilih karyawan yang valid.');
+      notify('⚠️ Pilih karyawan yang valid terlebih dahulu.');
       return;
     }
+    if (!adjForm.reason.trim()) {
+      notify('⚠️ Alasan / Dasar Evaluasi wajib diisi.');
+      return;
+    }
+    const cleanDate = formatIsoToDdMmYyyy(adjForm.effectiveDate.trim());
+    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(cleanDate)) {
+      notify('⚠️ Format Tanggal Efektif harus dd/mm/yyyy (contoh: 28/12/2026).');
+      return;
+    }
+
     const current = Number(emp.baseSalaryPeriod || emp.baseSalaryDaily * 26) || 3500000;
     let proposed = current;
     const val = Number(adjForm.adjustmentValue) || 0;
@@ -270,8 +435,8 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
       differenceAmount: diffAmt,
       differencePercent: diffPct,
       adjustmentType: adjForm.adjustmentType,
-      effectiveDate: adjForm.effectiveDate || todayIso(),
-      reason: adjForm.reason.trim() || 'Penyesuaian Berkala / Evaluasi Kinerja',
+      effectiveDate: cleanDate,
+      reason: adjForm.reason.trim(),
       supportingNotes: adjForm.supportingNotes.trim() || '-',
       status: 'MENUNGGU_APPROVAL_MANAGER',
       createdAt: new Date().toISOString(),
@@ -281,10 +446,10 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
     setSalaryAdjustments(updated);
     setIsSalaryAdjModalOpen(false);
     setAdjForm({
-      employeeId: employees[0]?.id || '',
+      employeeId: '',
       adjustmentType: 'PERCENTAGE',
       adjustmentValue: '10',
-      effectiveDate: todayIso(),
+      effectiveDate: formatIsoToDdMmYyyy(todayIso()),
       reason: '',
       supportingNotes: '',
     });
@@ -316,21 +481,26 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
   // Forms
   const [isPunishmentOpen, setIsPunishmentOpen] = useState(false);
   const [punForm, setPunForm] = useState({
-    employeeId: employees[0]?.id || '',
+    employeeId: '',
     spLevel: 'SP1' as HrdPunishmentRecord['spLevel'],
     violationType: '',
-    deductionAmount: '50000',
+    deductionAmount: '',
     notes: '',
   });
 
   const [payrollPeriod, setPayrollPeriod] = useState(todayIso().slice(0, 7));
 
+  const periodPayrolls = useMemo(
+    () => payrolls.filter((p) => p.period === payrollPeriod),
+    [payrolls, payrollPeriod]
+  );
+
   // Add punishment
   const handleAddPunishment = (e: React.FormEvent) => {
     e.preventDefault();
-    const emp = employees.find((e) => e.id === punForm.employeeId);
+    const emp = employees.find((item) => item.id === punForm.employeeId);
     if (!emp) {
-      notify('Pilih karyawan yang valid.');
+      notify('⚠️ Pilih karyawan yang valid terlebih dahulu.');
       return;
     }
     const rec: HrdPunishmentRecord = {
@@ -346,10 +516,10 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
     setPunishments((prev) => [rec, ...prev]);
     setIsPunishmentOpen(false);
     setPunForm({
-      employeeId: employees[0]?.id || '',
+      employeeId: '',
       spLevel: 'SP1',
       violationType: '',
-      deductionAmount: '50000',
+      deductionAmount: '',
       notes: '',
     });
     notify(`Sanksi ${rec.spLevel} untuk ${emp.name} berhasil dicatat.`);
@@ -357,10 +527,15 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
 
   // Generate Payroll Period & Submit to Manager (Maker-Checker)
   const handleGeneratePayrollPeriod = () => {
+    if (employees.length === 0) {
+      notify('⚠️ Belum ada karyawan aktif. Tambahkan karyawan terlebih dahulu sebelum generate payroll.');
+      return;
+    }
+
     const periodTag = payrollPeriod;
     const existing = payrolls.filter((p) => p.period === periodTag);
     if (existing.length > 0) {
-      notify(`Payroll periode ${periodTag} sudah ada (${existing.length} staf).`);
+      notify(`⚠️ Payroll periode ${formatPeriodId(periodTag)} sudah ada (${existing.length} staf).`);
       return;
     }
 
@@ -372,7 +547,7 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
       const meal = (emp.attendanceStatus === 'Hadir' ? 25000 : 0) * 20;
       const bpjsKes = emp.bpjsKesEnabled ? (emp.bpjsKesDeduction || 50000) : 0;
       const bpjsTk = emp.bpjsTkEnabled ? (emp.bpjsTkDeduction || 75000) : 0;
-      const empPunishments = punishments.filter((p) => p.employeeId === emp.id);
+      const empPunishments = activePunishments.filter((p) => p.employeeId === emp.id);
       const punDeduction = empPunishments.reduce((s, p) => s + p.deductionAmount, 0);
 
       const gross = base + allowance + overtime + commission + meal;
@@ -400,11 +575,15 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
     });
 
     setPayrolls((prev) => [...newRecords, ...prev]);
-    notify(`Payroll ${periodTag} untuk ${newRecords.length} staf berhasil diajukan — MENUNGGU APPROVAL MANAGER.`);
+    notify(`Payroll ${formatPeriodId(periodTag)} untuk ${newRecords.length} staf berhasil diajukan — MENUNGGU APPROVAL MANAGER.`);
   };
 
   const handleExportPayrollCsv = () => {
-    const periodRecords = payrolls.filter((p) => p.period === payrollPeriod);
+    if (periodPayrolls.length === 0) {
+      notify('⚠️ Daftar penggajian masih kosong. Generate payroll terlebih dahulu sebelum export CSV.');
+      return;
+    }
+    const periodRecords = periodPayrolls;
     const rows = periodRecords.map((p) => [
       p.period,
       p.employeeName,
@@ -465,7 +644,7 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
   const filteredEmployees = useMemo(() => {
     const q = employeeSearch.trim().toLowerCase();
     return employees.filter((e) => {
-      if (roleFilter !== 'Semua' && e.role !== roleFilter) return false;
+      if (roleFilter !== 'Semua' && !e.role.toLowerCase().includes(roleFilter.toLowerCase())) return false;
       if (!q) return true;
       return (
         e.name.toLowerCase().includes(q) ||
@@ -476,12 +655,22 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
     });
   }, [employees, employeeSearch, roleFilter]);
 
+  const isWarningNotification =
+    Boolean(notification) &&
+    (notification!.startsWith('⚠️') ||
+      notification!.toLowerCase().includes('salah') ||
+      notification!.toLowerCase().includes('belum ada'));
+
   return (
     <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden [body.light-theme_&]:text-slate-900">
       {notification && (
-        <div className="fixed top-4 right-4 z-[150] px-4 py-2.5 rounded-xl bg-emerald-600 text-white font-bold shadow-2xl animate-fade-in flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />
-          <span>{notification}</span>
+        <div
+          className={`fixed top-4 right-4 z-[150] px-4 py-2.5 rounded-xl text-white font-bold shadow-2xl animate-fade-in flex items-center gap-2 ${
+            isWarningNotification ? 'bg-amber-600' : 'bg-emerald-600'
+          }`}
+        >
+          {isWarningNotification ? <AlertTriangle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+          <span>{notification.replace(/^⚠️\s*/, '')}</span>
         </div>
       )}
 
@@ -530,47 +719,54 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                 setActiveTab(tab.id as any);
                 setShowSalaryPrivacy(false);
               }}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-[11.5px] sm:text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 snap-start cursor-pointer transition-all ${
+              className={`group relative min-h-[40px] px-3.5 py-1.5 rounded-xl border text-[11.5px] sm:text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 snap-start cursor-pointer transition-all duration-200 ease-out active:scale-95 ${
                 isActive
                   ? 'bg-gradient-to-r from-indigo-600 to-purple-600 border-indigo-400/70 text-white font-bold force-text-white shadow-[0_0_14px_rgba(99,102,241,0.35)]'
                   : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-indigo-500/40 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-700'
               }`}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <Icon className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
               <span>{tab.label}</span>
+              <span
+                aria-hidden="true"
+                className={`absolute bottom-0.5 left-3 right-3 h-0.5 rounded-full bg-white/90 transition-all duration-200 ease-out origin-center ${
+                  isActive ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-35 group-hover:scale-x-75'
+                }`}
+              />
             </button>
           );
         })}
       </div>
 
       {/* Scrollable Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5 pb-20 sm:pb-2 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5 pb-20 sm:pb-2">
+        <div key={activeTab} className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
         {/* ==================== TAB 1: STAF, ABSENSI & DISIPLIN ==================== */}
         {activeTab === 'staf' && (
           <div className="space-y-3">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <div className="glass-panel p-3 rounded-xl border-2 border-indigo-500 border-l-4 border-l-indigo-400 [body.light-theme_&]:bg-white">
+              <div className="glass-panel p-3 rounded-xl border-2 border-indigo-500 border-l-4 border-l-indigo-400 [body.light-theme_&]:bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]">
                 <span className="text-[10px] font-black uppercase text-slate-400">Total Staf Aktif</span>
                 <div className="text-base font-black font-mono text-indigo-300 [body.light-theme_&]:text-indigo-700 mt-0.5">
                   {employees.length} Orang
                 </div>
               </div>
-              <div className="glass-panel p-3 rounded-xl border-2 border-emerald-500 border-l-4 border-l-emerald-400 [body.light-theme_&]:bg-white">
+              <div className="glass-panel p-3 rounded-xl border-2 border-emerald-500 border-l-4 border-l-emerald-400 [body.light-theme_&]:bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]">
                 <span className="text-[10px] font-black uppercase text-slate-400">Hadir Hari Ini</span>
                 <div className="text-base font-black font-mono text-emerald-400 [body.light-theme_&]:text-emerald-700 mt-0.5">
                   {employees.filter((e) => e.attendanceStatus === 'Hadir').length} Staf
                 </div>
               </div>
-              <div className="glass-panel p-3 rounded-xl border-2 border-amber-500 border-l-4 border-l-amber-400 [body.light-theme_&]:bg-white">
+              <div className="glass-panel p-3 rounded-xl border-2 border-amber-500 border-l-4 border-l-amber-400 [body.light-theme_&]:bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]">
                 <span className="text-[10px] font-black uppercase text-slate-400">Kasus / Sanksi SP</span>
                 <div className="text-base font-black font-mono text-amber-400 [body.light-theme_&]:text-amber-700 mt-0.5">
-                  {punishments.length} Kasus
+                  {activePunishments.length} Kasus
                 </div>
               </div>
-              <div className="glass-panel p-3 rounded-xl border-2 border-rose-500 border-l-4 border-l-rose-400 [body.light-theme_&]:bg-white">
+              <div className="glass-panel p-3 rounded-xl border-2 border-rose-500 border-l-4 border-l-rose-400 [body.light-theme_&]:bg-white transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]">
                 <span className="text-[10px] font-black uppercase text-slate-400">Total Denda Disiplin</span>
                 <div className="text-base font-black font-mono text-rose-400 [body.light-theme_&]:text-rose-700 mt-0.5">
-                  {formatCurrencyId(punishments.reduce((s, p) => s + p.deductionAmount, 0))}
+                  {formatCurrencyId(activePunishments.reduce((s, p) => s + p.deductionAmount, 0))}
                 </div>
               </div>
             </div>
@@ -583,11 +779,11 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                   className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
                 >
                   <option value="Semua">Semua Peran / Jabatan</option>
-                  <option value="Supir Armada">Supir Armada</option>
-                  <option value="Kernet / Helper">Kernet / Helper</option>
+                  <option value="Supir">Supir Armada / Kurir</option>
+                  <option value="Kernet">Kernet Pengiriman</option>
                   <option value="Salesman">Salesman</option>
-                  <option value="Kepala Gudang">Kepala Gudang</option>
-                  <option value="Admin / Finance">Admin / Finance</option>
+                  <option value="Gudang">Staf Gudang &amp; Checker</option>
+                  <option value="Admin">Admin Kasir</option>
                 </select>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -599,14 +795,24 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                   />
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsPunishmentOpen(true)}
-                className="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold force-text-white text-xs flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Catat Punishment / SP</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddEmployeeModalOpen(true)}
+                  className="px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold force-text-white text-xs flex items-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.25)]"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>+ Tambah Karyawan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPunishmentOpen(true)}
+                  className="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold force-text-white text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Catat Punishment / SP</span>
+                </button>
+              </div>
             </div>
 
             {/* Modal Tambah Punishment */}
@@ -629,6 +835,9 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                     onChange={(e) => setPunForm({ ...punForm, employeeId: e.target.value })}
                     className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
                   >
+                    <option value="">
+                      {employees.length === 0 ? '-- Belum ada karyawan terdaftar --' : '-- Pilih Karyawan --'}
+                    </option>
                     {employees.map((e) => (
                       <option key={e.id} value={e.id}>{e.name} ({e.role})</option>
                     ))}
@@ -673,7 +882,8 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold force-text-white text-xs cursor-pointer"
+                    disabled={!punForm.employeeId}
+                    className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold force-text-white text-xs cursor-pointer"
                   >
                     Simpan Sanksi
                   </button>
@@ -702,8 +912,8 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                   <tbody className="divide-y divide-slate-800/70">
                     {filteredEmployees.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
-                          Tidak ada karyawan ditemukan.
+                        <td colSpan={5} className="px-3 py-8 text-center text-slate-400">
+                          Belum ada data karyawan terdaftar.
                         </td>
                       </tr>
                     ) : (
@@ -772,40 +982,48 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
-                    {employees.map((emp) => {
-                      const empPun = punishments.filter((p) => p.employeeId === emp.id);
-                      const punPenalty = empPun.length * 15;
-                      const attendanceScore = emp.attendanceStatus === 'Hadir' ? 100 : 70;
-                      const taskScore = emp.role === 'Supir Armada' ? (Math.min(100, (emp.totalTripsToday || 1) * 20)) : 88;
-                      const finalScore = Math.max(0, Math.min(100, Math.round(taskScore * 0.5 + attendanceScore * 0.3 - punPenalty * 0.2 + 20)));
-                      const grade = finalScore >= 85 ? 'Grade A (Sangat Baik)' : finalScore >= 70 ? 'Grade B (Baik)' : finalScore >= 55 ? 'Grade C (Cukup)' : 'Grade D (Perlu Evaluasi)';
-                      return (
-                        <tr key={emp.id}>
-                          <td className="px-3 py-2 font-bold text-white [body.light-theme_&]:text-slate-900">
-                            {emp.name}
-                          </td>
-                          <td className="px-3 py-2">{emp.role}</td>
-                          <td className="px-3 py-2 text-center font-mono">
-                            {emp.role === 'Supir Armada' ? `${emp.totalTripsToday || 0} Rit` : 'Standar Divisi'}
-                          </td>
-                          <td className="px-3 py-2 text-center font-mono">{attendanceScore}%</td>
-                          <td className="px-3 py-2 text-center">
-                            {empPun.length > 0 ? (
-                              <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold text-[10px]">
-                                {empPun.length} Kasus
+                    {employees.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-3 py-8 text-center text-slate-400">
+                          Belum ada data karyawan untuk dihitung KPI-nya.
+                        </td>
+                      </tr>
+                    ) : (
+                      employees.map((emp) => {
+                        const empPun = activePunishments.filter((p) => p.employeeId === emp.id);
+                        const punPenalty = empPun.length * 15;
+                        const attendanceScore = emp.attendanceStatus === 'Hadir' ? 100 : 70;
+                        const taskScore = emp.role.includes('Supir') ? Math.min(100, (emp.totalTripsToday || 1) * 20) : 88;
+                        const finalScore = Math.max(0, Math.min(100, Math.round(taskScore * 0.5 + attendanceScore * 0.3 - punPenalty * 0.2 + 20)));
+                        const grade = finalScore >= 85 ? 'Grade A (Sangat Baik)' : finalScore >= 70 ? 'Grade B (Baik)' : finalScore >= 55 ? 'Grade C (Cukup)' : 'Grade D (Perlu Evaluasi)';
+                        return (
+                          <tr key={emp.id}>
+                            <td className="px-3 py-2 font-bold text-white [body.light-theme_&]:text-slate-900">
+                              {emp.name}
+                            </td>
+                            <td className="px-3 py-2">{emp.role}</td>
+                            <td className="px-3 py-2 text-center font-mono">
+                              {emp.role.includes('Supir') ? `${emp.totalTripsToday || 0} Rit` : 'Standar Divisi'}
+                            </td>
+                            <td className="px-3 py-2 text-center font-mono">{attendanceScore}%</td>
+                            <td className="px-3 py-2 text-center">
+                              {empPun.length > 0 ? (
+                                <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold text-[10px]">
+                                  {empPun.length} Kasus
+                                </span>
+                              ) : (
+                                <span className="text-emerald-400 font-mono">Nihil</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono font-bold">
+                              <span className={finalScore >= 75 ? 'text-emerald-400' : 'text-amber-400'}>
+                                {finalScore} — {grade}
                               </span>
-                            ) : (
-                              <span className="text-emerald-400 font-mono">Nihil</span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono font-bold">
-                            <span className={finalScore >= 75 ? 'text-emerald-400' : 'text-amber-400'}>
-                              {finalScore} — {grade}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -884,7 +1102,17 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => setIsSalaryAdjModalOpen(true)}
+                  onClick={() => {
+                    setAdjForm({
+                      employeeId: '',
+                      adjustmentType: 'PERCENTAGE',
+                      adjustmentValue: '10',
+                      effectiveDate: formatIsoToDdMmYyyy(todayIso()),
+                      reason: '',
+                      supportingNotes: '',
+                    });
+                    setIsSalaryAdjModalOpen(true);
+                  }}
                   className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold force-text-white text-xs flex items-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.3)]"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -892,8 +1120,9 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={periodPayrolls.length === 0}
                   onClick={handleExportPayrollCsv}
-                  className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold force-text-white text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold force-text-white text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Export CSV</span>
@@ -991,7 +1220,7 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                           </td>
                           <td className="px-3 py-2">
                             <div className="text-white [body.light-theme_&]:text-slate-900 font-medium">{adj.reason}</div>
-                            <div className="text-[10px] font-mono text-slate-400">Efektif: {adj.effectiveDate}</div>
+                            <div className="text-[10px] font-mono text-slate-400">Efektif: {formatIsoToDdMmYyyy(adj.effectiveDate)}</div>
                           </td>
                           <td className="px-3 py-2 text-center">
                             <span
@@ -1037,16 +1266,14 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
-                    {payrolls.filter((p) => p.period === payrollPeriod).length === 0 ? (
+                    {periodPayrolls.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-3 py-6 text-center text-slate-400">
-                          Belum ada draf payroll untuk periode {payrollPeriod}. Klik <strong>Generate Payroll Bulanan</strong>.
+                          Belum ada draf payroll untuk periode {formatPeriodId(payrollPeriod)}. Klik <strong>Generate Payroll Bulanan</strong>.
                         </td>
                       </tr>
                     ) : (
-                      payrolls
-                        .filter((p) => p.period === payrollPeriod)
-                        .map((p) => (
+                      periodPayrolls.map((p) => (
                           <tr key={p.id}>
                             <td className="px-3 py-2">
                               <div className="font-bold text-white [body.light-theme_&]:text-slate-900">{p.employeeName}</div>
@@ -1089,9 +1316,9 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
 
         {/* Modal: Form Pengajuan Kenaikan / Penyesuaian Gaji */}
         {isSalaryAdjModalOpen && (
-          <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3">
-            <div className="glass-panel w-full max-w-lg p-5 rounded-2xl border border-amber-500/40 bg-slate-900 [body.light-theme_&]:bg-white space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-3">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+            <div className="relative glass-panel w-full max-w-lg max-h-[88vh] flex flex-col rounded-xl overflow-hidden my-auto border border-amber-500/40 bg-slate-900 [body.light-theme_&]:bg-white">
+              <div className="shrink-0 flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 px-5 py-3.5 bg-slate-950/80 [body.light-theme_&]:bg-slate-50">
                 <h3 className="text-sm font-black uppercase text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2">
                   <Award className="w-4 h-4 text-amber-400" />
                   <span>Pengajuan Kenaikan / Penyesuaian Gaji</span>
@@ -1105,14 +1332,20 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                 </button>
               </div>
 
-              <form onSubmit={handleAddSalaryAdjustment} className="space-y-3 text-xs">
+              <form onSubmit={handleAddSalaryAdjustment} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+                <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">Pilih Karyawan</label>
+                  <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                    Pilih Karyawan *
+                  </label>
                   <select
                     value={adjForm.employeeId}
                     onChange={(e) => setAdjForm({ ...adjForm, employeeId: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   >
+                    <option value="">
+                      {employees.length === 0 ? '-- Belum ada karyawan terdaftar --' : '-- Pilih Karyawan --'}
+                    </option>
                     {employees.map((e) => (
                       <option key={e.id} value={e.id}>
                         {e.name} — {e.role} (Gaji: {formatSalaryMasked(Number(e.baseSalaryPeriod || e.baseSalaryDaily * 26 || 3500000))})
@@ -1123,11 +1356,11 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-300 mb-1">Metode Penyesuaian</label>
+                    <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">Metode Penyesuaian</label>
                     <select
                       value={adjForm.adjustmentType}
                       onChange={(e) => setAdjForm({ ...adjForm, adjustmentType: e.target.value as any })}
-                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                     >
                       <option value="PERCENTAGE">Berdasarkan Persentase (%)</option>
                       <option value="FIXED_AMOUNT">Nominal Tetap (Rp)</option>
@@ -1135,49 +1368,70 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-300 mb-1">Nilai Penyesuaian (% atau Rp)</label>
+                    <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">Nilai Penyesuaian (% atau Rp)</label>
                     <input
                       type="number"
                       value={adjForm.adjustmentValue}
                       onChange={(e) => setAdjForm({ ...adjForm, adjustmentValue: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">Tanggal Efektif</label>
-                  <input
-                    type="date"
-                    value={adjForm.effectiveDate}
-                    onChange={(e) => setAdjForm({ ...adjForm, effectiveDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                  />
+                  <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                    Tanggal Efektif * <span className="font-mono text-[10px] text-slate-400">(dd/mm/yyyy)</span>
+                  </label>
+                  <div className="relative flex items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={10}
+                      placeholder="dd/mm/yyyy"
+                      value={adjForm.effectiveDate}
+                      onChange={(e) => setAdjForm({ ...adjForm, effectiveDate: formatDdMmYyyyMask(e.target.value) })}
+                      className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                    />
+                    <input
+                      type="date"
+                      aria-label="Pilih Tanggal Efektif"
+                      value={parseDdMmYyyyToIso(adjForm.effectiveDate)}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setAdjForm({ ...adjForm, effectiveDate: formatIsoToDdMmYyyy(e.target.value) });
+                        }
+                      }}
+                      className="w-10 px-2 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white cursor-pointer [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                    />
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">Alasan / Dasar Evaluasi</label>
+                  <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                    Alasan / Dasar Evaluasi *
+                  </label>
                   <input
                     type="text"
                     placeholder="Contoh: Evaluasi tahunan prestasi kerja grade A & masa kerja > 2 tahun"
                     value={adjForm.reason}
                     onChange={(e) => setAdjForm({ ...adjForm, reason: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">Catatan Dokumen Pendukung (Opsional)</label>
+                  <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">Catatan Dokumen Pendukung (Opsional)</label>
                   <textarea
                     rows={2}
                     placeholder="Nomor SK rekomendasi atau catatan HRD..."
                     value={adjForm.supportingNotes}
                     onChange={(e) => setAdjForm({ ...adjForm, supportingNotes: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   />
                 </div>
 
-                <div className="flex justify-end gap-2 pt-2">
+                </div>
+                <div className="shrink-0 border-t border-slate-800 [body.light-theme_&]:border-slate-200 bg-slate-950/80 [body.light-theme_&]:bg-slate-50 px-5 py-3 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setIsSalaryAdjModalOpen(false)}
@@ -1187,9 +1441,213 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold force-text-white text-xs cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.4)]"
+                    disabled={!adjForm.employeeId || !adjForm.reason.trim()}
+                    className="px-5 py-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none text-white font-bold force-text-white text-xs cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.4)]"
                   >
                     Kirim Pengajuan ke Manager
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Tambah Karyawan Cepat */}
+        {isAddEmployeeModalOpen && (
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+            <div className="relative glass-panel w-full max-w-lg max-h-[88vh] flex flex-col rounded-xl overflow-hidden my-auto border border-emerald-500/40 bg-slate-900 [body.light-theme_&]:bg-white">
+              <div className="shrink-0 flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 px-5 py-3.5 bg-slate-950/80 [body.light-theme_&]:bg-slate-50">
+                <h3 className="text-sm font-black uppercase text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-emerald-400" />
+                  <span>Tambah Karyawan Baru</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setIsAddEmployeeModalOpen(false)}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleAddEmployee} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+                <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                      Nama Lengkap Karyawan *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Budi Santoso"
+                      value={newEmpForm.name}
+                      onChange={(e) => setNewEmpForm({ ...newEmpForm, name: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                        NIK / ID Karyawan
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="16 digit NIK / Kode Staf"
+                        value={newEmpForm.nik}
+                        onChange={(e) => setNewEmpForm({ ...newEmpForm, nik: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                        No. HP / WhatsApp
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="0812xxxxxxxx"
+                        value={newEmpForm.phone}
+                        onChange={(e) => setNewEmpForm({ ...newEmpForm, phone: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                        Peran / Jabatan *
+                      </label>
+                      <select
+                        value={newEmpForm.role}
+                        onChange={(e) => setNewEmpForm({ ...newEmpForm, role: e.target.value as EmployeeRole })}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                      >
+                        {HRD_ROLE_OPTIONS.map((roleOpt) => (
+                          <option key={roleOpt} value={roleOpt}>
+                            {roleOpt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                        Status Karyawan
+                      </label>
+                      <select
+                        value={newEmpForm.employmentStatus}
+                        onChange={(e) =>
+                          setNewEmpForm({
+                            ...newEmpForm,
+                            employmentStatus: e.target.value as NonNullable<EmployeeItem['employmentStatus']>,
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                      >
+                        <option value="Tetap">Karyawan Tetap (PKWTT)</option>
+                        <option value="Kontrak">Karyawan Kontrak (PKWT)</option>
+                        <option value="Harian Lepas">Harian Lepas</option>
+                        <option value="Probation">Probation / Masa Uji</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                        Armada / Wilayah Tugas
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Contoh: Armada 01 / Rayon Utara"
+                        value={newEmpForm.assignedArmada}
+                        onChange={(e) => setNewEmpForm({ ...newEmpForm, assignedArmada: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                        Presensi Hari Ini
+                      </label>
+                      <select
+                        value={newEmpForm.attendanceStatus}
+                        onChange={(e) =>
+                          setNewEmpForm({
+                            ...newEmpForm,
+                            attendanceStatus: e.target.value as EmployeeItem['attendanceStatus'],
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                      >
+                        <option value="Hadir">Hadir</option>
+                        <option value="Izin">Izin</option>
+                        <option value="Sakit">Sakit</option>
+                        <option value="Libur">Libur</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                      Gaji Pokok / Periode (Rp)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Contoh: 3.500.000"
+                      value={newEmpForm.baseSalaryPeriod ? Number(newEmpForm.baseSalaryPeriod).toLocaleString('id-ID') : ''}
+                      onChange={(e) =>
+                        setNewEmpForm({
+                          ...newEmpForm,
+                          baseSalaryPeriod: e.target.value.replace(/\D/g, ''),
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                    />
+                    {(Number(newEmpForm.baseSalaryPeriod) || 0) > 0 &&
+                      (Number(newEmpForm.baseSalaryPeriod) || 0) < (wageConfig.umpAmount || 3150000) && (
+                        <p className="text-[10px] text-amber-400 mt-1">
+                          Catatan: Nominal di bawah acuan UMP wilayah ({formatCurrencyId(wageConfig.umpAmount || 3150000)}).
+                        </p>
+                      )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 pt-1">
+                    <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 [body.light-theme_&]:text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newEmpForm.bpjsKesEnabled}
+                        onChange={(e) => setNewEmpForm({ ...newEmpForm, bpjsKesEnabled: e.target.checked })}
+                        className="rounded border-slate-600"
+                      />
+                      <span>Aktifkan BPJS Kesehatan</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 [body.light-theme_&]:text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newEmpForm.bpjsTkEnabled}
+                        onChange={(e) => setNewEmpForm({ ...newEmpForm, bpjsTkEnabled: e.target.checked })}
+                        className="rounded border-slate-600"
+                      />
+                      <span>Aktifkan BPJS Ketenagakerjaan</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="shrink-0 border-t border-slate-800 [body.light-theme_&]:border-slate-200 bg-slate-950/80 [body.light-theme_&]:bg-slate-50 px-5 py-3 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddEmployeeModalOpen(false)}
+                    className="px-4 py-2 rounded-lg bg-slate-800 text-white font-bold force-text-white text-xs cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!newEmpForm.name.trim()}
+                    className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold force-text-white text-xs cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.35)]"
+                  >
+                    Simpan Karyawan
                   </button>
                 </div>
               </form>
@@ -1296,13 +1754,14 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
 
         {/* Modal: PIN Verifikasi Privasi Gaji */}
         {isPinModalOpen && (
-          <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3">
-            <div className="glass-panel w-full max-w-sm p-5 rounded-2xl border border-emerald-500/40 bg-slate-900 [body.light-theme_&]:bg-white space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-3">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+            <div className="relative glass-panel w-full max-w-sm max-h-[88vh] flex flex-col overflow-hidden my-auto p-5 rounded-xl border border-emerald-500/40 bg-slate-900 [body.light-theme_&]:bg-white space-y-4">
+              <div className="shrink-0 flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-3">
                 <h3 className="text-sm font-black uppercase text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2">
                   <Lock className="w-4 h-4 text-emerald-400" />
                   <span>Otorisasi PIN Privasi Gaji</span>
@@ -1350,9 +1809,9 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
 
         {/* Modal: Atur Skema Upah & Profit Sharing */}
         {isWageSchemaModalOpen && (
-          <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3">
-            <div className="glass-panel w-full max-w-md p-5 rounded-2xl border border-indigo-500/40 bg-slate-900 [body.light-theme_&]:bg-white space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-3">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+            <div className="relative glass-panel w-full max-w-md max-h-[88vh] flex flex-col rounded-xl overflow-hidden my-auto border border-indigo-500/40 bg-slate-900 [body.light-theme_&]:bg-white">
+              <div className="shrink-0 flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 px-5 py-3.5 bg-slate-950/80 [body.light-theme_&]:bg-slate-50">
                 <h3 className="text-sm font-black uppercase text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2">
                   <Award className="w-4 h-4 text-indigo-400" />
                   <span>Konfigurasi Skema Upah &amp; Profit Sharing</span>
@@ -1366,14 +1825,19 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                 </button>
               </div>
 
-              <form onSubmit={handleSaveWageConfig} className="space-y-3 text-xs">
+              <form onSubmit={handleSaveWageConfig} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+                <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">Acuan UMP / UMK Wilayah (Rp)</label>
+                  <label className="block text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                    Acuan UMP / UMK Wilayah (Rp)
+                  </label>
                   <input
-                    type="number"
-                    value={editableUmp}
-                    onChange={(e) => setEditableUmp(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Contoh: 3.150.000"
+                    value={editableUmp ? Number(editableUmp).toLocaleString('id-ID') : ''}
+                    onChange={(e) => setEditableUmp(e.target.value.replace(/\D/g, ''))}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   />
                   <p className="text-[10px] text-slate-400 mt-1">Sistem otomatis memvalidasi apakah gaji pokok staf di bawah standar UMP.</p>
                 </div>
@@ -1398,7 +1862,9 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 pt-2">
+                </div>
+
+                <div className="shrink-0 border-t border-slate-800 [body.light-theme_&]:border-slate-200 bg-slate-950/80 [body.light-theme_&]:bg-slate-50 px-5 py-3 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setIsWageSchemaModalOpen(false)}

@@ -274,15 +274,15 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         id: 'kasir',
         tag: OMNIFLOW_FEATURE_FLAGS.enablePOS ? '💰 ARUS KASIR & FAKTUR' : '💰 AR & FAKTUR B2B',
         text: `Omzet Terbukukan: Rp ${totalOmzetKasir.toLocaleString('id-ID')} (${totalKasirFakturCount} Faktur Terbit) • Lunas ${lunasRatio}% / Tempo ${tempoRatio}% (Rp ${tempoOmzetAmount.toLocaleString('id-ID')})`,
-        color: 'text-amber-400',
-        badgeBg: 'bg-amber-500/20 border-amber-500/40 text-amber-300',
+        color: 'text-slate-800 dark:text-amber-400',
+        badgeBg: 'rounded-full bg-amber-600 border-amber-600 text-white shadow-xs light-pill-amber dark:rounded-md dark:bg-amber-500/20 dark:border-amber-500/40 dark:text-amber-300',
       },
       {
         id: 'armada',
         tag: '🚚 ARMADA & SUPIR HADIR',
         text: `${activeArmadaCount} Armada Aktif Mengangkut ${totalKoliLoaded} Koli • Supir On-Duty HRD: ${activeDriversCount}/${totalDriversCount} (${fleetLoadCapPct}% Kapasitas Angkut)`,
-        color: 'text-emerald-400',
-        badgeBg: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300',
+        color: 'text-slate-800 dark:text-emerald-400',
+        badgeBg: 'rounded-full bg-blue-600 border-blue-600 text-white shadow-xs light-pill-blue dark:rounded-md dark:bg-emerald-500/20 dark:border-emerald-500/40 dark:text-emerald-300',
       },
       {
         id: 'buffer',
@@ -292,15 +292,19 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
           : lowStockItems.length > 0
           ? `${lowStockItems.length} SKU mendekati batas buffer minimum: ${lowStockItems.slice(0, 3).map((p) => p.name).join(', ')} • Segera buat PO Restock Pabrik!`
           : '100% Buffer Stok Utama Aman di atas batas toleransi depo (Zero Out-of-Stock). Distribusi siap 100%.',
-        color: allProducts.length === 0 ? 'text-slate-300' : lowStockItems.length > 0 ? 'text-rose-400' : 'text-emerald-400',
-        badgeBg: allProducts.length === 0 ? 'bg-slate-700/40 border-slate-600/60 text-slate-300' : lowStockItems.length > 0 ? 'bg-rose-500/20 border-rose-500/40 text-rose-300' : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300',
+        color: allProducts.length === 0 ? 'text-slate-700 dark:text-slate-300' : lowStockItems.length > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-slate-800 dark:text-emerald-400',
+        badgeBg: allProducts.length === 0
+          ? 'rounded-full bg-slate-900 border-slate-900 text-white shadow-xs light-pill-slate dark:rounded-md dark:bg-slate-700/40 dark:border-slate-600/60 dark:text-slate-300'
+          : lowStockItems.length > 0
+          ? 'rounded-full bg-rose-600 border-rose-600 text-white shadow-xs light-pill-rose dark:rounded-md dark:bg-rose-500/20 dark:border-rose-500/40 dark:text-rose-300'
+          : 'rounded-full bg-emerald-600 border-emerald-600 text-white shadow-xs light-pill-emerald dark:rounded-md dark:bg-emerald-500/20 dark:border-emerald-500/40 dark:text-emerald-300',
       },
       {
         id: 'order',
         tag: '📦 SALES ORDER & PIUTANG',
         text: `${totalStoreOrders} Sales Order Outlet (${deliveredStoreOrders} Terkirim, ${orderFulfillmentPct}%) • Piutang Aktif: Rp ${totalPiutangAmount.toLocaleString('id-ID')} (${activeReceivables.length} Faktur)`,
-        color: 'text-cyan-400',
-        badgeBg: 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300',
+        color: 'text-slate-800 dark:text-cyan-400',
+        badgeBg: 'rounded-full bg-blue-600 border-blue-600 text-white shadow-xs light-pill-blue dark:rounded-md dark:bg-cyan-500/20 dark:border-cyan-500/40 dark:text-cyan-300',
       },
     ];
   }, [
@@ -324,18 +328,18 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
   ]);
 
   return (
-    <div className="w-full space-y-6 pb-12 animate-fadeIn text-slate-100">
+    <div className="w-full space-y-6 pb-12 animate-fadeIn text-slate-900 dark:text-slate-100">
       {/* ===================================================================== */}
       {/* 1. RUNNING TEXT MARQUEE (HEADER ATAS) */}
       {/* ===================================================================== */}
-      <div className="w-full relative overflow-hidden rounded-2xl bg-slate-900/90 border border-slate-700/80 shadow-[0_0_25px_rgba(15,23,42,0.9)] backdrop-blur-xl p-2.5 sm:p-3 flex items-center gap-3">
+      <div className="w-full relative overflow-hidden rounded-2xl [body.light-theme_&]:rounded-full bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 shadow-sm dark:shadow-[0_0_25px_rgba(15,23,42,0.9)] backdrop-blur-xl p-2 sm:p-2.5 flex items-center gap-3">
         {/* Static Left Indicator with Glowing Green Pulse Dot */}
-        <div className="flex items-center gap-2 shrink-0 px-2.5 py-1 rounded-xl bg-cyan-950/80 [body.light-theme_&]:bg-cyan-50 border border-cyan-500 shadow-[0_0_15px_rgba(6,182,212,0.3)]">
+        <div className="flex items-center gap-2 shrink-0 px-3 py-1.5 rounded-full bg-slate-900 text-white border border-slate-900 shadow-sm light-pill-slate dark:rounded-xl dark:bg-cyan-950/80 dark:border-cyan-500 dark:shadow-[0_0_15px_rgba(6,182,212,0.3)]">
           <span className="relative flex h-2.5 w-2.5">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
           </span>
-          <span className="text-[10px] sm:text-xs font-mono font-extrabold tracking-wider text-cyan-300 [body.light-theme_&]:text-cyan-950 uppercase">
+          <span className="text-[10px] sm:text-xs font-mono font-extrabold tracking-wider text-white dark:text-cyan-300 uppercase">
             LIVE HUB RADAR
           </span>
         </div>
@@ -346,24 +350,24 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
             {marqueeItems.concat(marqueeItems).map((item, idx) => (
               <div key={idx} className="flex items-center gap-2.5 shrink-0 text-xs font-sans px-4">
                 <span
-                  className={`text-[9.5px] font-mono font-extrabold uppercase px-2 py-0.5 rounded-md border ${item.badgeBg}`}
+                  className={`text-[9.5px] font-mono font-extrabold uppercase px-2.5 py-0.5 border ${item.badgeBg}`}
                 >
                   {item.tag}
                 </span>
-                <span className={`font-medium ${item.color}`}>{item.text}</span>
-                <span className="text-slate-600 font-bold mx-2">•</span>
+                <span className={`font-semibold ${item.color}`}>{item.text}</span>
+                <span className="text-slate-400 dark:text-slate-600 font-bold mx-2">•</span>
               </div>
             ))}
           </div>
         </div>
 
         {/* Quick Action Hint with Green Pulse Dot */}
-        <div className="hidden lg:flex items-center gap-2 text-[10px] font-mono text-slate-300 shrink-0 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/80">
+        <div className="hidden lg:flex items-center gap-2 text-[10px] font-mono text-slate-700 dark:text-slate-300 shrink-0 px-3 py-1.5 rounded-full bg-emerald-50 dark:rounded-lg dark:bg-slate-800/90 border border-emerald-200 dark:border-slate-700/80">
           <span className="relative flex h-2 w-2">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
           </span>
-          <span className="font-semibold text-emerald-300">Real-time Sync</span>
+          <span className="font-semibold text-emerald-700 dark:text-emerald-300">Real-time Sync</span>
         </div>
       </div>
 
@@ -371,23 +375,23 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
       <div className="pt-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <div className="w-2.5 h-6 rounded-full bg-gradient-to-b from-amber-400 via-cyan-400 to-purple-500 shadow-[0_0_12px_rgba(6,182,212,0.6)]" />
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-wide">
+            <div className="w-2.5 h-6 rounded-full bg-gradient-to-b from-amber-400 via-cyan-400 to-purple-500 shadow-xs dark:shadow-[0_0_12px_rgba(6,182,212,0.6)]" />
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-wide">
               {companyName}
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1 pl-4.5">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 pl-4.5">
             Ringkasan operasional &amp; performa distribusi real-time.
           </p>
         </div>
 
         {/* Operational Status Badge with Green Pulse */}
-        <div className="flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 shadow-lg">
+        <div className="flex items-center gap-2 self-start sm:self-auto px-3.5 py-1.5 rounded-full bg-emerald-600 border border-emerald-600 text-white shadow-sm light-pill-emerald dark:rounded-xl dark:bg-slate-900/90 dark:border-slate-700 dark:shadow-lg">
           <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white/75 dark:bg-emerald-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white dark:bg-emerald-500"></span>
           </span>
-          <span className="text-[10px] font-mono font-extrabold tracking-wider text-emerald-400 uppercase">
+          <span className="text-[10px] font-mono font-extrabold tracking-wider text-white dark:text-emerald-400 uppercase">
             PEMANTAUAN AKTIF OPERASIONAL
           </span>
         </div>
@@ -401,47 +405,47 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         {/* BAR 1: MANAGER (GLOW NEON EMAS / AMBER #f59e0b) */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-amber-500/40 p-3.5 shadow-[0_0_20px_rgba(245,158,11,0.18)] flex flex-col justify-between cursor-default transition-all duration-300 hover:scale-[1.02] hover:border-amber-400 hover:shadow-[0_0_30px_rgba(245,158,11,0.35)]"
+          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-emerald-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.12) 0%, transparent 60%)',
+              'radial-gradient(circle at 100% 0%, rgba(16, 185, 129, 0.12) 0%, transparent 60%)',
           }}
         >
           {/* Top Label & Icon */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/30">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-800 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-2 py-0.5 rounded border border-amber-300 dark:border-amber-500/30">
                 [MANAGER]
               </span>
-              <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/50 text-amber-400 flex items-center justify-center shadow-[0_0_10px_rgba(245,158,11,0.5)]">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/50 text-amber-800 dark:text-amber-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(245,158,11,0.5)]">
                 <TrendingUp className="w-4 h-4" />
               </div>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-300">Total Omzet Penjualan B2B</h3>
+            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Total Omzet Penjualan B2B</h3>
             <div className="mt-1 flex items-baseline gap-1 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-white tracking-tight drop-shadow-[0_0_8px_rgba(245,158,11,0.6)]">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(245,158,11,0.6)]">
                 Rp {totalOmzetKasir.toLocaleString('id-ID')}
               </span>
             </div>
 
-            <p className="text-[11px] text-amber-300/90 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
               <span>Target Margin:</span>
-              <span className="font-bold font-mono text-amber-200">
+              <span className="font-bold font-mono text-slate-800 dark:text-amber-200">
                 {currentMarginPct}% ({totalOmzetKasir === 0 ? '0.0%' : `${currentMarginPct >= targetMarginPct ? '+' : ''}${(currentMarginPct - targetMarginPct).toFixed(1)}%`})
               </span>
             </p>
           </div>
 
           {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5">
+          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
               <span>Capaian Margin</span>
-              <span className="text-amber-400 font-bold">{omzetProgressPct}%</span>
+              <span className="text-amber-700 dark:text-amber-400 font-bold">{omzetProgressPct}%</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden relative border border-amber-950">
+            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-amber-950">
               {omzetProgressPct === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-amber-950 via-amber-700/50 to-amber-950 animate-pulse" />
+                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-amber-950 dark:via-amber-700/50 dark:to-amber-950 animate-pulse" />
               ) : (
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-300 shadow-[0_0_12px_#f59e0b] transition-all duration-700"
@@ -456,50 +460,50 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         {/* BAR 2: KEPALA TOKO (GLOW NEON CYAN / BIRU MUDA #06b6d4) */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-cyan-500/40 p-3.5 shadow-[0_0_20px_rgba(6,182,212,0.18)] flex flex-col justify-between cursor-default transition-all duration-300 hover:scale-[1.02] hover:border-cyan-400 hover:shadow-[0_0_30px_rgba(6,182,212,0.35)]"
+          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-blue-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(6, 182, 212, 0.12) 0%, transparent 60%)',
+              'radial-gradient(circle at 100% 0%, rgba(59, 130, 246, 0.12) 0%, transparent 60%)',
           }}
         >
           {/* Top Label & Icon */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/30">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-blue-800 dark:text-cyan-400 bg-blue-50 dark:bg-cyan-500/10 px-2 py-0.5 rounded border border-blue-300 dark:border-cyan-500/30">
                 [SALES ORDER]
               </span>
-              <div className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-500/50 text-cyan-400 flex items-center justify-center shadow-[0_0_10px_rgba(6,182,212,0.5)]">
+              <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-cyan-500/20 border border-blue-300 dark:border-cyan-500/50 text-blue-800 dark:text-cyan-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(6,182,212,0.5)]">
                 <ShoppingBag className="w-4 h-4" />
               </div>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-300">Sales Order (SO) Masuk</h3>
+            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Sales Order (SO) Masuk</h3>
             <div className="mt-1 flex items-baseline gap-1.5 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-white tracking-tight drop-shadow-[0_0_8px_rgba(6,182,212,0.6)]">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(6,182,212,0.6)]">
                 {totalStoreOrders} Order
               </span>
-              <span className="text-[11px] text-cyan-300 font-mono font-bold">
+              <span className="text-[11px] text-slate-600 dark:text-cyan-300 font-mono font-bold">
                 ({deliveredStoreOrders} Selesai)
               </span>
             </div>
 
-            <p className="text-[11px] text-cyan-300/90 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
               <span>Status Rute:</span>
-              <span className="font-bold text-cyan-200">
+              <span className="font-bold text-slate-800 dark:text-cyan-200">
                 {inRouteStoreOrders} Kirim{queuedPoOrders > 0 ? ` • ${queuedPoOrders} Antre SJ` : ''}
               </span>
             </p>
           </div>
 
           {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5">
+          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
               <span>Fulfillment Rate</span>
-              <span className="text-cyan-400 font-bold">{orderFulfillmentPct}%</span>
+              <span className="text-blue-700 dark:text-cyan-400 font-bold">{orderFulfillmentPct}%</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden relative border border-cyan-950">
+            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-cyan-950">
               {orderFulfillmentPct === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-cyan-950 via-cyan-700/50 to-cyan-950 animate-pulse" />
+                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-cyan-950 dark:via-cyan-700/50 dark:to-cyan-950 animate-pulse" />
               ) : (
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-teal-500 via-cyan-400 to-sky-300 shadow-[0_0_12px_#06b6d4] transition-all duration-700"
@@ -514,50 +518,50 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         {/* BAR 3: HRD (GLOW NEON ROSE / PINK #f43f5e) */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-rose-500/40 p-3.5 shadow-[0_0_20px_rgba(244,63,94,0.18)] flex flex-col justify-between cursor-default transition-all duration-300 hover:scale-[1.02] hover:border-rose-400 hover:shadow-[0_0_30px_rgba(244,63,94,0.35)]"
+          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-indigo-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(244, 63, 94, 0.12) 0%, transparent 60%)',
+              'radial-gradient(circle at 100% 0%, rgba(99, 102, 241, 0.12) 0%, transparent 60%)',
           }}
         >
           {/* Top Label & Icon */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/30">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-rose-800 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 px-2 py-0.5 rounded border border-rose-300 dark:border-rose-500/30">
                 [HRD]
               </span>
-              <div className="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-500/50 text-rose-400 flex items-center justify-center shadow-[0_0_10px_rgba(244,63,94,0.5)]">
+              <div className="w-8 h-8 rounded-xl bg-rose-100 dark:bg-rose-500/20 border border-rose-300 dark:border-rose-500/50 text-rose-800 dark:text-rose-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(244,63,94,0.5)]">
                 <Users className="w-4 h-4" />
               </div>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-300">Supir & Karyawan On-Duty</h3>
+            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Supir &amp; Karyawan On-Duty</h3>
             <div className="mt-1 flex items-baseline gap-1.5 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-white tracking-tight drop-shadow-[0_0_8px_rgba(244,63,94,0.6)]">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(244,63,94,0.6)]">
                 {activeDriversCount} Supir
               </span>
-              <span className="text-[11px] text-rose-300 font-mono font-bold">
+              <span className="text-[11px] text-slate-600 dark:text-rose-300 font-mono font-bold">
                 ({activeDutyCount}/{totalEmployees} Staf Hadir)
               </span>
             </div>
 
-            <p className="text-[11px] text-rose-300/90 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
               <span>Komisi Ritase:</span>
-              <span className="font-bold font-mono text-rose-200">
+              <span className="font-bold font-mono text-slate-800 dark:text-rose-200">
                 Rp {totalRitaseCommission.toLocaleString('id-ID')} ({totalRitaseTrips} Rit)
               </span>
             </p>
           </div>
 
           {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5">
+          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
               <span>Kehadiran Shift</span>
-              <span className="text-rose-400 font-bold">{dutyRatioPct}%</span>
+              <span className="text-rose-700 dark:text-rose-400 font-bold">{dutyRatioPct}%</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden relative border border-rose-950">
+            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-rose-950">
               {dutyRatioPct === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-rose-950 via-rose-700/50 to-rose-950 animate-pulse" />
+                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-rose-950 dark:via-rose-700/50 dark:to-rose-950 animate-pulse" />
               ) : (
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-pink-300 shadow-[0_0_12px_#f43f5e] transition-all duration-700"
@@ -572,48 +576,48 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         {/* BAR 4: KEPALA GUDANG (GLOW NEON HIJAU EMERALD #10b981) */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-emerald-500/40 p-3.5 shadow-[0_0_20px_rgba(16,185,129,0.18)] flex flex-col justify-between cursor-default transition-all duration-300 hover:scale-[1.02] hover:border-emerald-400 hover:shadow-[0_0_30px_rgba(16,185,129,0.35)]"
+          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-amber-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(16, 185, 129, 0.12) 0%, transparent 60%)',
+              'radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.12) 0%, transparent 60%)',
           }}
         >
           {/* Top Label & Icon */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/30">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-500/30">
                 [KEPALA GUDANG]
               </span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/50 text-emerald-400 flex items-center justify-center shadow-[0_0_10px_rgba(16,185,129,0.5)]">
+              <div className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-300 dark:border-emerald-500/50 text-emerald-800 dark:text-emerald-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(16,185,129,0.5)]">
                 <Warehouse className="w-4 h-4" />
               </div>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-300">Utilisasi Kapasitas Gudang</h3>
+            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Utilisasi Kapasitas Gudang</h3>
             <div className="mt-1 flex items-baseline gap-1.5 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-white tracking-tight drop-shadow-[0_0_8px_rgba(16,185,129,0.6)]">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(16,185,129,0.6)]">
                 {warehouseUtilPct}%
               </span>
-              <span className="text-[11px] text-emerald-300 font-mono font-bold">
+              <span className="text-[11px] text-slate-600 dark:text-emerald-300 font-mono font-bold">
                 ({totalPhysicalUnits.toLocaleString('id-ID')} / {warehouseMaxCapacity})
               </span>
             </div>
 
-            <p className="text-[11px] text-emerald-300/90 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
               <span>Muatan Armada:</span>
-              <span className="font-bold text-emerald-200">{totalKoliLoaded} Koli ({fleetLoadCapPct}%)</span>
+              <span className="font-bold text-slate-800 dark:text-emerald-200">{totalKoliLoaded} Koli ({fleetLoadCapPct}%)</span>
             </p>
           </div>
 
           {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5">
+          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
               <span>Kapasitas Buffer Hub</span>
-              <span className="text-emerald-400 font-bold">{warehouseUtilPct}%</span>
+              <span className="text-emerald-700 dark:text-emerald-400 font-bold">{warehouseUtilPct}%</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden relative border border-emerald-950">
+            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-emerald-950">
               {warehouseUtilPct === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-emerald-950 via-emerald-700/50 to-emerald-950 animate-pulse" />
+                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-emerald-950 dark:via-emerald-700/50 dark:to-emerald-950 animate-pulse" />
               ) : (
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-emerald-600 via-emerald-400 to-green-300 shadow-[0_0_12px_#10b981] transition-all duration-700"
@@ -628,50 +632,50 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         {/* BAR 5: KASIR (GLOW NEON UNGU / VIOLET #8b5cf6) */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-purple-500/40 p-3.5 shadow-[0_0_20px_rgba(139,92,246,0.18)] flex flex-col justify-between cursor-default transition-all duration-300 hover:scale-[1.02] hover:border-purple-400 hover:shadow-[0_0_30px_rgba(139,92,246,0.35)]"
+          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-cyan-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(139, 92, 246, 0.12) 0%, transparent 60%)',
+              'radial-gradient(circle at 100% 0%, rgba(6, 182, 212, 0.12) 0%, transparent 60%)',
           }}
         >
           {/* Top Label & Icon */}
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded border border-purple-500/30">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-purple-800 dark:text-purple-400 bg-purple-50 dark:bg-purple-500/10 px-2 py-0.5 rounded border border-purple-300 dark:border-purple-500/30">
                 [AR &amp; PENAGIHAN]
               </span>
-              <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-500/50 text-purple-400 flex items-center justify-center shadow-[0_0_10px_rgba(139,92,246,0.5)]">
+              <div className="w-8 h-8 rounded-xl bg-purple-100 dark:bg-purple-500/20 border border-purple-300 dark:border-purple-500/50 text-purple-800 dark:text-purple-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(139,92,246,0.5)]">
                 <Receipt className="w-4 h-4" />
               </div>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-300">Total Faktur Penjualan</h3>
+            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Total Faktur Penjualan</h3>
             <div className="mt-1 flex items-baseline gap-1.5 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-white tracking-tight drop-shadow-[0_0_8px_rgba(139,92,246,0.6)]">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(139,92,246,0.6)]">
                 {totalKasirFakturCount} Faktur
               </span>
-              <span className="text-[11px] text-purple-300 font-mono font-bold">
+              <span className="text-[11px] text-slate-600 dark:text-purple-300 font-mono font-bold">
                 ({settledKasirTxs.length} Lunas)
               </span>
             </div>
 
-            <p className="text-[11px] text-purple-300/90 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
               <span>Rasio Bayar:</span>
-              <span className="font-bold text-purple-200">
+              <span className="font-bold text-slate-800 dark:text-purple-200">
                 Lunas {lunasRatio}% vs Tempo {tempoRatio}%
               </span>
             </p>
           </div>
 
           {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5">
+          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
               <span>Rasio Lunas : Tempo</span>
-              <span className="text-purple-400 font-bold">{lunasRatio}% Lunas</span>
+              <span className="text-purple-700 dark:text-purple-400 font-bold">{lunasRatio}% Lunas</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden relative border border-purple-950 flex">
+            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-purple-950 flex">
               {totalOmzetKasir === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-purple-950 via-purple-700/50 to-purple-950 animate-pulse w-full" />
+                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-purple-950 dark:via-purple-700/50 dark:to-purple-950 animate-pulse w-full" />
               ) : (
                 <>
                   <div
@@ -694,19 +698,19 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
       {/* ===================================================================== */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Card A: Status Operasional Armada & Multi-Drop */}
-        <div className="rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 p-4 shadow-lg flex flex-col justify-between transition-all duration-300 hover:border-emerald-500/40">
+        <div className="rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 border-t-4 border-t-blue-500 p-4 shadow-sm dark:shadow-lg flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
           <div>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/40">
+                <div className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center border border-emerald-300 dark:border-emerald-500/40">
                   <Truck className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-bold text-white">Distribusi &amp; Surat Jalan</h4>
-                  <p className="text-[10px] text-slate-400">Armada pengiriman aktif hari ini</p>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">Distribusi &amp; Surat Jalan</h4>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-400">Armada pengiriman aktif hari ini</p>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold">
+              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-400 text-[10px] font-mono font-bold">
                 <span className="relative flex h-2 w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
@@ -722,57 +726,57 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
                 return (
                   <div
                     key={armada.id}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60 text-xs transition-all duration-200 hover:bg-slate-800"
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 text-xs transition-all duration-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span
                         className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                          isMoving ? 'bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]' : 'bg-slate-500'
+                          isMoving ? 'bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]' : 'bg-slate-400 dark:bg-slate-500'
                         }`}
                       />
                       <div className="min-w-0">
-                        <p className="font-bold text-slate-200 truncate">
+                        <p className="font-bold text-slate-900 dark:text-slate-200 truncate">
                           {armada.plateNumber || armada.vehicleType}
                         </p>
-                        <p className="text-[10px] text-slate-400 truncate">
+                        <p className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
                           Supir: {armada.driverName || 'Tim Pengiriman'} • {isMoving ? 'Sedang Jalan' : armada.status}
                         </p>
                       </div>
                     </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-cyan-300 border border-slate-700 shrink-0">
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-cyan-300 border border-slate-200 dark:border-slate-700 shrink-0 font-bold">
                       {loadKoli} Koli
                     </span>
                   </div>
                 );
               })}
-              <div className="flex items-center justify-between px-2 pt-1 text-[10px] font-mono text-slate-400">
+              <div className="flex items-center justify-between px-2 pt-1 text-[10px] font-mono text-slate-600 dark:text-slate-400">
                 <span>Total Muatan Seluruh Armada ({state.armada.length} Unit):</span>
-                <span className="font-bold text-emerald-400">{totalKoliLoaded} Koli</span>
+                <span className="font-bold text-emerald-700 dark:text-emerald-400">{totalKoliLoaded} Koli</span>
               </div>
             </div>
           </div>
         </div>
 
         {/* Card B: Telemetri Buffer Stok & Peringatan SKU */}
-        <div className="rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 p-4 shadow-lg flex flex-col justify-between transition-all duration-300 hover:border-cyan-500/40">
+        <div className="rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 border-t-4 border-t-amber-500 p-4 shadow-sm dark:shadow-lg flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
           <div>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-cyan-500/20 text-cyan-400 flex items-center justify-center border border-cyan-500/40">
+                <div className="w-7 h-7 rounded-lg bg-cyan-100 dark:bg-cyan-500/20 text-cyan-800 dark:text-cyan-400 flex items-center justify-center border border-cyan-300 dark:border-cyan-500/40">
                   <Layers className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-bold text-white">Inventarisasi Buffer Gudang</h4>
-                  <p className="text-[10px] text-slate-400">Ambang batas keamanan stok B2B</p>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">Inventarisasi Buffer Gudang</h4>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-400">Ambang batas keamanan stok B2B</p>
                 </div>
               </div>
               <div
                 className={`flex items-center gap-1.5 px-2 py-0.5 rounded-lg border text-[10px] font-mono font-bold ${
                   allProducts.length === 0
-                    ? 'text-slate-400 bg-slate-800 border-slate-700'
+                    ? 'text-slate-700 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
                     : lowStockItems.length > 0
-                    ? 'text-rose-400 bg-rose-500/10 border-rose-500/30'
-                    : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
+                    ? 'text-rose-800 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30'
+                    : 'text-emerald-800 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30'
                 }`}
               >
                 <span className="relative flex h-2 w-2">
@@ -785,12 +789,12 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
 
             <div className="space-y-2 mt-3">
               {prioritizedBufferProducts.length === 0 ? (
-                <div className="p-5 rounded-2xl bg-slate-800/40 border border-slate-700/60 text-center flex flex-col items-center justify-center space-y-2">
-                  <div className="w-10 h-10 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 flex items-center justify-center shadow-[0_0_10px_rgba(6,182,212,0.2)]">
+                <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 text-center flex flex-col items-center justify-center space-y-2">
+                  <div className="w-10 h-10 rounded-2xl bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-200 dark:border-cyan-500/30 text-cyan-700 dark:text-cyan-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(6,182,212,0.2)]">
                     <PackageOpen className="w-5 h-5" />
                   </div>
-                  <p className="text-xs text-slate-300 font-medium">Belum ada data SKU aktif di Master Produk.</p>
-                  <p className="text-[10px] text-slate-500">Telemetri gudang akan otomatis aktif saat katalog SKU ditambahkan.</p>
+                  <p className="text-xs text-slate-800 dark:text-slate-300 font-semibold">Belum ada data SKU aktif di Master Produk.</p>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-500">Telemetri gudang akan otomatis aktif saat katalog SKU ditambahkan.</p>
                 </div>
               ) : (
                 prioritizedBufferProducts.slice(0, 4).map((prod) => {
@@ -805,25 +809,25 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
                       key={prod.id}
                       className={`flex items-center justify-between p-2.5 rounded-xl border text-xs transition-all duration-200 ${
                         isLow
-                          ? 'bg-rose-950/30 border-rose-500/40 hover:bg-rose-950/50'
-                          : 'bg-slate-800/60 border-slate-700/60 hover:bg-slate-800'
+                          ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-500/40 hover:bg-rose-100/70 dark:hover:bg-rose-950/50'
+                          : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
                       <div className="min-w-0 pr-2">
-                        <p className="font-bold text-slate-200 truncate">{prod.name}</p>
-                        <p className="text-[10px] text-slate-400 font-mono">
+                        <p className="font-bold text-slate-900 dark:text-slate-200 truncate">{prod.name}</p>
+                        <p className="text-[10px] text-slate-600 dark:text-slate-400 font-mono">
                           Satuan: {dynamicUnitLabel}
                         </p>
                       </div>
                       <div className="text-right shrink-0">
                         <span
                           className={`text-xs font-mono font-black ${
-                            isLow ? 'text-rose-400' : 'text-emerald-400'
+                            isLow ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
                           }`}
                         >
                           {stock} {prod.mainUnit || 'Karton'}
                         </span>
-                        <p className="text-[9px] text-slate-500">Min: {min}</p>
+                        <p className="text-[9px] text-slate-500 dark:text-slate-500">Min: {min}</p>
                       </div>
                     </div>
                   );
@@ -834,19 +838,19 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         </div>
 
         {/* Card C: Ringkasan Piutang Toko & Settlement Kasir */}
-        <div className="rounded-2xl bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 p-4 shadow-lg flex flex-col justify-between transition-all duration-300 hover:border-purple-500/40">
+        <div className="rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 border-t-4 border-t-teal-500 p-4 shadow-sm dark:shadow-lg flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
           <div>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center border border-purple-500/40">
+                <div className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-400 flex items-center justify-center border border-purple-300 dark:border-purple-500/40">
                   <BarChart3 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-bold text-white">Status Piutang &amp; Setoran</h4>
-                  <p className="text-[10px] text-slate-400">Rekonsiliasi faktur &amp; piutang outlet B2B</p>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">Status Piutang &amp; Setoran</h4>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-400">Rekonsiliasi faktur &amp; piutang outlet B2B</p>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-purple-500/10 border border-purple-500/30 text-purple-400 text-[10px] font-mono font-bold">
+              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-purple-50 dark:bg-purple-500/10 border border-purple-200 dark:border-purple-500/30 text-purple-800 dark:text-purple-400 text-[10px] font-mono font-bold">
                 <span className="relative flex h-2 w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-purple-500"></span>
@@ -855,22 +859,22 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="mt-3 p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/60 space-y-2.5">
+            <div className="mt-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Piutang Aktif Terdata:</span>
-                <span className="font-mono font-bold text-amber-300">
+                <span className="text-slate-600 dark:text-slate-400">Piutang Aktif Terdata:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-amber-300">
                   Rp {totalPiutangAmount.toLocaleString('id-ID')}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Setoran Lunas Hari Ini:</span>
-                <span className="font-mono font-bold text-emerald-400">
+                <span className="text-slate-600 dark:text-slate-400">Setoran Lunas Hari Ini:</span>
+                <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
                   Rp {settledOmzetKasir.toLocaleString('id-ID')}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">QRIS / Transfer &amp; Tunai:</span>
-                <span className="font-mono font-bold text-cyan-300">
+                <span className="text-slate-600 dark:text-slate-400">QRIS / Transfer &amp; Tunai:</span>
+                <span className="font-mono font-bold text-slate-800 dark:text-cyan-300">
                   Non-Tunai {nonCashRatio}% • Tunai {cashRatio}%
                 </span>
               </div>

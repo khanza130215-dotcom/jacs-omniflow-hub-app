@@ -89,8 +89,8 @@ export const SpotOrderApprovalModal: React.FC<SpotOrderApprovalModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-2xl bg-slate-900 border-t sm:border border-amber-400 rounded-t-3xl sm:rounded-2xl p-4 shadow-2xl flex flex-col max-h-[94vh] overflow-hidden text-slate-100">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
+      <div className="relative w-full max-w-2xl bg-slate-900 border border-amber-400 rounded-xl p-4 shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto text-slate-100">
         {/* Modal Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5">

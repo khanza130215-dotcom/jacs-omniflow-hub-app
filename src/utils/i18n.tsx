@@ -56,6 +56,8 @@ export const DICTIONARY: Record<Language, Translations> = {
     sirkulasi_desc: 'Audit Tabung Galon 19L, Krat Botol Kaca, Tabung Gas LPG, dan Palet Gudang & Truk',
     kasir_title: 'Penagihan & Piutang B2B (AR & Settlement)',
     kasir_desc: 'Pencatatan Penagihan Nota B2B, Settlement Rekening & Pelunasan Piutang',
+    finance_title: 'Finance & Akuntansi',
+    finance_desc: 'Treasury, Jurnal Umum & COA, Hutang (AP) & Piutang (AR), Laporan Keuangan & Tutup Buku',
     piutang_title: 'Buku Piutang & Tempo',
     piutang_desc: 'Buku Piutang Pangkalan / Toko Langganan & Monitoring Batas Kredit Galon',
     whatsapp_title: 'Pusat Notifikasi & Tagihan',
@@ -70,10 +72,66 @@ export const DICTIONARY: Record<Language, Translations> = {
     driver_desc: 'Navigasi Multi-Drop, Manajemen Toko Binaan, Log Kunjungan & KPI Distribusi',
     water_fmcg_title: 'Pusat Distribusi B2B (Multi-Drop Hub)',
     water_fmcg_desc: 'Depo Air Minum RO & FMCG Multi-Drop, Konservasi Tabung Galon & Aging Piutang Tempo',
+    settings_title: 'Pengaturan Aplikasi Standar',
+    settings_desc: 'Konfigurasi profil perusahaan, logo & QRIS merchant, preferensi cetak thermal, tema, dan notifikasi.',
     app_management: 'OmniFlow Hub',
     app_desc: 'DISTRIBUTION & FLEET LOGISTICS • by JacS Enterprise',
 
-    // Header Controls
+    // Sidebar Clusters & Items
+    cluster_eksekutif: 'EKSEKUTIF',
+    cluster_penjualan: 'PENJUALAN B2B',
+    cluster_logistik: 'LOGISTIK & GUDANG',
+    cluster_keuangan: 'KEUANGAN & SDM',
+    nav_dashboard: 'Dashboard',
+    nav_manager: 'Manager',
+    nav_sales_order: 'Sales Order',
+    nav_sales_kanvas: 'Sales & Kanvas',
+    nav_kepala_gudang: 'Kepala Gudang',
+    nav_master_sku: 'Master SKU, Batch & Harga',
+    nav_finance: 'Finance & Akuntansi',
+    nav_ar_penagihan: 'AR & Penagihan',
+    nav_hrd: 'HRD',
+    nav_pengaturan: 'Pengaturan',
+    sidebar_select_role: 'Pilih Peran Aktif (RBAC)',
+    sidebar_active_badge: 'AKTIF',
+    sidebar_pin_badge: 'PIN',
+    sidebar_superadmin: 'Superadmin',
+    sidebar_root_access: 'Akses Penuh / Root',
+    sidebar_status_active: '● AKTIF',
+    sidebar_collapse_title: 'Ciutkan Sidebar ke Rail Mode',
+    sidebar_expand_title: 'Perluas Sidebar Navigasi',
+    sidebar_role_manager: 'Manager / Owner (Akses Penuh)',
+    sidebar_role_kanvaser: 'Sales & Kanvaser',
+    sidebar_role_gudang: 'Kepala Gudang',
+    sidebar_role_finance: 'Finance & AR',
+    sidebar_role_hrd: 'Staf HRD',
+    sidebar_role_cashier: 'Admin Sales (Dashboard & AR)',
+    sidebar_superadmin_tooltip: 'Buka Pusat Super Admin (Akses Penuh / Root)',
+    sidebar_denied_prefix: 'Akses ditolak: Role Anda',
+    sidebar_denied_mid: 'tidak memiliki izin untuk membuka menu',
+    sidebar_denied_suffix: 'Hubungi Manager untuk otorisasi.',
+
+    // Header Controls & Feature Badges
+    header_ops_subtitle: 'Pusat Operasional & Distribusi',
+    header_sim_mode: 'MODE: SIMULASI / DUMMY',
+    header_sim_tooltip: 'Aplikasi sedang dalam Mode Simulasi / Data Dummy. Kembalikan ke Mode Riil Kosong di Super Admin sebelum serah terima.',
+    header_toggle_light: 'Mode Terang',
+    header_toggle_dark: 'Mode Gelap',
+    header_lang_tooltip: 'Ganti Bahasa / Switch Language',
+    header_clock_tooltip: 'Waktu Depo Makassar (WITA)',
+    feature_dashboard: 'Pusat Distribusi',
+    feature_admin_dokumen: 'Executive Manager',
+    feature_order: 'Pelayanan Pesanan',
+    feature_maps: 'Data Peta Toko',
+    feature_driver_mobile: 'Monitoring Kanvaser & Order Toko',
+    feature_kepala_gudang: 'Kepala Gudang',
+    feature_master_data: 'Katalog SKU & Inventarisasi',
+    feature_finance: 'Finance & Akuntansi',
+    feature_kasir_ar: 'Penagihan & Piutang B2B',
+    feature_kasir_pos: 'Sales Order & Kasir Hub B2B PRO',
+    feature_hr: 'Manajemen SDM & Payroll',
+    feature_settings: 'Pengaturan Aplikasi',
+    feature_super_admin: 'Super Admin Root',
     mode_driver: 'Mode Supir',
     mode_depo: 'Mode Depo',
     kode_gas: 'Skrip GAS',
@@ -116,6 +174,57 @@ export const DICTIONARY: Record<Language, Translations> = {
     card_pengiriman_title: 'PENGIRIMAN & ANTREAN',
     card_pengiriman_sub: '0 Antrean Baru · 0 Terkirim',
     card_pengiriman_trend: '0 Unit Dalam Antrean',
+
+    // Settings View
+    settings_page_title: 'Pengaturan Aplikasi Standar',
+    settings_page_subtitle: 'Konfigurasi profil perusahaan, logo & QRIS merchant, preferensi cetak thermal, tema, dan notifikasi.',
+    settings_card_company: 'Profil Perusahaan & Cabang',
+    settings_logo_title: 'Logo Perusahaan',
+    settings_logo_hint: 'PNG / JPG / WebP (maks 2 MB) • Tampil di sidebar & nota',
+    settings_btn_change: 'Ganti',
+    settings_btn_remove: 'Hapus',
+    settings_company_name: 'Nama PT / Badan Usaha:',
+    settings_company_phone: 'Nomor Kontak / WhatsApp:',
+    settings_timezone: 'Zona Waktu Operasional:',
+    settings_company_address: 'Alamat Lengkap Kantor & Gudang:',
+    settings_delivery_zones: 'Zona / Rayon Distribusi (koma):',
+    settings_qris_label: 'String QRIS Statis Merchant (EMVCo):',
+    settings_qris_upload: 'Upload Gambar QRIS (PNG/JPG)',
+    settings_qris_reading: 'Membaca QR...',
+    settings_qris_placeholder: 'Tempel raw payload QRIS statis merchant (000201010211...) atau unggah gambar QRIS di atas',
+    settings_btn_save_company: 'Simpan Profil',
+    settings_card_theme_lang: 'Tema & Bahasa Tampilan',
+    settings_theme_mode: 'Mode Tema Tampilan:',
+    settings_theme_dark: '🌙 Dark Mode (Cyberpunk B2B)',
+    settings_theme_light: '☀️ Light Mode (Clean Corporate)',
+    settings_app_language: 'Bahasa Aplikasi (Language):',
+    settings_btn_save_theme_lang: 'Simpan Tema & Bahasa',
+    settings_card_print: 'Preferensi Cetak Nota & Struk',
+    settings_thermal_width: 'Lebar Kertas Thermal:',
+    settings_thermal_58: '58 mm (Printer Kasir Portable)',
+    settings_thermal_80: '80 mm (Printer Kasir Standar)',
+    settings_printer_conn: 'Koneksi Printer:',
+    settings_printer_bt: 'Bluetooth Wireless',
+    settings_printer_usb: 'USB Direct Cable',
+    settings_printer_net: 'Network / Wi-Fi IP',
+    settings_auto_print: 'Auto-Print Nota setelah Checkout Kasir:',
+    settings_btn_save_print: 'Simpan Preferensi Cetak',
+    settings_card_notif: 'Notifikasi & Suara Perangkat',
+    settings_wa_notif: 'Notifikasi WhatsApp Otomatis (Tagihan & Nota):',
+    settings_scanner_beep: 'Suara Beep Scanner Barcode:',
+    settings_btn_save_notif: 'Simpan Notifikasi',
+    settings_toast_company_saved: '✓ Profil Perusahaan & Cabang Berhasil Disimpan!',
+    settings_toast_prefs_saved: '✓ Preferensi Aplikasi Berhasil Disimpan!',
+    settings_toast_logo_saved: '✓ Logo perusahaan berhasil diunggah & diterapkan.',
+    settings_toast_logo_removed: 'Logo perusahaan dihapus.',
+    settings_toast_qris_ok: '✓ Gambar QRIS berhasil didecode ke string EMVCo!',
+
+    // Bottom Navigation
+    bottom_water_fmcg: 'Air & Sembako',
+    bottom_ar: 'AR & Tagih',
+    bottom_more: 'Lainnya',
+    bottom_menu_title: 'Menu DepoHub Pro',
+    bottom_menu_sub: 'Navigasi Cepat Seluruh Modul',
 
     // Nav Aliases
     'nav.cockpit': 'Beranda',
@@ -182,6 +291,8 @@ export const DICTIONARY: Record<Language, Translations> = {
     sirkulasi_desc: 'Audit of 19L Gallons, Bottle Crates, Gas Cylinders, and Warehouse Pallets',
     kasir_title: 'B2B Billing & Receivables (AR & Settlement)',
     kasir_desc: 'B2B Invoice Billing, Settlement Reconciliation & AR Collection',
+    finance_title: 'Finance & Accounting',
+    finance_desc: 'Treasury, General Ledger & COA, Payables (AP) & Receivables (AR), Reports & Period Closing',
     piutang_title: 'Accounts Receivable',
     piutang_desc: 'Store Ledger, Credit Limits & Due Date Monitoring',
     whatsapp_title: 'Notification & Billing Center',
@@ -196,10 +307,66 @@ export const DICTIONARY: Record<Language, Translations> = {
     driver_desc: 'Multi-Drop Navigation, Managed Stores, Visit Logs & Distribution KPIs',
     water_fmcg_title: 'B2B Distribution Center (Multi-Drop Hub)',
     water_fmcg_desc: 'B2B Distribution Hub, Gallon Physical Conservation & Receivables Aging',
+    settings_title: 'Application Settings',
+    settings_desc: 'Configure company profile, brand logo & merchant QRIS, thermal print, theme, and notifications.',
     app_management: 'OmniFlow Hub',
     app_desc: 'DISTRIBUTION & FLEET LOGISTICS • by JacS Enterprise',
 
-    // Header Controls
+    // Sidebar Clusters & Items
+    cluster_eksekutif: 'EXECUTIVE',
+    cluster_penjualan: 'B2B SALES',
+    cluster_logistik: 'LOGISTICS & WAREHOUSE',
+    cluster_keuangan: 'FINANCE & HR',
+    nav_dashboard: 'Dashboard',
+    nav_manager: 'Manager',
+    nav_sales_order: 'Sales Orders',
+    nav_sales_kanvas: 'Sales & Canvas',
+    nav_kepala_gudang: 'Warehouse Head',
+    nav_master_sku: 'Master SKU, Batch & Pricing',
+    nav_finance: 'Finance & Accounting',
+    nav_ar_penagihan: 'AR & Billing',
+    nav_hrd: 'HR & Payroll',
+    nav_pengaturan: 'Settings',
+    sidebar_select_role: 'Select Active Role (RBAC)',
+    sidebar_active_badge: 'ACTIVE',
+    sidebar_pin_badge: 'PIN',
+    sidebar_superadmin: 'Superadmin',
+    sidebar_root_access: 'Full Access / Root',
+    sidebar_status_active: '● ACTIVE',
+    sidebar_collapse_title: 'Collapse Sidebar to Rail Mode',
+    sidebar_expand_title: 'Expand Navigation Sidebar',
+    sidebar_role_manager: 'Manager / Owner (Full Access)',
+    sidebar_role_kanvaser: 'Sales & Canvasser',
+    sidebar_role_gudang: 'Warehouse Head',
+    sidebar_role_finance: 'Finance & AR',
+    sidebar_role_hrd: 'HR Staff',
+    sidebar_role_cashier: 'Sales Admin (Dashboard & AR)',
+    sidebar_superadmin_tooltip: 'Open Super Admin Center (Full Access / Root)',
+    sidebar_denied_prefix: 'Access denied: Your role',
+    sidebar_denied_mid: 'does not have permission to open menu',
+    sidebar_denied_suffix: 'Contact Manager for authorization.',
+
+    // Header Controls & Feature Badges
+    header_ops_subtitle: 'Operations & Distribution Center',
+    header_sim_mode: 'MODE: SIMULATION / DUMMY',
+    header_sim_tooltip: 'Application is running in Simulation / Dummy Data mode. Switch to Clean Real Mode in Super Admin before handover.',
+    header_toggle_light: 'Switch to Light Mode',
+    header_toggle_dark: 'Switch to Dark Mode',
+    header_lang_tooltip: 'Switch Language / Ganti Bahasa',
+    header_clock_tooltip: 'Makassar Depot Time (WITA)',
+    feature_dashboard: 'Distribution Hub',
+    feature_admin_dokumen: 'Executive Manager',
+    feature_order: 'Order Fulfillment',
+    feature_maps: 'Store Maps',
+    feature_driver_mobile: 'Canvasser & Store Orders',
+    feature_kepala_gudang: 'Warehouse Head',
+    feature_master_data: 'SKU Catalog & Inventory',
+    feature_finance: 'Finance & Accounting',
+    feature_kasir_ar: 'B2B Billing & AR',
+    feature_kasir_pos: 'Sales Order & POS Hub B2B PRO',
+    feature_hr: 'HR & Payroll Management',
+    feature_settings: 'Application Settings',
+    feature_super_admin: 'Super Admin Root',
     mode_driver: 'Driver Mode',
     mode_depo: 'Depo Mode',
     kode_gas: 'GAS Scripts',
@@ -243,6 +410,57 @@ export const DICTIONARY: Record<Language, Translations> = {
     card_pengiriman_sub: '1 New Order · 0 Delivered',
     card_pengiriman_trend: '15 Gallons In Queue',
 
+    // Settings View
+    settings_page_title: 'Application Settings',
+    settings_page_subtitle: 'Configure company profile, brand logo & merchant QRIS, thermal print, theme, and notifications.',
+    settings_card_company: 'Company & Branch Profile',
+    settings_logo_title: 'Company Logo',
+    settings_logo_hint: 'PNG / JPG / WebP (max 2 MB) • Shown in sidebar & receipts',
+    settings_btn_change: 'Change',
+    settings_btn_remove: 'Remove',
+    settings_company_name: 'Company / Business Name:',
+    settings_company_phone: 'Contact / WhatsApp Number:',
+    settings_timezone: 'Operational Timezone:',
+    settings_company_address: 'Office & Warehouse Address:',
+    settings_delivery_zones: 'Distribution Zones (comma-separated):',
+    settings_qris_label: 'Static Merchant QRIS String (EMVCo):',
+    settings_qris_upload: 'Upload QRIS Image (PNG/JPG)',
+    settings_qris_reading: 'Reading QR...',
+    settings_qris_placeholder: 'Paste raw merchant static QRIS payload (000201010211...) or upload QRIS image above',
+    settings_btn_save_company: 'Save Profile',
+    settings_card_theme_lang: 'Display Theme & Language',
+    settings_theme_mode: 'Display Theme Mode:',
+    settings_theme_dark: '🌙 Dark Mode (Cyberpunk B2B)',
+    settings_theme_light: '☀️ Light Mode (Clean Corporate)',
+    settings_app_language: 'Application Language:',
+    settings_btn_save_theme_lang: 'Save Theme & Language',
+    settings_card_print: 'Receipt & Invoice Print Preferences',
+    settings_thermal_width: 'Thermal Paper Width:',
+    settings_thermal_58: '58 mm (Portable Receipt Printer)',
+    settings_thermal_80: '80 mm (Standard POS Printer)',
+    settings_printer_conn: 'Printer Connection:',
+    settings_printer_bt: 'Bluetooth Wireless',
+    settings_printer_usb: 'USB Direct Cable',
+    settings_printer_net: 'Network / Wi-Fi IP',
+    settings_auto_print: 'Auto-Print Receipt after Cashier Checkout:',
+    settings_btn_save_print: 'Save Print Preferences',
+    settings_card_notif: 'Notifications & Device Audio',
+    settings_wa_notif: 'Automated WhatsApp Notifications (Billing & Receipts):',
+    settings_scanner_beep: 'Barcode Scanner Beep Sound:',
+    settings_btn_save_notif: 'Save Notifications',
+    settings_toast_company_saved: '✓ Company & Branch Profile Saved!',
+    settings_toast_prefs_saved: '✓ Application Preferences Saved!',
+    settings_toast_logo_saved: '✓ Company logo uploaded & applied.',
+    settings_toast_logo_removed: 'Company logo removed.',
+    settings_toast_qris_ok: '✓ QRIS image decoded to EMVCo string!',
+
+    // Bottom Navigation
+    bottom_water_fmcg: 'Water & FMCG',
+    bottom_ar: 'AR & Billing',
+    bottom_more: 'More',
+    bottom_menu_title: 'DepoHub Pro Menu',
+    bottom_menu_sub: 'Quick Module Navigation',
+
     // Nav Aliases
     'nav.cockpit': 'Dashboard',
     'nav.order': 'Order Fulfillment',
@@ -277,9 +495,13 @@ const LanguageContext = createContext<LanguageContextType>({
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [language, setLanguageState] = useState<Language>(() => {
     try {
-      const saved = localStorage.getItem('jacs_language');
-      if (saved === 'id' || saved === 'en') {
-        return saved;
+      const savedPrimary = localStorage.getItem('jacs_language');
+      if (savedPrimary === 'id' || savedPrimary === 'en') {
+        return savedPrimary;
+      }
+      const savedLegacy = localStorage.getItem('jacs_lang');
+      if (savedLegacy === 'id' || savedLegacy === 'en') {
+        return savedLegacy;
       }
     } catch {
       // ignore
@@ -287,10 +509,22 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return 'id'; // Default Bahasa Indonesia
   });
 
+  useEffect(() => {
+    try {
+      document.documentElement.lang = language;
+      localStorage.setItem('jacs_language', language);
+      localStorage.setItem('jacs_lang', language);
+    } catch {
+      // ignore
+    }
+  }, [language]);
+
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
     try {
+      document.documentElement.lang = lang;
       localStorage.setItem('jacs_language', lang);
+      localStorage.setItem('jacs_lang', lang);
     } catch {
       // ignore
     }

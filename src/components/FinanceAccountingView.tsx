@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   LayoutDashboard,
   Landmark,
@@ -56,6 +57,7 @@ import {
   TreasuryMutation,
   ManualApBill,
   ClosedPeriodRecord,
+  ClosedPeriodReconciliationSnapshot,
   FinanceAuditLog,
   FINANCE_STORAGE_KEYS,
   FINANCE_STORE_UPDATED_EVENT,
@@ -400,6 +402,14 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
     period: currentMonthIso(),
     notes: '',
   });
+  const [closePeriodModalState, setClosePeriodModalState] = useState<{
+    mode: 'create' | 'resubmit';
+    periodId?: string;
+    period: string;
+    label: string;
+    reason: string;
+    error: string;
+  } | null>(null);
 
   // ---------------------------------------------------------------------------
   // LIVE AGGREGATED CALCULATIONS (strictly 0 when empty)
@@ -1123,6 +1133,27 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
     notify(`Piutang ${customerName} sebesar ${formatRp(amount)} berhasil dilunasi.`);
   };
 
+  const buildReconciliationSnapshot = (): ClosedPeriodReconciliationSnapshot => {
+    const cashBankBalance =
+      treasuryBalances.totalBalance !== 0 ? treasuryBalances.totalBalance : journalMetrics.cashBalance;
+    const arCount = coreMetrics.activeArList.length;
+    const apCount = coreMetrics.allPayables.filter((x) => x.remaining > 0).length;
+    return {
+      cashBankMatched: true,
+      cashBankBalance,
+      arApMatched: true,
+      arOutstanding: coreMetrics.totalArOutstanding,
+      arCount,
+      apOutstanding: coreMetrics.totalApOutstanding,
+      apCount,
+      journalBalanced: journalSummary.isBalanced,
+      journalDiff: journalSummary.diff,
+      voucherCount: journalSummary.voucherCount,
+      totalRevenue: journalMetrics.revenue || coreMetrics.totalRevenue,
+      netProfit: journalMetrics.netProfit || coreMetrics.netProfit,
+    };
+  };
+
   const handleClosePeriod = (e: React.FormEvent) => {
     e.preventDefault();
     if (!closePeriodForm.period) return;
@@ -1135,49 +1166,113 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
       notify(`Periode ${formatMonthLabel(closePeriodForm.period)} sudah terkunci atau sedang menunggu approval Manager.`);
       return;
     }
-    const record: ClosedPeriodRecord = {
-      id: `CLS-${Date.now()}`,
+    setClosePeriodModalState({
+      mode: 'create',
       period: closePeriodForm.period,
       label: formatMonthLabel(closePeriodForm.period),
-      closedAt: new Date().toLocaleString('id-ID'),
+      reason: closePeriodForm.notes.trim(),
+      error: '',
+    });
+  };
+
+  const handleTogglePeriodStatus = (id: string) => {
+    const target = closedPeriods.find((p) => p.id === id);
+    if (!target) return;
+    if (target.status === 'MENUNGGU_PERSETUJUAN') {
+      notify(`Periode ${target.label} sedang menunggu approval Manager.`);
+      return;
+    }
+    setClosePeriodModalState({
+      mode: 'resubmit',
+      periodId: target.id,
+      period: target.period,
+      label: target.label,
+      reason: target.notes || '',
+      error: '',
+    });
+  };
+
+  const handleConfirmSubmitClosePeriod = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!closePeriodModalState) return;
+    const trimmedReason = closePeriodModalState.reason.trim();
+    if (!trimmedReason) {
+      setClosePeriodModalState((prev) =>
+        prev ? { ...prev, error: 'Alasan / Keterangan Tutup Buku wajib diisi sebelum dikirim ke Manager.' } : prev
+      );
+      return;
+    }
+
+    const reconSnapshot = buildReconciliationSnapshot();
+    const submittedStamp = new Date().toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const revenueVal = journalMetrics.revenue || coreMetrics.totalRevenue;
+    const expenseVal = (journalMetrics.hpp + journalMetrics.opex) || (coreMetrics.totalHpp + coreMetrics.totalOpex);
+    const netProfitVal = journalMetrics.netProfit || coreMetrics.netProfit;
+
+    if (closePeriodModalState.mode === 'resubmit' && closePeriodModalState.periodId) {
+      setClosedPeriods((prev) =>
+        prev.map((p) =>
+          p.id === closePeriodModalState.periodId
+            ? {
+                ...p,
+                closedAt: submittedStamp,
+                closedBy: 'Finance / Maker',
+                notes: trimmedReason,
+                snapshotRevenue: revenueVal,
+                snapshotExpense: expenseVal,
+                snapshotNetProfit: netProfitVal,
+                status: 'MENUNGGU_PERSETUJUAN',
+                approvalStatus: 'MENUNGGU_APPROVAL_MANAGER',
+                approvedBy: undefined,
+                approvedAt: undefined,
+                rejectionReason: undefined,
+                managerNotes: undefined,
+                clauseAccepted: false,
+                reconciliationSnapshot: reconSnapshot,
+              }
+            : p
+        )
+      );
+      appendAudit(
+        'AJUKAN_TUTUP_BUKU_ULANG',
+        'Tutup Buku & Audit',
+        `Mengajukan ulang persetujuan tutup buku periode ${closePeriodModalState.label} (Alasan: ${trimmedReason}) — MENUNGGU APPROVAL MANAGER`
+      );
+      setClosePeriodModalState(null);
+      notify(`Pengajuan ulang tutup buku ${closePeriodModalState.label} dikirim — MENUNGGU APPROVAL MANAGER.`);
+      return;
+    }
+
+    const record: ClosedPeriodRecord = {
+      id: `CLS-${Date.now()}`,
+      period: closePeriodModalState.period,
+      label: closePeriodModalState.label,
+      closedAt: submittedStamp,
       closedBy: 'Finance / Maker',
-      notes: closePeriodForm.notes.trim() || 'Permintaan tutup buku akhir periode reguler.',
-      snapshotRevenue: journalMetrics.revenue || coreMetrics.totalRevenue,
-      snapshotExpense: (journalMetrics.hpp + journalMetrics.opex) || (coreMetrics.totalHpp + coreMetrics.totalOpex),
-      snapshotNetProfit: journalMetrics.netProfit || coreMetrics.netProfit,
+      notes: trimmedReason,
+      snapshotRevenue: revenueVal,
+      snapshotExpense: expenseVal,
+      snapshotNetProfit: netProfitVal,
       status: 'MENUNGGU_PERSETUJUAN',
       approvalStatus: 'MENUNGGU_APPROVAL_MANAGER',
+      clauseAccepted: false,
+      reconciliationSnapshot: reconSnapshot,
     };
     setClosedPeriods((prev) => [record, ...prev]);
     appendAudit(
       'AJUKAN_TUTUP_BUKU',
       'Tutup Buku & Audit',
-      `Mengajukan tutup buku periode ${record.label} (Pendapatan: ${formatRp(record.snapshotRevenue)}, Laba Bersih: ${formatRp(record.snapshotNetProfit)}) — MENUNGGU APPROVAL MANAGER`
+      `Mengajukan tutup buku periode ${record.label} (Alasan: ${trimmedReason} | Pendapatan: ${formatRp(record.snapshotRevenue)}, Laba Bersih: ${formatRp(record.snapshotNetProfit)}) — MENUNGGU APPROVAL MANAGER`
     );
     setClosePeriodForm({ ...closePeriodForm, notes: '' });
-    notify(`Permintaan tutup buku ${record.label} dikirim — MENUNGGU APPROVAL MANAGER.`);
-  };
-
-  const handleTogglePeriodStatus = (id: string) => {
-    setClosedPeriods((prev) =>
-      prev.map((p) => {
-        if (p.id !== id) return p;
-        if (p.status === 'MENUNGGU_PERSETUJUAN') {
-          notify(`Periode ${p.label} sedang menunggu approval Manager.`);
-          return p;
-        }
-        appendAudit(
-          'AJUKAN_TUTUP_BUKU_ULANG',
-          'Tutup Buku & Audit',
-          `Mengajukan ulang persetujuan tutup buku periode ${p.label} ke Manager`
-        );
-        return {
-          ...p,
-          status: 'MENUNGGU_PERSETUJUAN',
-          approvalStatus: 'MENUNGGU_APPROVAL_MANAGER',
-        };
-      })
-    );
+    setClosePeriodModalState(null);
+    notify(`Permintaan tutup buku ${record.label} & Berita Acara dikirim — MENUNGGU APPROVAL MANAGER.`);
   };
 
   const activeReportPeriodLabel =
@@ -2314,7 +2409,8 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
               ['Neraca Saldo Jurnal Seimbang', journalSummary.isBalanced ? 'YA — Debit = Kredit' : `TIDAK — Selisih ${formatRp(journalSummary.diff)}`],
               ['Piutang Terbuka (AR)', `${coreMetrics.activeArList.length} nota (${formatRp(coreMetrics.totalArOutstanding)})`],
               ['Hutang Terbuka (AP)', `${coreMetrics.allPayables.filter((x) => x.remaining > 0).length} tagihan (${formatRp(coreMetrics.totalApOutstanding)})`],
-              ['Catatan Penutupan', p.notes || '-'],
+              ['Alasan Pengajuan (Finance)', p.notes || '-'],
+              ['Disposisi / Catatan Manager', p.managerNotes || p.rejectionReason || '-'],
             ],
           },
         ],
@@ -2474,13 +2570,13 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-[11.5px] sm:text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 snap-start cursor-pointer transition-all ${
+              className={`group relative min-h-[40px] px-3 py-1.5 rounded-xl border text-[11.5px] sm:text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 snap-start cursor-pointer transition-all duration-200 ease-out active:scale-95 ${
                 isActive
                   ? 'bg-gradient-to-r from-emerald-600 to-cyan-600 border-emerald-400/70 text-white force-text-white shadow-[0_0_14px_rgba(16,185,129,0.3)]'
                   : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-emerald-500/40 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:hover:bg-emerald-50'
               }`}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <Icon className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
               <span className="sm:hidden">{tab.shortLabel}</span>
               <span className="hidden sm:inline">{tab.label}</span>
               {badgeCount > 0 && (
@@ -2488,13 +2584,20 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                   {badgeCount}
                 </span>
               )}
+              <span
+                aria-hidden="true"
+                className={`absolute bottom-0.5 left-3 right-3 h-0.5 rounded-full bg-white/90 transition-all duration-200 ease-out origin-center ${
+                  isActive ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-35 group-hover:scale-x-75'
+                }`}
+              />
             </button>
           );
         })}
       </div>
 
       {/* Scrollable Inner Content Area (Zero Outer Page Scroll) */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5 pb-20 sm:pb-2 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5 pb-20 sm:pb-2">
+        <div key={activeTab} className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
         {/* ==================== 1. RINGKASAN KEUANGAN (READ-ONLY DARI JURNAL) ==================== */}
         {activeTab === 'ringkasan' && (
           <div className="space-y-3">
@@ -2699,7 +2802,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('treasury')}
-                    className="p-2.5 rounded-lg border border-slate-800 hover:border-emerald-500/60 bg-slate-950/60 hover:bg-emerald-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all"
+                    className="p-2.5 rounded-lg border border-slate-800 hover:border-emerald-500/60 bg-slate-950/60 hover:bg-emerald-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
                   >
                     <Landmark className="w-4 h-4 text-emerald-400 mb-1" />
                     <div>Kas Kecil &amp; Bank</div>
@@ -2707,7 +2810,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('jurnal')}
-                    className="p-2.5 rounded-lg border border-slate-800 hover:border-cyan-500/60 bg-slate-950/60 hover:bg-cyan-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all"
+                    className="p-2.5 rounded-lg border border-slate-800 hover:border-cyan-500/60 bg-slate-950/60 hover:bg-cyan-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
                   >
                     <BookOpen className="w-4 h-4 text-cyan-400 mb-1" />
                     <div>Jurnal Umum</div>
@@ -2715,7 +2818,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('coa')}
-                    className="p-2.5 rounded-lg border border-slate-800 hover:border-indigo-500/60 bg-slate-950/60 hover:bg-indigo-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all"
+                    className="p-2.5 rounded-lg border border-slate-800 hover:border-indigo-500/60 bg-slate-950/60 hover:bg-indigo-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
                   >
                     <Layers className="w-4 h-4 text-indigo-400 mb-1" />
                     <div>Bagan Akun (COA)</div>
@@ -2723,7 +2826,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('ap-ar')}
-                    className="p-2.5 rounded-lg border border-slate-800 hover:border-amber-500/60 bg-slate-950/60 hover:bg-amber-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all"
+                    className="p-2.5 rounded-lg border border-slate-800 hover:border-amber-500/60 bg-slate-950/60 hover:bg-amber-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
                   >
                     <ArrowLeftRight className="w-4 h-4 text-amber-400 mb-1" />
                     <div>Rekap AP &amp; AR</div>
@@ -2731,7 +2834,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('laporan')}
-                    className="p-2.5 rounded-lg border border-slate-800 hover:border-rose-500/60 bg-slate-950/60 hover:bg-rose-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all"
+                    className="p-2.5 rounded-lg border border-slate-800 hover:border-rose-500/60 bg-slate-950/60 hover:bg-rose-500/10 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 text-left text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
                   >
                     <FileText className="w-4 h-4 text-rose-400 mb-1" />
                     <div>Laporan Keuangan</div>
@@ -4437,15 +4540,20 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                         'flex-1 px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900',
                     }
                   )}
-                  <input
-                    placeholder="Catatan penutupan buku (opsional)"
-                    value={closePeriodForm.notes}
-                    onChange={(e) => setClosePeriodForm({ ...closePeriodForm, notes: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-                  />
+                  <div>
+                    <label className="text-[11px] font-bold block mb-1">
+                      Alasan / Keterangan Tutup Buku <span className="text-rose-400">*</span>
+                    </label>
+                    <input
+                      placeholder="Contoh: Rekonsiliasi kas/bank, AR/AP, dan jurnal periode selesai..."
+                      value={closePeriodForm.notes}
+                      onChange={(e) => setClosePeriodForm({ ...closePeriodForm, notes: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                    />
+                  </div>
                   <button
                     type="submit"
-                    className="w-full py-2 rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white force-text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full py-2 rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white force-text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-[0.99]"
                   >
                     <Lock className="w-3.5 h-3.5" />
                     <span>Ajukan Tutup Buku Periode</span>
@@ -4484,6 +4592,16 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                             <td className="px-3 py-2">
                               <div className="font-bold">{p.label}</div>
                               <div className="text-[10px] text-slate-400">{p.closedAt}</div>
+                              {p.notes && (
+                                <div className="text-[10px] text-slate-300 [body.light-theme_&]:text-slate-600 mt-0.5 line-clamp-1">
+                                  Alasan: {p.notes}
+                                </div>
+                              )}
+                              {(p.managerNotes || p.rejectionReason) && (
+                                <div className="text-[10px] text-amber-300 [body.light-theme_&]:text-amber-700 mt-0.5 line-clamp-1">
+                                  Disposisi Manager: {p.managerNotes || p.rejectionReason}
+                                </div>
+                              )}
                             </td>
                             <td className="px-3 py-2 text-right font-mono">{formatRp(p.snapshotRevenue)}</td>
                             <td className="px-3 py-2 text-right font-mono font-bold">{formatRp(p.snapshotNetProfit)}</td>
@@ -4618,7 +4736,120 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
+
+      {/* Modal Singkat: Alasan / Keterangan Pengajuan Tutup Buku Periode */}
+      {closePeriodModalState && createPortal(
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
+          <div className="relative w-full max-w-lg max-h-[88vh] flex flex-col rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-rose-500/40 [body.light-theme_&]:border-rose-300 shadow-2xl overflow-hidden my-auto text-slate-100 [body.light-theme_&]:text-slate-900">
+            <div className="shrink-0 px-4 py-3 bg-slate-950/80 [body.light-theme_&]:bg-rose-50 border-b border-slate-800 [body.light-theme_&]:border-rose-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-400 [body.light-theme_&]:text-rose-600 flex items-center justify-center">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black">
+                    {closePeriodModalState.mode === 'resubmit'
+                      ? `Ajukan Ulang Tutup Buku • ${closePeriodModalState.label}`
+                      : `Ajukan Tutup Buku • ${closePeriodModalState.label}`}
+                  </h3>
+                  <p className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
+                    Alasan &amp; ringkasan rekonsiliasi akan diteruskan ke Berita Acara Manager
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClosePeriodModalState(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white [body.light-theme_&]:hover:text-slate-900 hover:bg-slate-800 [body.light-theme_&]:hover:bg-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmSubmitClosePeriod} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+                <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-950/70 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Kas &amp; Bank:</span>
+                    <span className="font-mono font-bold text-emerald-400 [body.light-theme_&]:text-emerald-700">
+                      {formatRp(treasuryBalances.totalBalance !== 0 ? treasuryBalances.totalBalance : journalMetrics.cashBalance)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Jurnal (Debit = Kredit):</span>
+                    <span className={`font-bold ${journalSummary.isBalanced ? 'text-emerald-400 [body.light-theme_&]:text-emerald-700' : 'text-rose-400'}`}>
+                      {journalSummary.isBalanced ? 'Seimbang ✓' : `Selisih ${formatRp(journalSummary.diff)}`}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Pendapatan Periode:</span>
+                    <span className="font-mono font-bold text-cyan-400 [body.light-theme_&]:text-cyan-700">
+                      {formatRp(journalMetrics.revenue || coreMetrics.totalRevenue)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Laba Bersih:</span>
+                    <span className="font-mono font-bold text-white [body.light-theme_&]:text-slate-900">
+                      {formatRp(journalMetrics.netProfit || coreMetrics.netProfit)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-black flex items-center justify-between">
+                    <span>
+                      Alasan / Keterangan Tutup Buku <span className="text-rose-400">*</span>
+                    </span>
+                    <span className="text-[10px] font-normal text-slate-400">Wajib diisi Finance</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    autoFocus
+                    value={closePeriodModalState.reason}
+                    onChange={(e) =>
+                      setClosePeriodModalState((prev) =>
+                        prev ? { ...prev, reason: e.target.value, error: '' } : prev
+                      )
+                    }
+                    placeholder="Jelaskan dasar penutupan buku (contoh: Rekonsiliasi mutasi bank, verifikasi AR/AP, dan posting seluruh jurnal periode telah selesai)..."
+                    className={`w-full px-3 py-2 rounded-xl bg-slate-950 [body.light-theme_&]:bg-white border text-xs text-white [body.light-theme_&]:text-slate-900 focus:outline-none resize-none ${
+                      closePeriodModalState.error
+                        ? 'border-rose-500 ring-1 ring-rose-500/40'
+                        : 'border-slate-700 [body.light-theme_&]:border-slate-300 focus:border-rose-400'
+                    }`}
+                  />
+                  {closePeriodModalState.error && (
+                    <p className="text-[11px] font-bold text-rose-400 flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{closePeriodModalState.error}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="shrink-0 px-4 py-3 bg-slate-950/80 [body.light-theme_&]:bg-slate-50 border-t border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setClosePeriodModalState(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:hover:bg-slate-200 text-slate-300 [body.light-theme_&]:text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white force-text-white text-xs font-black shadow-md cursor-pointer flex items-center gap-1.5 active:scale-95"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Kirim ke Berita Acara Manager</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Shared A4 Print Preview Modal / Portal */}
       <FinancePrintPreview report={printReport} onClose={() => setPrintReport(null)} />

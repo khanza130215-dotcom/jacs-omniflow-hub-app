@@ -68,22 +68,55 @@ import { UserRole, getCurrentRole, setCurrentRole, isMenuAllowed, getAllowedMenu
 import { RoleSwitcherModal } from './components/RoleSwitcherModal';
 import { AccessRestrictedView } from './components/AccessRestrictedView';
 import { WaterFmcgArchitectureView } from './components/WaterFmcgArchitectureView';
+import { SettingsView } from './components/SettingsView';
 import { BottomNavigation } from './components/BottomNavigation';
+import { LoginView, AuthenticatedSession } from './components/LoginView';
+
+const applyThemeToDom = (dark: boolean) => {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const body = document.body;
+  if (dark) {
+    root.classList.add('dark');
+    root.classList.remove('light');
+    root.setAttribute('data-theme', 'dark');
+    body.classList.remove('light-theme');
+  } else {
+    root.classList.remove('dark');
+    root.classList.add('light');
+    root.setAttribute('data-theme', 'light');
+    body.classList.add('light-theme');
+  }
+};
 
 export default function App() {
+  const [authSession, setAuthSession] = useState<AuthenticatedSession | null>(null);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'accounts-pin'>('general');
   const [currentRole, setCurrentRoleState] = useState<UserRole>(() => getCurrentRole());
   const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>('dashboard');
   const [activeCardId, setActiveCardId] = useState<string>('galon');
 
+  const isRootSession =
+    authSession?.role === 'SUPER_ADMIN' || authSession?.role === 'DEVELOPER';
+  const effectiveRole: UserRole = authSession
+    ? isRootSession
+      ? currentRole
+      : authSession.role
+    : currentRole;
+
   useEffect(() => {
     const handleRoleChange = () => {
+      if (authSession && !isRootSession) {
+        setCurrentRoleState(authSession.role);
+        return;
+      }
       const updatedRole = getCurrentRole();
       setCurrentRoleState(updatedRole);
     };
     window.addEventListener('user_role_changed', handleRoleChange);
     return () => window.removeEventListener('user_role_changed', handleRoleChange);
-  }, []);
+  }, [authSession, isRootSession]);
 
   // Auto-scroll ke bagian atas saat tab navigasi berubah
   useEffect(() => {
@@ -125,7 +158,7 @@ export default function App() {
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string>(() => {
     try {
-      return localStorage.getItem('jacs_logo_url') || '/assets/logo-jacs-enterprise.png';
+      return localStorage.getItem('jacs_logo_url') ?? '/assets/logo-jacs-enterprise.png';
     } catch {
       return '/assets/logo-jacs-enterprise.png';
     }
@@ -149,7 +182,17 @@ export default function App() {
   const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
   const [isPOModalOpen, setIsPOModalOpen] = useState(false);
   const [isBongkarModalOpen, setIsBongkarModalOpen] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(true);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    let dark = true;
+    try {
+      const saved = localStorage.getItem('jacs_theme');
+      if (saved === 'light') dark = false;
+    } catch {
+      // ignore
+    }
+    applyThemeToDom(dark);
+    return dark;
+  });
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isManagerUnlocked, setIsManagerUnlocked] = useState(false);
   const [isKepalaTokoUnlocked, setIsKepalaTokoUnlocked] = useState(false);
@@ -161,7 +204,7 @@ export default function App() {
   const [isFinanceUnlocked, setIsFinanceUnlocked] = useState(false);
   const [isKanvaserUnlocked, setIsKanvaserUnlocked] = useState(false);
   const [modulePinTarget, setModulePinTarget] = useState<'manager' | 'kepalatoko' | 'hrd' | 'gudang' | 'kasir' | 'piutang' | 'finance' | 'kanvaser' | 'superadmin' | null>(null);
-  const [isSuperAdminUnlocked, setIsSuperAdminUnlocked] = useState(false);
+  const [isSuperAdminUnlocked, setIsSuperAdminUnlocked] = useState<boolean>(false);
   const [isSuperAdminPinModalOpen, setIsSuperAdminPinModalOpen] = useState(false);
   const [isFirstRunWizardOpen, setIsFirstRunWizardOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -345,9 +388,34 @@ export default function App() {
 
   const pendingGudangMenuRef = useRef<ActiveMenu | null>(null);
 
-  // Protect all operational menus with PIN
+  // Protect all operational menus with RBAC & PIN
   const handleSelectMenu = (menu: ActiveMenu) => {
     if (menu === activeMenu) return;
+    if (menu !== 'settings') {
+      setSettingsInitialTab('general');
+    }
+
+    // Selalu reset status unlock Superadmin saat pindah dari/ke menu Superadmin (no auto-unlock)
+    if (menu === 'super-admin' || activeMenu === 'super-admin') {
+      setIsSuperAdminUnlocked(false);
+      try {
+        sessionStorage.removeItem('jacs_superadmin_unlocked');
+      } catch {}
+    }
+
+    if (menu === 'super-admin') {
+      if (!isRootSession) {
+        showToast('🔒 Menu Super Admin hanya tersedia untuk akun Superadmin (Root).');
+        return;
+      }
+      setActiveMenu('super-admin');
+      return;
+    }
+
+    if (!isMenuAllowed(menu, effectiveRole)) {
+      showToast('🔒 Menu terkunci sesuai hak akses role Anda.');
+      return;
+    }
 
     if (BYPASS_ALL_PIN) {
       setActiveMenu(menu);
@@ -356,12 +424,7 @@ export default function App() {
       }
       return;
     }
-
-    if (!isMenuAllowed(menu, currentRole)) {
-      setActiveMenu(menu);
-      return;
-    }
-    const isRootBypassed = currentRole === 'DEVELOPER' || currentRole === 'SUPER_ADMIN' || isSuperAdminUnlocked;
+    const isRootBypassed = effectiveRole === 'DEVELOPER' || effectiveRole === 'SUPER_ADMIN' || isSuperAdminUnlocked;
 
     if (menu === 'dashboard' || menu === 'water_fmcg') {
       setActiveMenu(menu);
@@ -394,10 +457,6 @@ export default function App() {
     }
     if ((menu === 'kanvaser' || menu === 'driver-mobile') && !isKanvaserUnlocked && !isRootBypassed) {
       setModulePinTarget('kanvaser');
-      return;
-    }
-    if (menu === 'super-admin' && !isSuperAdminUnlocked && currentRole !== 'DEVELOPER') {
-      setIsSuperAdminPinModalOpen(true);
       return;
     }
 
@@ -524,32 +583,31 @@ export default function App() {
   };
 
   const handleSuperAdminPinSuccess = () => {
+    try {
+      sessionStorage.setItem('jacs_superadmin_unlocked', 'true');
+    } catch {}
     setIsSuperAdminUnlocked(true);
     setIsSuperAdminPinModalOpen(false);
     setActiveMenu('super-admin');
-    showToast('🔓 Otorisasi Root Berhasil! Akses Menu Super Admin Terbuka');
+    showToast('🔓 Otorisasi Superadmin Berhasil! Akses Terbuka');
   };
 
   const handleLockSuperAdminSession = () => {
+    try {
+      sessionStorage.removeItem('jacs_superadmin_unlocked');
+    } catch {}
     setIsSuperAdminUnlocked(false);
-    setActiveMenu('dashboard');
-    showToast('🔒 Sesi Super Admin Berhasil Dikunci');
+    showToast('🔒 Sesi Superadmin Dikunci');
   };
 
   const handleExitToNormalMode = () => {
-    // 1. Reset sesi ROOT / Super Admin menjadi terkunci
+    try {
+      sessionStorage.removeItem('jacs_superadmin_unlocked');
+    } catch {}
     setIsSuperAdminUnlocked(false);
     setIsManagerUnlocked(false);
-
-    // 2. Ubah role aktif pengguna otomatis kembali ke mode default: 'CASHIER' (Kasir / Staf Operasional)
-    setCurrentRole('CASHIER');
-    setCurrentRoleState('CASHIER');
-
-    // 3. Alihkan navigasi halaman (redirect) langsung kembali ke menu "kasir" atau "dashboard"
-    setActiveMenu('kasir');
-
-    // 4. Tampilkan toast notifikasi
-    showToast('🚪 Sesi Developer ditutup. Berhasil kembali ke Mode Normal Operasional.');
+    setActiveMenu('dashboard');
+    showToast('🚪 Sesi Superadmin ditutup. Kembali ke Dashboard Utama.');
   };
 
   const handleFirstRunWizardComplete = (ownerName: string) => {
@@ -573,28 +631,34 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (isDarkMode) {
-      document.documentElement.classList.add('dark');
-      document.body.classList.remove('light-theme');
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.body.classList.add('light-theme');
+    applyThemeToDom(isDarkMode);
+    try {
+      localStorage.setItem('jacs_theme', isDarkMode ? 'dark' : 'light');
+    } catch {
+      // ignore
     }
   }, [isDarkMode]);
 
+  const handleSetThemeMode = (mode: 'dark' | 'light', silent = false) => {
+    const nextDark = mode === 'dark';
+    setIsDarkMode(nextDark);
+    applyThemeToDom(nextDark);
+    try {
+      localStorage.setItem('jacs_theme', mode);
+    } catch {
+      // ignore
+    }
+    if (!silent) {
+      showToast(
+        nextDark
+          ? 'Beralih ke mode gelap (Dark Neon)'
+          : 'Beralih ke mode terang (Light Clean)'
+      );
+    }
+  };
+
   const toggleTheme = () => {
-    setIsDarkMode((prev) => {
-      const next = !prev;
-      if (!next) {
-        document.body.classList.add('light-theme');
-        document.documentElement.classList.remove('dark');
-      } else {
-        document.body.classList.remove('light-theme');
-        document.documentElement.classList.add('dark');
-      }
-      return next;
-    });
-    showToast(!isDarkMode ? 'Beralih ke mode gelap (Dark Neon)' : 'Beralih ke mode terang (Light Clean)');
+    handleSetThemeMode(isDarkMode ? 'light' : 'dark');
   };
 
   const showToast = (msg: string) => {
@@ -1077,6 +1141,51 @@ export default function App() {
     ).length;
   }, [armadaList]);
 
+  const handleLoginSuccess = (session: AuthenticatedSession) => {
+    setAuthSession(session);
+    setCurrentRole(session.role);
+    setCurrentRoleState(session.role);
+    setIsSuperAdminUnlocked(false);
+    if (session.targetDestination === 'accounts-pin') {
+      setSettingsInitialTab('accounts-pin');
+      setActiveMenu('settings');
+      showToast(`✓ Mode Superadmin aktif — Manajemen Akun & PIN (${session.userId})`);
+    } else {
+      setSettingsInitialTab('general');
+      setActiveMenu('dashboard');
+      showToast(`✓ Selamat datang, ${session.userId}`);
+    }
+  };
+
+  const handleLogout = () => {
+    const token = authSession?.token;
+    if (token) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }).catch(() => {});
+    }
+    setAuthSession(null);
+    setIsSuperAdminUnlocked(false);
+    setIsManagerUnlocked(false);
+    setSettingsInitialTab('general');
+    setActiveMenu('dashboard');
+  };
+
+  if (!authSession) {
+    return (
+      <LanguageProvider>
+        <LoginView
+          isDarkMode={isDarkMode}
+          onToggleTheme={toggleTheme}
+          onLoginSuccess={handleLoginSuccess}
+        />
+      </LanguageProvider>
+    );
+  }
+
   return (
     <LanguageProvider>
       <div className="flex h-screen w-screen overflow-hidden bg-[#080e1a] text-slate-100 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:text-slate-900 font-['Plus_Jakarta_Sans',sans-serif]">
@@ -1110,8 +1219,17 @@ export default function App() {
         isFinanceUnlocked={isFinanceUnlocked}
         isKanvaserUnlocked={isKanvaserUnlocked}
         isSuperAdminUnlocked={isSuperAdminUnlocked}
-        currentRole={currentRole}
-        onOpenRoleModal={() => setIsRoleModalOpen(true)}
+        currentRole={effectiveRole}
+        authSessionRole={authSession.role}
+        loggedInUserId={authSession.userId}
+        onChangeRole={(nextRole) => {
+          if (!isRootSession) return;
+          setCurrentRoleState(nextRole);
+          if (activeMenu !== 'super-admin' && !isMenuAllowed(activeMenu, nextRole)) {
+            setActiveMenu('dashboard');
+          }
+        }}
+        onOpenRoleModal={() => isRootSession && setIsRoleModalOpen(true)}
         onExitToNormalMode={handleExitToNormalMode}
       />
 
@@ -1132,23 +1250,28 @@ export default function App() {
           allowMultiDrop={allowMultiDrop}
           onToggleMultiDrop={handleToggleMultiDrop}
           onOpenSettlement={() => setIsSettlementModalOpen(true)}
-          currentRole={currentRole}
-          onOpenRoleModal={() => setIsRoleModalOpen(true)}
+          currentRole={effectiveRole}
+          loggedInUserId={authSession.userId}
+          onLogout={handleLogout}
+          onOpenRoleModal={() => isRootSession && setIsRoleModalOpen(true)}
           onExitToNormalMode={handleExitToNormalMode}
           products={products}
         />
 
         {/* Dynamic Content Views - Zero Outer Scroll for ALL modules */}
         <main className={`flex-1 p-2.5 sm:p-3 flex flex-col min-h-0 bg-radial-gradient ${activeMenu === 'master-data' ? 'overflow-y-auto pb-24' : 'overflow-hidden'}`}>
-          <div className={`${activeMenu === 'kasir' || activeMenu === 'maps-pelanggan' || activeMenu === 'driver-mobile' ? 'w-full' : 'max-w-7xl mx-auto w-full'} ${activeMenu === 'master-data' ? 'min-h-full flex flex-col' : 'h-full flex flex-col overflow-hidden min-h-0'}`}>
-            {!isMenuAllowed(activeMenu, currentRole) ? (
+          <div
+            key={activeMenu}
+            className={`${activeMenu === 'kasir' || activeMenu === 'maps-pelanggan' || activeMenu === 'driver-mobile' ? 'w-full' : 'max-w-7xl mx-auto w-full'} ${activeMenu === 'master-data' ? 'min-h-full flex flex-col' : 'h-full flex flex-col overflow-hidden min-h-0'} page-transition-fade`}
+          >
+            {!isMenuAllowed(activeMenu, effectiveRole) ? (
               <AccessRestrictedView
-                currentRole={currentRole}
+                currentRole={effectiveRole}
                 attemptedMenu={activeMenu}
-                onOpenRoleSwitcher={() => setIsRoleModalOpen(true)}
+                onOpenRoleSwitcher={isRootSession ? () => setIsRoleModalOpen(true) : undefined}
                 onFallbackToAllowedMenu={() => {
-                  const allowed = getAllowedMenus(currentRole);
-                  setActiveMenu(allowed.includes('kasir') ? 'kasir' : allowed[0] || 'kasir');
+                  const allowed = getAllowedMenus(effectiveRole);
+                  setActiveMenu(allowed.includes('dashboard') ? 'dashboard' : allowed[0] || 'dashboard');
                 }}
               />
             ) : (
@@ -1175,6 +1298,7 @@ export default function App() {
                 inboundDropsCount={inboundDrops.length}
                 receivables={receivables}
                 kasirTransactions={kasirTransactions}
+                currentRole={effectiveRole}
               />
             )}
 
@@ -1413,64 +1537,30 @@ export default function App() {
               )
             )}
 
+            {activeMenu === 'settings' && (
+              <SettingsView
+                logoUrl={logoUrl}
+                onUpdateLogoUrl={handleUpdateLogoUrl}
+                isDarkMode={isDarkMode}
+                onChangeTheme={(mode) => handleSetThemeMode(mode, true)}
+                authToken={authSession.token}
+                currentRole={effectiveRole}
+                loggedInUserId={authSession.userId}
+                initialTab={settingsInitialTab}
+              />
+            )}
+
             {activeMenu === 'super-admin' && (
-              (BYPASS_ALL_PIN || isSuperAdminUnlocked) ? (
-                <SuperAdminModule
-                  isSuperAdminUnlocked={isSuperAdminUnlocked}
-                  onUnlockPin={() => setIsSuperAdminPinModalOpen(true)}
-                  onLockSession={handleLockSuperAdminSession}
-                  onExitToNormalMode={handleExitToNormalMode}
-                  logoUrl={logoUrl}
-                  onUpdateLogoUrl={handleUpdateLogoUrl}
-                  onOpenFirstRunWizard={() => setIsFirstRunWizardOpen(true)}
-                />
-              ) : (
-                <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-fadeIn">
-                  <div className="w-16 h-16 rounded-2xl bg-red-600/20 text-red-500 border border-red-500/40 flex items-center justify-center shadow-[0_0_20px_rgba(225,29,72,0.4)] mb-4">
-                    <i className="fa-solid fa-shield-halved text-2xl"></i>
-                  </div>
-                  <h3 className="text-base font-black text-white [body.light-theme_&]:text-slate-900 mb-1">
-                    Super Admin (Hak Akses Root &amp; Konfigurasi Inti) Terkunci
-                  </h3>
-                  <p className="text-xs text-slate-400 [body.light-theme_&]:text-slate-600 max-w-md mb-2 leading-relaxed">
-                    Halaman ini memuat status sistem &amp; server health, AI System Doctor, kontrol sinkronisasi database, lisensi enterprise, dan manajemen otorisasi PIN 6 digit tertinggi.
-                  </p>
-
-                  {hasMasterSuperAdmin() ? (
-                    <div className="mb-4 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-950/60 border border-rose-500/30 text-rose-300 text-xs">
-                      <i className="fa-solid fa-user-shield text-rose-400"></i>
-                      <span>
-                        Otoritas Root Terdaftar:{' '}
-                        <strong className="text-white">
-                          {getMasterSuperAdmin()?.ownerName}
-                        </strong>{' '}
-                        ({getMasterSuperAdmin()?.masterEmail})
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="mb-4">
-                      <button
-                        type="button"
-                        onClick={() => setIsFirstRunWizardOpen(true)}
-                        className="px-3.5 py-1.5 rounded-lg bg-rose-600/30 border border-rose-500 text-rose-300 text-xs font-bold hover:bg-rose-600/40 cursor-pointer shadow-sm"
-                      >
-                        ⚡ Setup Otoritas Pemilik Depo (Root Admin)
-                      </button>
-                    </div>
-                  )}
-
-                  <button
-                    onClick={() => setIsSuperAdminPinModalOpen(true)}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-500 hover:to-rose-600 text-white text-xs font-black shadow-[0_0_15px_rgba(225,29,72,0.4)] cursor-pointer flex items-center gap-2 active:scale-95 transition-all"
-                  >
-                    <i className="fa-solid fa-key"></i>
-                    <span>Buka Akses Super Admin (PIN Root 6 Digit)</span>
-                  </button>
-                  <p className="text-[10px] text-slate-500 mt-3 font-mono">
-                    Tingkat Keamanan: Root Authorization Protocol • SHA-256 Vault
-                  </p>
-                </div>
-              )
+              <SuperAdminModule
+                isSuperAdminUnlocked={isSuperAdminUnlocked}
+                onUnlockPin={handleSuperAdminPinSuccess}
+                onLockSession={handleLockSuperAdminSession}
+                onExitToNormalMode={handleExitToNormalMode}
+                logoUrl={logoUrl}
+                onUpdateLogoUrl={handleUpdateLogoUrl}
+                onOpenFirstRunWizard={() => setIsFirstRunWizardOpen(true)}
+                authToken={authSession.token}
+              />
             )}
               </>
             )}
@@ -1482,7 +1572,7 @@ export default function App() {
       <BottomNavigation
         activeMenu={activeMenu}
         onSelectMenu={handleSelectMenu}
-        allowedMenus={getAllowedMenus(currentRole)}
+        allowedMenus={getAllowedMenus(effectiveRole)}
       />
 
       {/* Modal Tutup Buku Harian (Settlement 17:00 WIB) */}
@@ -1677,12 +1767,13 @@ export default function App() {
         onCompleted={handleFirstRunWizardComplete}
       />
 
-      {/* Modal Switch Role / Hak Akses RBAC */}
+      {/* Modal Switch Role / Hak Akses RBAC (hanya aktif untuk Superadmin Root) */}
       <RoleSwitcherModal
-        isOpen={isRoleModalOpen}
+        isOpen={isRoleModalOpen && isRootSession}
         onClose={() => setIsRoleModalOpen(false)}
-        currentRole={currentRole}
+        currentRole={effectiveRole}
         onRoleChanged={(newRole) => {
+          if (!isRootSession) return;
           setCurrentRoleState(newRole);
           if (newRole === 'DEVELOPER') {
             setIsSuperAdminUnlocked(true);
@@ -1709,8 +1800,8 @@ export default function App() {
             setIsSuperAdminUnlocked(false);
             setIsManagerUnlocked(false);
             setIsFinanceUnlocked(false);
-            if (!isMenuAllowed(activeMenu, 'CASHIER')) {
-              setActiveMenu('kasir');
+            if (!isMenuAllowed(activeMenu, newRole)) {
+              setActiveMenu('dashboard');
             }
           }
         }}

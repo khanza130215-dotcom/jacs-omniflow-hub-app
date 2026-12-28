@@ -7,7 +7,19 @@ export interface DepoBusinessProfile {
   bankName: string;
   bankAccount: string;
   bankHolder: string;
+  staticQrisString?: string;
+  staticQrisPreviewUrl?: string;
+  logoUrl?: string;
+  deliveryZones?: string[];
 }
+
+export const DEPO_PROFILE_UPDATED_EVENT = 'jacs_depo_profile_updated';
+
+export const DEFAULT_DELIVERY_ZONES: string[] = [
+  'Zona Pusat / Kota',
+  'Rayon Utara',
+  'Rayon Selatan',
+];
 
 export const DEFAULT_DEPO_PROFILE: DepoBusinessProfile = {
   name: 'PT CAKRAWALA HALILINTAR',
@@ -18,6 +30,25 @@ export const DEFAULT_DEPO_PROFILE: DepoBusinessProfile = {
   bankName: 'BCA (Bank Central Asia)',
   bankAccount: '8090-1234-5678',
   bankHolder: 'PT CAKRAWALA HALILINTAR',
+  staticQrisString: '',
+  staticQrisPreviewUrl: '',
+  logoUrl: '',
+  deliveryZones: DEFAULT_DELIVERY_ZONES,
+};
+
+export const getCompanyLogoUrl = (): string => {
+  try {
+    const storedLogo = localStorage.getItem('jacs_logo_url');
+    if (storedLogo !== null) return storedLogo;
+    const savedProfile = localStorage.getItem('jacs_depo_profile');
+    if (savedProfile) {
+      const parsed = JSON.parse(savedProfile);
+      if (typeof parsed?.logoUrl === 'string') return parsed.logoUrl;
+    }
+  } catch {
+    // fallback
+  }
+  return '/assets/logo-jacs-enterprise.png';
 };
 
 export const getDepoProfile = (): DepoBusinessProfile => {
@@ -25,10 +56,14 @@ export const getDepoProfile = (): DepoBusinessProfile => {
     const saved = localStorage.getItem('jacs_depo_profile');
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (parsed.name === 'JacS DepoHub Subang' || !parsed.name) {
+      if (parsed.name === 'JacS DepoHub Pro' || !parsed.name) {
         parsed.name = 'PT CAKRAWALA HALILINTAR';
       }
-      return { ...DEFAULT_DEPO_PROFILE, ...parsed };
+      const zones =
+        Array.isArray(parsed.deliveryZones) && parsed.deliveryZones.length > 0
+          ? parsed.deliveryZones
+          : DEFAULT_DELIVERY_ZONES;
+      return { ...DEFAULT_DEPO_PROFILE, ...parsed, deliveryZones: zones };
     }
   } catch {
     // fallback
@@ -39,13 +74,51 @@ export const getDepoProfile = (): DepoBusinessProfile => {
 export const saveDepoProfile = (profile: DepoBusinessProfile) => {
   try {
     localStorage.setItem('jacs_depo_profile', JSON.stringify(profile));
+    localStorage.setItem('jacs_company_customized', 'true');
     localStorage.setItem('wa_setting_depo_name', profile.name);
     localStorage.setItem(
       'wa_setting_bank_account',
       `${profile.bankName} ${profile.bankAccount} (a/n ${profile.bankHolder})`
     );
+    if (typeof profile.logoUrl === 'string') {
+      localStorage.setItem('jacs_logo_url', profile.logoUrl);
+    }
+    window.dispatchEvent(new CustomEvent(DEPO_PROFILE_UPDATED_EVENT, { detail: profile }));
   } catch {
     // ignore
+  }
+};
+
+export interface LoginBrandingInfo {
+  title: string;
+  logoUrl: string;
+  isCustomCompany: boolean;
+}
+
+export const getLoginBranding = (): LoginBrandingInfo => {
+  try {
+    const profile = getDepoProfile();
+    const storedLogo = localStorage.getItem('jacs_logo_url');
+    const resolvedLogo =
+      storedLogo !== null
+        ? storedLogo.trim()
+        : (profile.logoUrl || '').trim() || '/assets/logo-jacs-enterprise.png';
+
+    const rawTitle = (profile.name || DEFAULT_DEPO_PROFILE.name).trim();
+    const safeTitle =
+      rawTitle.toLowerCase() === 'omniflow hub' ? DEFAULT_DEPO_PROFILE.name : rawTitle;
+
+    return {
+      title: safeTitle,
+      logoUrl: resolvedLogo,
+      isCustomCompany: true,
+    };
+  } catch {
+    return {
+      title: DEFAULT_DEPO_PROFILE.name,
+      logoUrl: '/assets/logo-jacs-enterprise.png',
+      isCustomCompany: false,
+    };
   }
 };
 

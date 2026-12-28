@@ -102,7 +102,17 @@ export const FinancePrintPreview: React.FC<FinancePrintPreviewProps> = ({ report
         {/* Printable A4 Sheet Preview */}
         <div className="p-6 sm:p-8 print:p-0 space-y-4 text-black bg-white">
           {/* Kop Resmi */}
-          <div className="border-b-2 border-neutral-900 pb-3 text-center space-y-0.5">
+          <div className="border-b-2 border-neutral-900 pb-3 text-center space-y-0.5 flex flex-col items-center">
+            {report.companyLogo && (
+              <img
+                src={report.companyLogo}
+                alt={companyName}
+                onError={(ev) => {
+                  (ev.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+                className="h-10 max-w-[120px] w-auto object-contain mb-1"
+              />
+            )}
             <h1 className="text-base sm:text-lg font-black uppercase tracking-wider text-black">
               {companyName}
             </h1>

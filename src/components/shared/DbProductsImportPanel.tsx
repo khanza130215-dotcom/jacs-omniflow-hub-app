@@ -9,7 +9,7 @@ import {
   Play,
   Database,
 } from 'lucide-react';
-import { ProductMasterItem } from '../../types';
+import { InventoryMovementItem, ProductMasterItem } from '../../types';
 import {
   commitDbProductsImport,
   DbProductsDryRunResult,
@@ -22,14 +22,18 @@ interface DbProductsImportPanelProps {
   roleLabel: string;
   products: ProductMasterItem[];
   onApplyProductsUpdate: (nextProducts: ProductMasterItem[]) => void;
+  onApplyMovements?: (movements: InventoryMovementItem[]) => void;
   onNotify?: (msg: string) => void;
+  onImportSuccess?: () => void;
 }
 
 export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
   roleLabel,
   products,
   onApplyProductsUpdate,
+  onApplyMovements,
   onNotify,
+  onImportSuccess,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dryRunResult, setDryRunResult] = useState<DbProductsDryRunResult | null>(null);
@@ -70,10 +74,14 @@ export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
       });
       if (res.ok) {
         onApplyProductsUpdate(res.updatedProducts);
+        if (res.createdMovements.length > 0) {
+          onApplyMovements?.(res.createdMovements);
+        }
         setStatusMessage(res.message);
         setDryRunResult(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
         onNotify?.(`✓ ${res.message}`);
+        onImportSuccess?.();
       } else {
         setStatusMessage(res.message);
       }
@@ -83,7 +91,7 @@ export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
   };
 
   return (
-    <div className="rounded-2xl bg-slate-900/85 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-cyan-200 p-4 space-y-3 shadow-lg">
+    <div className="rounded-2xl bg-slate-900/95 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-cyan-200 p-4 space-y-3 shadow-lg">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-3">
         <div className="flex items-center gap-2.5">
@@ -91,16 +99,16 @@ export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
             <FileSpreadsheet className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-xs sm:text-sm font-black text-white [body.light-theme_&]:text-slate-900">
-                Impor Master DB_Products (.xlsx / .csv / .json) • Dry-Run Validation
+                Impor Master DB_Products (.xlsx / .csv / .json) • Dry-Run &amp; Inject
               </h3>
-              <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">
+              <span className="px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 [body.light-theme_&]:text-cyan-800">
                 {products.length} SKU Aktif
               </span>
             </div>
             <p className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
-              Validasi skema SKU, duplikasi, harga tier &amp; HPP sebelum commit permanen ke Master Produk
+              Dukungan kode_sku &amp; barcode_id berdampingan — sinkron langsung ke Master SKU, Batch FEFO, dan Log Mutasi
             </p>
           </div>
         </div>
@@ -130,8 +138,8 @@ export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
             <strong className="text-white [body.light-theme_&]:text-slate-900 block">
               Pilih File Master Produk (.xlsx, .csv, atau .json)
             </strong>
-            <span className="text-[10.5px] text-slate-400">
-              Kolom didukung: sku, name, brand, category, unit, hpp, pricePangkalan, priceToko, priceRetail, stock, minStock
+            <span className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
+              Header: kode_sku, barcode_id, nama_produk_detail, brand, variant, size_kemasan, satuan, kategori, stok_masuk, harga_beli, harga_jual, total_harga, tgl_expired
             </span>
           </div>
         </div>
@@ -174,26 +182,26 @@ export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
               </strong>
             </div>
             <div className="p-2.5 rounded-lg bg-emerald-950/30 border border-emerald-500/40">
-              <span className="text-[10px] text-emerald-300 block">SKU Baru (INSERT)</span>
-              <strong className="font-mono text-sm text-emerald-400">
+              <span className="text-[10px] text-emerald-300 [body.light-theme_&]:text-emerald-800 block">SKU Baru (INSERT)</span>
+              <strong className="font-mono text-sm text-emerald-400 [body.light-theme_&]:text-emerald-700">
                 +{dryRunResult.insertCount}
               </strong>
             </div>
             <div className="p-2.5 rounded-lg bg-cyan-950/30 border border-cyan-500/40">
-              <span className="text-[10px] text-cyan-300 block">Diperbarui (UPDATE)</span>
-              <strong className="font-mono text-sm text-cyan-400">
+              <span className="text-[10px] text-cyan-300 [body.light-theme_&]:text-cyan-800 block">Diperbarui (UPDATE)</span>
+              <strong className="font-mono text-sm text-cyan-400 [body.light-theme_&]:text-cyan-700">
                 {dryRunResult.updateCount}
               </strong>
             </div>
             <div className="p-2.5 rounded-lg bg-amber-950/30 border border-amber-500/40">
-              <span className="text-[10px] text-amber-300 block">Warning Margin</span>
-              <strong className="font-mono text-sm text-amber-400">
+              <span className="text-[10px] text-amber-300 [body.light-theme_&]:text-amber-800 block">Warning Margin</span>
+              <strong className="font-mono text-sm text-amber-400 [body.light-theme_&]:text-amber-700">
                 {dryRunResult.warningCount}
               </strong>
             </div>
             <div className="p-2.5 rounded-lg bg-rose-950/30 border border-rose-500/40">
-              <span className="text-[10px] text-rose-300 block">Error Diblokir</span>
-              <strong className="font-mono text-sm text-rose-400">
+              <span className="text-[10px] text-rose-300 [body.light-theme_&]:text-rose-800 block">Error Diblokir</span>
+              <strong className="font-mono text-sm text-rose-400 [body.light-theme_&]:text-rose-700">
                 {dryRunResult.errorCount}
               </strong>
             </div>
@@ -201,10 +209,11 @@ export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
 
           <div className="overflow-x-auto rounded-xl border border-slate-800 [body.light-theme_&]:border-slate-200 max-h-60">
             <table className="w-full text-[11px] text-left">
-              <thead className="sticky top-0 bg-slate-950 [body.light-theme_&]:bg-slate-100 text-[10px] font-black uppercase text-slate-400">
+              <thead className="sticky top-0 bg-slate-950 [body.light-theme_&]:bg-slate-100 text-[10px] font-black uppercase text-slate-400 [body.light-theme_&]:text-slate-700">
                 <tr>
                   <th className="py-2 px-2.5">#</th>
-                  <th className="py-2 px-2.5">SKU &amp; Nama Produk</th>
+                  <th className="py-2 px-2.5">Kode SKU &amp; Barcode ID</th>
+                  <th className="py-2 px-2.5">Nama Produk</th>
                   <th className="py-2 px-2.5 text-right">HPP</th>
                   <th className="py-2 px-2.5 text-right">Harga Grosir</th>
                   <th className="py-2 px-2.5 text-right">Stok</th>
@@ -213,23 +222,40 @@ export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-800/70 [body.light-theme_&]:divide-slate-200 font-mono">
                 {dryRunResult.rows.map((r) => (
-                  <tr key={r.rowNumber} className="hover:bg-slate-900/40">
+                  <tr key={r.rowNumber} className="hover:bg-slate-900/40 [body.light-theme_&]:hover:bg-slate-50">
                     <td className="py-2 px-2.5 text-slate-500">{r.rowNumber}</td>
+                    <td className="py-2 px-2.5">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-500/40 [body.light-theme_&]:bg-cyan-50 [body.light-theme_&]:text-cyan-800 font-mono font-bold text-[10px]">
+                          {r.sku}
+                        </span>
+                        {r.barcode ? (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-950/50 text-emerald-300 border border-emerald-500/30 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800 font-mono text-[10px]">
+                            ||| {r.barcode}
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[9px] font-sans">
+                            Non-Barcode • Pakai SKU
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="py-2 px-2.5 font-sans">
                       <strong className="text-white [body.light-theme_&]:text-slate-900 block">
                         {r.name}
                       </strong>
-                      <span className="text-[10px] text-cyan-400 font-mono">
-                        {r.sku} • {r.brand} ({r.unit})
+                      <span className="text-[10px] text-slate-400">
+                        {r.brand} • {r.unit}
+                        {r.expiredDate ? ` • ED: ${r.expiredDate}` : ''}
                       </span>
                     </td>
-                    <td className="py-2 px-2.5 text-right text-slate-300">
+                    <td className="py-2 px-2.5 text-right text-slate-300 [body.light-theme_&]:text-slate-700">
                       Rp {r.hpp.toLocaleString('id-ID')}
                     </td>
-                    <td className="py-2 px-2.5 text-right text-emerald-400 font-bold">
+                    <td className="py-2 px-2.5 text-right text-emerald-400 [body.light-theme_&]:text-emerald-700 font-bold">
                       Rp {r.pricePangkalan.toLocaleString('id-ID')}
                     </td>
-                    <td className="py-2 px-2.5 text-right text-white [body.light-theme_&]:text-slate-900">
+                    <td className="py-2 px-2.5 text-right text-white [body.light-theme_&]:text-slate-900 font-bold">
                       {r.stock}
                     </td>
                     <td className="py-2 px-2.5 font-sans space-y-1">
@@ -238,8 +264,8 @@ export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
                           r.action === 'ERROR'
                             ? 'bg-rose-600 text-white'
                             : r.action === 'INSERT'
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                            : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                            ? 'bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:text-emerald-800 border border-emerald-500/40'
+                            : 'bg-cyan-500/20 text-cyan-300 [body.light-theme_&]:text-cyan-800 border border-cyan-500/40'
                         }`}
                       >
                         {r.action}
@@ -251,7 +277,7 @@ export const DbProductsImportPanel: React.FC<DbProductsImportPanelProps> = ({
                         </div>
                       ))}
                       {r.warnings.map((w, idx) => (
-                        <div key={idx} className="text-[10px] text-amber-300 flex items-center gap-1">
+                        <div key={idx} className="text-[10px] text-amber-300 [body.light-theme_&]:text-amber-700 flex items-center gap-1">
                           <AlertTriangle className="w-3 h-3 shrink-0" />
                           <span>{w}</span>
                         </div>

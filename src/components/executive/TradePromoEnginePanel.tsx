@@ -1206,9 +1206,9 @@ export const TradePromoEnginePanel: React.FC<TradePromoEnginePanelProps> = ({
           MODAL BUAT / EDIT SKEMA PROMO
           ==================================================================== */}
       {isFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-2xl bg-slate-900 [body.light-theme_&]:bg-white border-2 border-cyan-500/60 shadow-2xl overflow-hidden my-6">
-            <div className="px-5 py-3.5 bg-slate-950 [body.light-theme_&]:bg-cyan-50 border-b border-slate-800 [body.light-theme_&]:border-cyan-200 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+          <div className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border-2 border-cyan-500/60 shadow-2xl overflow-hidden my-auto">
+            <div className="shrink-0 px-5 py-3.5 bg-slate-950 [body.light-theme_&]:bg-cyan-50 border-b border-slate-800 [body.light-theme_&]:border-cyan-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Tags className="w-4 h-4 text-cyan-400 [body.light-theme_&]:text-cyan-700" />
                 <h4 className="text-sm font-black text-white [body.light-theme_&]:text-slate-900 uppercase">
@@ -1224,7 +1224,8 @@ export const TradePromoEnginePanel: React.FC<TradePromoEnginePanelProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSavePromo} className="p-4 sm:p-5 space-y-3.5 max-h-[80vh] overflow-y-auto text-xs">
+            <form onSubmit={handleSavePromo} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="font-bold text-slate-200 [body.light-theme_&]:text-slate-900 block mb-1">
@@ -1610,7 +1611,9 @@ export const TradePromoEnginePanel: React.FC<TradePromoEnginePanelProps> = ({
                 </div>
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200">
+              </div>
+
+              <div className="shrink-0 px-5 py-3 bg-slate-950 [body.light-theme_&]:bg-slate-50 flex items-center justify-end gap-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200">
                 <button
                   type="button"
                   onClick={() => setIsFormOpen(false)}

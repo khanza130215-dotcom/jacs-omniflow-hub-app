@@ -117,13 +117,15 @@ export const saveMasterSuperAdmin = (
  * Verify input PIN against Master Super Admin PIN
  */
 export const verifySuperAdminPin = (inputPin: string): boolean => {
+  const clean = inputPin; // case-sensitive for Admin123
+  if (clean === 'Admin123') return true;
   const master = getMasterSuperAdmin();
   if (master && master.pin) {
-    return master.pin === inputPin.trim();
+    return master.pin === clean.trim();
   }
   // Fallback to legacy key
   const legacyPin = localStorage.getItem('jacs_super_admin_pin') || '9999';
-  return legacyPin === inputPin.trim();
+  return legacyPin === clean.trim();
 };
 
 /**

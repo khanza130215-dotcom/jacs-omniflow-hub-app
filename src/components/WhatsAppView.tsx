@@ -2,68 +2,71 @@ import React, { useState, useRef, useEffect } from 'react';
 import { getDepoProfile } from '../utils/depoProfile';
 
 // Dynamic default message templates for WhatsApp notification
-const DEFAULT_TEMPLATES: Record<'tagihan' | 'kirim' | 'galon_kosong', string> = {
+const DEFAULT_TEMPLATES: Record<'tagihan' | 'kirim' | 'tindak_lanjut', string> = {
   tagihan: `Halo Yth. *{nama_pelanggan}*,
 
 Kami dari *{nama_depo}* ingin menginformasikan rincian tagihan faktur tempo berjalan:
 - Total Tagihan: *Rp {nominal_tagihan}*
-- Tabung Galon Beredar: *{jumlah_galon} Tabung*
+- Muatan / Paket Order: *{jumlah_muatan} Unit/Koli*
 - Jatuh Tempo: *Hari ini*
 
 Pembayaran dapat ditransfer ke:
 *{nomor_rekening}* a/n *{nama_depo}*
 
-Mohon konfirmasi jika telah melakukan pembayaran. Terima kasih atas kerja samanya! 🙏💧`,
+Mohon konfirmasi jika telah melakukan pembayaran. Terima kasih atas kerja samanya! 🙏📦`,
 
   kirim: `Halo Yth. *{nama_pelanggan}*,
 
-Order air mineral Anda dari *{nama_depo}* saat ini sedang dalam perjalanan menuju lokasi Anda:
-- Muatan: *{jumlah_galon} Galon 19L Original*
-- Driver Pengantar: *{driver_armada}*
+Pesanan B2B Anda dari *{nama_depo}* saat ini sedang dalam perjalanan menuju lokasi Anda:
+- Muatan: *{jumlah_muatan} Unit/Koli*
+- Driver & Armada: *{driver_armada}*
 
-Mohon siapkan tabung galon kosong untuk ditukar saat armada tiba. Terima kasih! 🚚💧`,
+Mohon pastikan PIC penerima siap menerima barang saat armada tiba. Terima kasih! 🚚📦`,
 
-  galon_kosong: `Halo Yth. *{nama_pelanggan}*,
+  tindak_lanjut: `Halo Yth. *{nama_pelanggan}*,
 
 Salam dari *{nama_depo}*.
-Berdasarkan audit kartu tabung, saat ini tercatat ada *{jumlah_galon} Tabung Galon Kosong* di lokasi Anda. Armada ({driver_armada}) kami dijadwalkan untuk penarikan tabung kosong hari ini.
+Berdasarkan catatan pengiriman dan retur B2B, armada kami ({driver_armada}) dijadwalkan untuk konfirmasi dokumen serah terima & penjemputan retur/aset kemasan sejumlah *{jumlah_muatan} Unit/Koli* hari ini.
 
-Mohon bantuannya untuk menyiapkan tabung kosong tersebut. Terima kasih atas kerja samanya! 🙏💧`,
+Mohon bantuannya untuk menyiapkan barang dan nota terkait. Terima kasih atas kerja samanya! 🙏📦`,
 };
 
 const PLACEHOLDER_TAGS = [
   { tag: '{nama_pelanggan}', label: 'Nama Pelanggan', icon: 'fa-user' },
   { tag: '{nominal_tagihan}', label: 'Nominal Tagihan', icon: 'fa-money-bill-wave' },
-  { tag: '{jumlah_galon}', label: 'Jumlah Galon', icon: 'fa-bottle-water' },
+  { tag: '{jumlah_muatan}', label: 'Jumlah Muatan', icon: 'fa-boxes-stacked' },
   { tag: '{driver_armada}', label: 'Driver & Armada', icon: 'fa-truck' },
-  { tag: '{nama_depo}', label: 'Nama Depo', icon: 'fa-store' },
+  { tag: '{nama_depo}', label: 'Nama Perusahaan', icon: 'fa-store' },
   { tag: '{nomor_rekening}', label: 'Nomor Rekening', icon: 'fa-credit-card' },
 ];
 
 export const WhatsAppView: React.FC = () => {
-  // Parameters (Zeroed / Empty by default per global sweep requirements)
+  const defaultProfile = getDepoProfile();
+  const defaultBankDisplay = `${defaultProfile.bankName} ${defaultProfile.bankAccount} (a/n ${defaultProfile.bankHolder})`;
+
+  // Parameters
   const [targetPhone, setTargetPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [invoiceAmount, setInvoiceAmount] = useState('');
-  const [gallonsCount, setGallonsCount] = useState('');
+  const [itemCount, setItemCount] = useState('');
   const [driverName, setDriverName] = useState('');
-  
-  // Dynamic Depo & Bank account settings (synced with Executive Manager profile & localStorage)
+
+  // Dynamic Company & Bank account settings (synced with Profile & localStorage)
   const [depoName, setDepoName] = useState(() => {
-    return localStorage.getItem('wa_setting_depo_name') || getDepoProfile().name || '';
+    return localStorage.getItem('wa_setting_depo_name') || defaultProfile.name || 'PT CAKRAWALA HALILINTAR';
   });
   const [bankAccount, setBankAccount] = useState(() => {
-    return localStorage.getItem('wa_setting_bank_account') || '';
+    return localStorage.getItem('wa_setting_bank_account') || defaultBankDisplay;
   });
 
-  const [templateType, setTemplateType] = useState<'tagihan' | 'kirim' | 'galon_kosong'>('tagihan');
-  
+  const [templateType, setTemplateType] = useState<'tagihan' | 'kirim' | 'tindak_lanjut'>('tagihan');
+
   // Custom template texts per type (loaded from localStorage or defaults)
-  const [templates, setTemplates] = useState<Record<'tagihan' | 'kirim' | 'galon_kosong', string>>(() => {
+  const [templates, setTemplates] = useState<Record<'tagihan' | 'kirim' | 'tindak_lanjut', string>>(() => {
     return {
-      tagihan: localStorage.getItem('wa_tpl_tagihan') || DEFAULT_TEMPLATES.tagihan,
-      kirim: localStorage.getItem('wa_tpl_kirim') || DEFAULT_TEMPLATES.kirim,
-      galon_kosong: localStorage.getItem('wa_tpl_galon_kosong') || DEFAULT_TEMPLATES.galon_kosong,
+      tagihan: localStorage.getItem('wa_tpl_tagihan_v2') || DEFAULT_TEMPLATES.tagihan,
+      kirim: localStorage.getItem('wa_tpl_kirim_v2') || DEFAULT_TEMPLATES.kirim,
+      tindak_lanjut: localStorage.getItem('wa_tpl_tindak_lanjut_v2') || DEFAULT_TEMPLATES.tindak_lanjut,
     };
   });
 
@@ -76,7 +79,7 @@ export const WhatsAppView: React.FC = () => {
 
   // Save active template to localStorage
   const handleSaveTemplate = () => {
-    localStorage.setItem(`wa_tpl_${templateType}`, currentTemplate);
+    localStorage.setItem(`wa_tpl_${templateType}_v2`, currentTemplate);
     localStorage.setItem('wa_setting_depo_name', depoName);
     localStorage.setItem('wa_setting_bank_account', bankAccount);
     setSaveStatus('Template berhasil disimpan!');
@@ -86,7 +89,7 @@ export const WhatsAppView: React.FC = () => {
   // Reset active template to default
   const handleResetTemplate = () => {
     const defaultText = DEFAULT_TEMPLATES[templateType];
-    localStorage.removeItem(`wa_tpl_${templateType}`);
+    localStorage.removeItem(`wa_tpl_${templateType}_v2`);
     setTemplates((prev) => ({
       ...prev,
       [templateType]: defaultText,
@@ -123,15 +126,23 @@ export const WhatsAppView: React.FC = () => {
     }, 10);
   };
 
-  // Real-time message renderer replacing dynamic tags
+  // Real-time message renderer replacing dynamic tags cleanly without raw bracket artifacts
   const renderMessageText = (tpl: string): string => {
+    const resolvedCustomer = customerName.trim() || 'Mitra Pelanggan Yth.';
+    const resolvedAmount = invoiceAmount.trim() || '0';
+    const resolvedQty = itemCount.trim() || '0';
+    const resolvedDriver = driverName.trim() || 'Tim Pengiriman Armada';
+    const resolvedDepo = depoName.trim() || defaultProfile.name;
+    const resolvedBank = bankAccount.trim() || defaultBankDisplay;
+
     return tpl
-      .replace(/\{nama_pelanggan\}/g, customerName || '[Nama Pelanggan]')
-      .replace(/\{nominal_tagihan\}/g, invoiceAmount || '0')
-      .replace(/\{jumlah_galon\}/g, gallonsCount || '0')
-      .replace(/\{driver_armada\}/g, driverName || '[Driver & Armada]')
-      .replace(/\{nama_depo\}/g, depoName || 'JacS DepoHub')
-      .replace(/\{nomor_rekening\}/g, bankAccount || '[Nomor Rekening]');
+      .replace(/\{nama_pelanggan\}/g, resolvedCustomer)
+      .replace(/\{nominal_tagihan\}/g, resolvedAmount)
+      .replace(/\{jumlah_muatan\}/g, resolvedQty)
+      .replace(/\{jumlah_galon\}/g, resolvedQty)
+      .replace(/\{driver_armada\}/g, resolvedDriver)
+      .replace(/\{nama_depo\}/g, resolvedDepo)
+      .replace(/\{nomor_rekening\}/g, resolvedBank);
   };
 
   const messageText = renderMessageText(currentTemplate);
@@ -148,26 +159,26 @@ export const WhatsAppView: React.FC = () => {
     window.open(url, '_blank');
   };
 
-  // Quick preset loader for realistic testing
+  // Quick preset loader for realistic B2B testing
   const handleLoadSample = (sample: 'b2b' | 'retail' | 'agen') => {
     if (sample === 'b2b') {
       setCustomerName('Toko Kelontong Berkah (Ibu Siti)');
       setTargetPhone('6281298765432');
       setInvoiceAmount('875.000');
-      setGallonsCount('35');
+      setItemCount('35');
       setDriverName('Pak Agus (Carry Box D 8821 AB)');
     } else if (sample === 'agen') {
-      setCustomerName('Agen Air Minum Tirta Mandiri');
+      setCustomerName('Mitra Grosir Tirta Mandiri');
       setTargetPhone('6285712345678');
       setInvoiceAmount('2.950.000');
-      setGallonsCount('120');
+      setItemCount('120');
       setDriverName('Supriadi (GrandMax Pickup B 9012 KDA)');
     } else {
-      setCustomerName('Ibu Rahmawati (Perum Graha Indah)');
+      setCustomerName('Toko Serba Ada Sejahtera');
       setTargetPhone('6287890123456');
-      setInvoiceAmount('38.000');
-      setGallonsCount('2');
-      setDriverName('Rian (Motor Roda Tiga Viar)');
+      setInvoiceAmount('425.000');
+      setItemCount('12');
+      setDriverName('Rian (Armada Pengiriman Express)');
     }
   };
 
@@ -181,7 +192,7 @@ export const WhatsAppView: React.FC = () => {
           </div>
           <div>
             <h3 className="text-xs sm:text-sm font-extrabold text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2 leading-none">
-              <span>Integrasi Notifikasi WhatsApp ({depoName || 'JacS DepoHub'})</span>
+              <span>Integrasi Notifikasi WhatsApp ({depoName || defaultProfile.name})</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-700 font-bold border border-emerald-500/30">
                 Live Dynamic Template
               </span>
@@ -208,18 +219,18 @@ export const WhatsAppView: React.FC = () => {
 
       {/* 2 Column Layout - Scrollable & Fits Screen Height */}
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 overflow-hidden">
-        
+
         {/* Left Column: Template Editor & Parameters (7 Cols) */}
-        <div className="lg:col-span-7 glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200 flex flex-col justify-between overflow-y-auto scrollbar-thin shadow-sm gap-2.5">
-          
-          <div className="space-y-2.5">
+        <div className="lg:col-span-7 glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200 flex flex-col min-h-0 overflow-hidden shadow-sm gap-2">
+
+          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pr-1 space-y-2.5">
             {/* Template Selector Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-slate-800 [body.light-theme_&]:border-slate-200">
               <div className="flex items-center gap-1 text-xs font-bold text-white [body.light-theme_&]:text-slate-900">
                 <i className="fa-solid fa-file-pen text-cyan-400"></i>
                 <span>Pilih Jenis Template Pesan:</span>
               </div>
-              <div className="flex gap-1">
+              <div className="flex gap-1 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setTemplateType('tagihan')}
@@ -246,15 +257,15 @@ export const WhatsAppView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTemplateType('galon_kosong')}
+                  onClick={() => setTemplateType('tindak_lanjut')}
                   className={`py-1 px-2.5 rounded-lg font-bold text-xs border transition-all cursor-pointer flex items-center gap-1.5 ${
-                    templateType === 'galon_kosong'
+                    templateType === 'tindak_lanjut'
                       ? 'bg-purple-600 text-white font-extrabold border-purple-400 shadow-sm'
                       : 'bg-slate-900 [body.light-theme_&]:bg-slate-100 text-slate-400 [body.light-theme_&]:text-slate-600 border-slate-800 [body.light-theme_&]:border-slate-200 hover:text-white'
                   }`}
                 >
                   <i className="fa-solid fa-arrow-rotate-left text-[11px]"></i>
-                  <span>Tarik Galon Kosong</span>
+                  <span>Tindak Lanjut &amp; Retur</span>
                 </button>
               </div>
             </div>
@@ -305,7 +316,7 @@ export const WhatsAppView: React.FC = () => {
                     [templateType]: val,
                   }));
                 }}
-                rows={7}
+                rows={6}
                 placeholder="Ketik format template pesan WhatsApp di sini..."
                 className="w-full p-2.5 rounded-xl bg-slate-950 [body.light-theme_&]:bg-slate-50 border-2 border-slate-800 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-sans text-xs focus:outline-none focus:border-cyan-500 leading-relaxed transition-all shadow-inner scrollbar-thin"
               />
@@ -332,14 +343,14 @@ export const WhatsAppView: React.FC = () => {
                     onClick={() => handleLoadSample('agen')}
                     className="px-1.5 py-0.5 rounded bg-slate-800 [body.light-theme_&]:bg-slate-200 text-slate-300 [body.light-theme_&]:text-slate-800 hover:text-white cursor-pointer font-bold"
                   >
-                    Agen
+                    Grosir
                   </button>
                   <button
                     type="button"
                     onClick={() => handleLoadSample('retail')}
                     className="px-1.5 py-0.5 rounded bg-slate-800 [body.light-theme_&]:bg-slate-200 text-slate-300 [body.light-theme_&]:text-slate-800 hover:text-white cursor-pointer font-bold"
                   >
-                    Eceran
+                    Retail
                   </button>
                 </div>
               </div>
@@ -353,7 +364,7 @@ export const WhatsAppView: React.FC = () => {
                     type="text"
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="Pangkalan Berkah Sejahtera"
+                    placeholder="Toko Mitra Sejahtera"
                     className="w-full px-2.5 py-1 rounded-lg bg-slate-950 [body.light-theme_&]:bg-white border border-slate-800 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 text-xs focus:outline-none focus:border-cyan-400"
                   />
                 </div>
@@ -386,12 +397,12 @@ export const WhatsAppView: React.FC = () => {
 
                 <div>
                   <label className="block font-bold text-slate-300 [body.light-theme_&]:text-slate-700 text-[10.5px] mb-0.5">
-                    Jumlah Galon {'{jumlah_galon}'}
+                    Jumlah Muatan / Paket {'{jumlah_muatan}'}
                   </label>
                   <input
                     type="text"
-                    value={gallonsCount}
-                    onChange={(e) => setGallonsCount(e.target.value)}
+                    value={itemCount}
+                    onChange={(e) => setItemCount(e.target.value)}
                     placeholder="45"
                     className="w-full px-2.5 py-1 rounded-lg bg-slate-950 [body.light-theme_&]:bg-white border border-slate-800 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 font-mono text-xs focus:outline-none focus:border-cyan-400"
                   />
@@ -399,7 +410,7 @@ export const WhatsAppView: React.FC = () => {
 
                 <div>
                   <label className="block font-bold text-slate-300 [body.light-theme_&]:text-slate-700 text-[10.5px] mb-0.5">
-                    Driver & Armada {'{driver_armada}'}
+                    Driver &amp; Armada {'{driver_armada}'}
                   </label>
                   <input
                     type="text"
@@ -412,13 +423,13 @@ export const WhatsAppView: React.FC = () => {
 
                 <div>
                   <label className="block font-bold text-slate-300 [body.light-theme_&]:text-slate-700 text-[10.5px] mb-0.5">
-                    Nama Depo {'{nama_depo}'}
+                    Nama Perusahaan {'{nama_depo}'}
                   </label>
                   <input
                     type="text"
                     value={depoName}
                     onChange={(e) => setDepoName(e.target.value)}
-                    placeholder="JacS DepoHub"
+                    placeholder="PT CAKRAWALA HALILINTAR"
                     className="w-full px-2.5 py-1 rounded-lg bg-slate-950 [body.light-theme_&]:bg-white border border-slate-800 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 text-xs focus:outline-none focus:border-cyan-400 font-medium"
                   />
                 </div>
@@ -431,7 +442,7 @@ export const WhatsAppView: React.FC = () => {
                     type="text"
                     value={bankAccount}
                     onChange={(e) => setBankAccount(e.target.value)}
-                    placeholder="BCA 8830-1928-11"
+                    placeholder={defaultBankDisplay}
                     className="w-full px-2.5 py-1 rounded-lg bg-slate-950 [body.light-theme_&]:bg-white border border-slate-800 [body.light-theme_&]:border-slate-300 text-white [body.light-theme_&]:text-slate-900 text-xs focus:outline-none focus:border-cyan-400 font-mono"
                   />
                 </div>
@@ -439,7 +450,7 @@ export const WhatsAppView: React.FC = () => {
             </div>
           </div>
 
-          {/* Action Buttons for Template Customization */}
+          {/* Action Buttons for Template Customization - Always Pinned at Bottom */}
           <div className="flex items-center gap-2 pt-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200 shrink-0">
             <button
               type="button"
@@ -464,7 +475,7 @@ export const WhatsAppView: React.FC = () => {
 
         {/* Right Column: Live WhatsApp Preview (5 Cols) */}
         <div className="lg:col-span-5 glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200 flex flex-col justify-between overflow-hidden shadow-sm">
-          
+
           <div className="flex-1 min-h-0 flex flex-col">
             {/* Header Pratinjau */}
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 [body.light-theme_&]:border-slate-200 shrink-0">
@@ -483,7 +494,7 @@ export const WhatsAppView: React.FC = () => {
               </div>
 
               <span className="text-[10px] font-mono text-emerald-400 [body.light-theme_&]:text-emerald-700 font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                To: {targetPhone}
+                To: {targetPhone.trim() || '-'}
               </span>
             </div>
 

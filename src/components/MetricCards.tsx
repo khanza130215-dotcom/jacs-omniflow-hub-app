@@ -183,8 +183,15 @@ export const MetricCards: React.FC<MetricCardsProps> = ({
     }
   };
 
+  const gridColsClass =
+    cards.length <= 4
+      ? 'grid-cols-2 md:grid-cols-4'
+      : cards.length === 5
+      ? 'grid-cols-2 md:grid-cols-3 xl:grid-cols-5'
+      : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6';
+
   return (
-    <div id="dashboard-metric-cards" className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
+    <div id="dashboard-metric-cards" className={`grid ${gridColsClass} gap-2`}>
       {cards.map((card) => {
         const isActive = activeCardId === card.id;
         const styles = getCardStyles(card.colorType, isActive);
@@ -202,7 +209,7 @@ export const MetricCards: React.FC<MetricCardsProps> = ({
               }
             }}
             style={styles.glowStyle}
-            className={`p-2.5 rounded-xl backdrop-blur-md cursor-pointer transition-all duration-200 select-none flex flex-col justify-between relative overflow-hidden min-h-[105px] ${styles.containerClass}`}
+            className={`p-2.5 rounded-xl backdrop-blur-md cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] select-none flex flex-col justify-between relative overflow-hidden min-h-[105px] ${styles.containerClass}`}
           >
             {/* Top Indicator / Title & Icon & Active Badge */}
             <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 mb-1">

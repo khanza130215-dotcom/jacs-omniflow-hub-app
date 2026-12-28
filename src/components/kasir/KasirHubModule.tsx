@@ -298,8 +298,9 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
   const [orderCart, setOrderCart] = useState<Array<{ product: ProductMasterItem; qty: number; unit: string; price: number }>>([]);
   const [orderSearch, setOrderSearch] = useState('');
   const [orderCategory, setOrderCategory] = useState('Semua');
-  const [orderPayment, setOrderPayment] = useState<'Tunai' | 'Transfer/QRIS' | 'Bayar Tempo'>('Tunai');
+  const [orderPayment, setOrderPayment] = useState<'Tunai' | 'Transfer Bank' | 'Bilyet Giro Mundur' | 'QRIS / QR Code'>('Tunai');
   const [orderNote, setOrderNote] = useState('');
+  const orderSearchInputRef = useRef<HTMLInputElement>(null);
 
   const handleAddOrderBarangProduct = (product: ProductMasterItem) => {
     const existing = orderCart.find((i) => i.product.id === product.id);
@@ -372,7 +373,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
         totalGalon: totalQty,
         totalKoli: totalQty,
         totalAmount,
-        paymentStatus: orderPayment === 'Bayar Tempo' ? 'Tempo / Hutang' : 'Belum Lunas',
+        paymentStatus: 'Belum Lunas',
         paymentMethod: orderPayment,
         deliveryStatus: 'PO Toko Terverifikasi',
         status: 'PO Toko Terverifikasi',
@@ -381,7 +382,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
         vehicleId: standbyArmada?.id,
         vehiclePlate: standbyArmada?.plateNumber,
         time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
-        orderNotes: orderNote || '[PO Toko Terverifikasi] Input dari Kasir Hub',
+        orderNotes: orderNote || '[PO Toko Terverifikasi] Input dari AR & Penagihan B2B',
       };
 
       dispatch({ type: 'ADD_DELIVERY_NOTE', payload: newOrder });
@@ -465,13 +466,13 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('kasir')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer shrink-0 ${
               activeTab === 'kasir'
                 ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/30 text-violet-300 border border-violet-500/60 shadow-[0_0_16px_rgba(139,92,246,0.5)] font-black'
                 : 'text-slate-400 hover:text-violet-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <Receipt className="w-3.5 h-3.5 text-violet-400" />
+            <Receipt className="w-3.5 h-3.5 text-violet-400 transition-transform duration-200 group-hover:scale-110" />
             <span>{OMNIFLOW_FEATURE_FLAGS.enablePOS ? 'Kasir POS & Faktur' : 'AR & Pelunasan Faktur'}</span>
             <span
               className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full border ${
@@ -482,36 +483,48 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
             >
               {isUnlocked ? 'Terbuka' : 'PIN'}
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-violet-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'kasir' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
 
           {/* Tab 2: + Order Barang (PO / Direct) */}
           <button
             type="button"
             onClick={() => setActiveTab('order_barang')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer shrink-0 ${
               activeTab === 'order_barang'
                 ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/30 text-violet-300 border border-violet-500/60 shadow-[0_0_16px_rgba(139,92,246,0.5)] font-black'
                 : 'text-slate-400 hover:text-violet-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <ShoppingCart className="w-3.5 h-3.5 text-violet-400" />
+            <ShoppingCart className="w-3.5 h-3.5 text-violet-400 transition-transform duration-200 group-hover:scale-110" />
             <span>+ Buat SO / Direct Order</span>
             <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
               B2B
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-violet-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'order_barang' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
 
           {/* Tab 3: Retur & Credit Note */}
           <button
             type="button"
             onClick={() => setActiveTab('retur_cn')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer shrink-0 ${
               activeTab === 'retur_cn'
                 ? 'bg-gradient-to-r from-cyan-600/30 to-emerald-600/30 text-cyan-200 border border-cyan-500/60 shadow-[0_0_16px_rgba(6,182,212,0.45)] font-black'
                 : 'text-slate-400 hover:text-cyan-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
+            <RotateCcw className="w-3.5 h-3.5 text-cyan-400 transition-transform duration-200 group-hover:scale-110" />
             <span>Retur &amp; Credit Note</span>
             <span
               className={`text-[9px] font-mono px-1.5 py-0.2 rounded-full border ${
@@ -522,46 +535,65 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
             >
               {creditNotes.length}
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-cyan-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'retur_cn' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
 
           {/* Tab 4: Pengingat WA & Tagihan */}
           <button
             type="button"
             onClick={() => setActiveTab('whatsapp')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer shrink-0 ${
               activeTab === 'whatsapp'
                 ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/30 text-violet-300 border border-violet-500/60 shadow-[0_0_16px_rgba(139,92,246,0.5)] font-black'
                 : 'text-slate-400 hover:text-violet-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <MessageSquare className="w-3.5 h-3.5 text-violet-400" />
+            <MessageSquare className="w-3.5 h-3.5 text-violet-400 transition-transform duration-200 group-hover:scale-110" />
             <span>Pengingat WA &amp; Tagihan</span>
             <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 text-violet-300 border border-slate-700">
               Bot
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-violet-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'whatsapp' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
 
           {/* Tab 5: Faktur Pajak & e-Faktur */}
           <button
             type="button"
             onClick={() => setActiveTab('efaktur')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+            className={`group relative px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ease-out active:scale-95 flex items-center gap-2 cursor-pointer shrink-0 ${
               activeTab === 'efaktur'
                 ? 'bg-gradient-to-r from-violet-600/30 to-purple-600/30 text-violet-300 border border-violet-500/60 shadow-[0_0_16px_rgba(139,92,246,0.5)] font-black'
                 : 'text-slate-400 hover:text-violet-200 hover:bg-slate-800/60 border border-transparent'
             }`}
           >
-            <FileText className="w-3.5 h-3.5 text-violet-400" />
+            <FileText className="w-3.5 h-3.5 text-violet-400 transition-transform duration-200 group-hover:scale-110" />
             <span>Faktur Pajak &amp; e-Faktur</span>
             <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
               PPN 11%
             </span>
+            <span
+              aria-hidden="true"
+              className={`absolute bottom-0.5 left-2.5 right-2.5 h-0.5 rounded-full bg-violet-400 transition-all duration-200 ease-out origin-center ${
+                activeTab === 'efaktur' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-40 group-hover:scale-x-75'
+              }`}
+            />
           </button>
         </div>
       </div>
 
       {/* TAB CONTENT AREA */}
       <div className="flex-1 min-h-0 overflow-hidden rounded-2xl">
+        <div key={activeTab} className="h-full animate-in fade-in slide-in-from-bottom-2 duration-200">
         {activeTab === 'kasir' && (
           !isUnlocked ? (
             <div className="h-full flex flex-col items-center justify-center p-6 text-center animate-fadeIn bg-slate-900/60 backdrop-blur-xl rounded-2xl border border-violet-500/30 shadow-2xl">
@@ -588,9 +620,6 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                   <span>Buka Akses AR &amp; Penagihan</span>
                 </button>
               )}
-              <p className="text-[10px] text-slate-500 mt-3 font-mono">
-                Default PIN Otorisasi: 5555
-              </p>
             </div>
           ) : !OMNIFLOW_FEATURE_FLAGS.enablePOS && !useFullPosTable ? (
             <div className="h-full">
@@ -689,7 +718,18 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-                  <label className="text-xs font-bold text-slate-300 block">Pilih Toko / Pelanggan:</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-300 block">Pilih Toko / Mitra B2B:</label>
+                    {customers.length === 0 && onNavigateTab && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTab('master-data')}
+                        className="text-[10.5px] font-bold text-cyan-400 hover:text-cyan-300 hover:underline cursor-pointer"
+                      >
+                        + Daftar Mitra di Master Data →
+                      </button>
+                    )}
+                  </div>
                   <select
                     value={orderCustomer ? orderCustomer.id : ''}
                     onChange={(e) => {
@@ -698,19 +738,29 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                     }}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-xs text-white font-medium focus:outline-none focus:border-violet-500"
                   >
-                    <option value="">-- Pilih Toko Mitra / Pelanggan --</option>
+                    <option value="">
+                      {customers.length === 0
+                        ? '-- Belum ada mitra terdaftar --'
+                        : '-- Pilih Toko Mitra / Pelanggan B2B --'}
+                    </option>
                     {customers.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} ({c.type} - {c.phone})
                       </option>
                     ))}
                   </select>
+                  {customers.length === 0 && (
+                    <p className="text-[10.5px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+                      Belum ada mitra terdaftar. Tambahkan mitra terlebih dahulu melalui menu Master Data / Pelanggan.
+                    </p>
+                  )}
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
+                      ref={orderSearchInputRef}
                       type="text"
                       placeholder="Cari SKU atau nama produk..."
                       value={orderSearch}
@@ -765,7 +815,20 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                 <div className="space-y-2.5">
                   <span className="text-xs font-bold text-slate-300 block">Keranjang Order Barang ({orderCart.length} Item):</span>
                   {orderCart.length === 0 ? (
-                    <div className="text-center py-8 text-slate-500 text-xs">Keranjang kosong. Tambahkan produk di sebelah kiri.</div>
+                    <div className="text-center py-8 text-slate-400 text-xs space-y-2.5">
+                      <div>Keranjang kosong. Tambahkan produk dari daftar SKU di sebelah kiri.</div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          orderSearchInputRef.current?.focus();
+                          orderSearchInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-black text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Tambah SKU</span>
+                      </button>
+                    </div>
                   ) : (
                     <div className="space-y-2 max-h-48 overflow-y-auto">
                       {orderCart.map((item) => (
@@ -786,9 +849,9 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                   )}
 
                   <div className="space-y-1.5 pt-2 border-t border-slate-800">
-                    <span className="text-[11px] font-bold text-slate-300 block">Metode Pembayaran:</span>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(['Tunai', 'Transfer/QRIS', 'Bayar Tempo'] as const).map((m) => (
+                    <span className="text-[11px] font-bold text-slate-300 block">Metode Pembayaran B2B:</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {(['Tunai', 'Transfer Bank', 'Bilyet Giro Mundur', 'QRIS / QR Code'] as const).map((m) => (
                         <button
                           key={m}
                           type="button"
@@ -796,7 +859,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                           className={`py-1.5 px-2 rounded-xl text-[10.5px] font-bold border transition-all cursor-pointer text-center ${
                             orderPayment === m
                               ? 'bg-violet-600 text-white border-violet-400 shadow-sm'
-                              : 'bg-slate-900 text-slate-400 border-slate-800'
+                              : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
                           }`}
                         >
                           {m}
@@ -807,7 +870,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
 
                   <input
                     type="text"
-                    placeholder="Catatan order kasir (opsional)..."
+                    placeholder="Catatan order B2B / pengiriman (opsional)..."
                     value={orderNote}
                     onChange={(e) => setOrderNote(e.target.value)}
                     className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2 text-xs text-white focus:outline-none focus:border-violet-500"
@@ -885,7 +948,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                       placeholder="Cari CN, Retur, Faktur, Outlet..."
                       value={cnSearch}
                       onChange={(e) => setCnSearch(e.target.value)}
-                      className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                      className="w-64 sm:w-72 pl-8 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
                     />
                   </div>
                   <button
@@ -929,7 +992,9 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
               <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1">
                 {filteredCn.length === 0 ? (
                   <div className="p-8 text-center rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-400">
-                    Belum ada catatan Sales Return / Credit Note yang cocok.
+                    {creditNotes.length === 0
+                      ? 'Belum ada catatan Sales Return / Credit Note.'
+                      : 'Tidak ada catatan Sales Return / Credit Note yang cocok dengan pencarian.'}
                   </div>
                 ) : (
                   filteredCn.map((cn) => {
@@ -1071,6 +1136,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
               </div>
               <button
                 type="button"
+                disabled={effectiveInvoices.length === 0}
                 onClick={() => {
                   try {
                     const headers = ['FK', 'KD_JENIS_TRANSAKSI', 'FG_PENGGANTI', 'NOMOR_FAKTUR', 'TANGGAL_FAKTUR', 'NPWP', 'NAMA_PEMBELI', 'ALAMAT', 'DPP', 'PPN', 'STATUS'];
@@ -1109,7 +1175,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                     showLocalToast('⚠️ Gagal mengekspor CSV e-Faktur.');
                   }
                 }}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-black text-xs shadow-[0_0_15px_rgba(139,92,246,0.4)] cursor-pointer transition flex items-center gap-2"
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-black text-xs shadow-[0_0_15px_rgba(139,92,246,0.4)] cursor-pointer transition flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <FileText className="w-4 h-4" />
                 <span>Export CSV e-Faktur</span>
@@ -1201,6 +1267,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {/* Modal Ajukan Retur Penjualan → Wajib Masuk QUARANTINE_WH */}
@@ -1230,12 +1297,12 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <form
               onSubmit={(e) => void handleSubmitReturnToQuarantine(e)}
-              className="w-full max-w-lg bg-slate-900 border-2 border-cyan-500/70 rounded-2xl shadow-2xl overflow-hidden text-slate-100"
+              className="relative w-full max-w-lg max-h-[88vh] flex flex-col bg-slate-900 border-2 border-cyan-500/70 rounded-xl shadow-2xl overflow-hidden my-auto text-slate-100"
             >
-              <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
+              <div className="shrink-0 px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-black text-white flex items-center gap-2">
                     <RotateCcw className="w-4 h-4 text-cyan-400" />
@@ -1254,7 +1321,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                 </button>
               </div>
 
-              <div className="p-5 space-y-3 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs">
                 <div>
                   <label className="text-[11px] font-bold text-slate-300 block mb-1">
                     Pilih Faktur Asal (🔒 Immutable): *
@@ -1336,7 +1403,7 @@ export const KasirHubModule: React.FC<KasirHubModuleProps> = ({
                 </div>
               </div>
 
-              <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
+              <div className="shrink-0 px-5 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowReturnIntakeModal(false)}

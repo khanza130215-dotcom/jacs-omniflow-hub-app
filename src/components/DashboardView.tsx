@@ -1,9 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { MetricCardData, OrderItem, GallonStock, ProductMasterItem, ReceivableItem, KasirTransaction } from '../types';
 import { MetricCards } from './MetricCards';
 import { useLanguage } from '../utils/i18n';
 import { useOmniFlow } from '../context/OmniFlowContext';
 import { calculateStockWarning, generateMarqueeWarningText } from '../utils/stockWarning';
+import { UserRole, isMenuAllowed } from '../utils/rbac';
 import {
   Droplets,
   Box,
@@ -45,6 +46,7 @@ interface DashboardViewProps {
   inboundDropsCount?: number;
   receivables?: ReceivableItem[];
   kasirTransactions?: KasirTransaction[];
+  currentRole?: UserRole;
 }
 
 type MetricKey = 'galon' | 'dus' | 'karyawan' | 'omzet' | 'bongkar' | 'pengiriman';
@@ -68,10 +70,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   inboundDropsCount = 4,
   receivables = [],
   kasirTransactions = [],
+  currentRole = 'CASHIER',
 }) => {
   const { t } = useLanguage();
   const { state } = useOmniFlow();
-  const [dashboardMode, setDashboardMode] = useState<'executive' | 'cockpit'>('executive');
+
+  // RBAC Capability Flags per Active Role
+  const canViewExecutiveRadar =
+    currentRole === 'MANAGER' ||
+    currentRole === 'OWNER' ||
+    currentRole === 'SUPER_ADMIN' ||
+    currentRole === 'DEVELOPER';
+  const isSalesRole = currentRole === 'KANVASER' || currentRole === 'CASHIER';
+  const canViewOmzetFilter = canViewExecutiveRadar || currentRole === 'FINANCE' || isSalesRole;
+  const canViewOmzetAndCashflow = canViewExecutiveRadar || currentRole === 'FINANCE';
+  const canViewPayrollOrCommission = canViewExecutiveRadar || currentRole === 'FINANCE' || currentRole === 'HRD';
+
+  const [dashboardMode, setDashboardMode] = useState<'executive' | 'cockpit'>(() =>
+    canViewExecutiveRadar ? 'executive' : 'cockpit'
+  );
+
+  useEffect(() => {
+    if (!canViewExecutiveRadar && dashboardMode !== 'cockpit') {
+      setDashboardMode('cockpit');
+    }
+  }, [canViewExecutiveRadar, dashboardMode]);
 
   // Dynamic E-Warning Telemetry & Marquee Data
   const allProducts = products && products.length > 0 ? products : state.products;
@@ -297,15 +320,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return card;
   });
 
+  const visibleMetrics = useMemo(
+    () => (canViewOmzetAndCashflow ? dynamicMetrics : dynamicMetrics.filter((card) => card.id !== 'omzet')),
+    [canViewOmzetAndCashflow, dynamicMetrics]
+  );
+
   // 1. Interactive Metric Selector State (6 KPI Cards -> 6 Dedicated Charts)
   const [activeMetric, setActiveMetric] = useState<MetricKey>(() => {
-    if (['galon', 'dus', 'karyawan', 'omzet', 'bongkar', 'pengiriman'].includes(activeCardId as any)) {
+    if (
+      ['galon', 'dus', 'karyawan', 'omzet', 'bongkar', 'pengiriman'].includes(activeCardId as any) &&
+      (activeCardId !== 'omzet' || canViewOmzetAndCashflow)
+    ) {
       return activeCardId as MetricKey;
     }
     return 'galon';
   });
 
+  useEffect(() => {
+    if (!canViewOmzetAndCashflow && activeMetric === 'omzet') {
+      setActiveMetric('galon');
+      onSelectCard('galon');
+    }
+  }, [canViewOmzetAndCashflow, activeMetric, onSelectCard]);
+
   const handleSelectMetric = (id: string) => {
+    if (id === 'omzet' && !canViewOmzetAndCashflow) {
+      return;
+    }
     if (['galon', 'dus', 'karyawan', 'omzet', 'bongkar', 'pengiriman'].includes(id as any)) {
       setActiveMetric(id as MetricKey);
     }
@@ -407,28 +448,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* 1. TOPBAR COCKPIT TELEMETRY BANNER (VIEW-ONLY MONITORING SUB-HEADER) */}
       <div className="flex flex-wrap items-center justify-end gap-2 px-1 shrink-0">
         <div className="flex items-center gap-2">
-          {/* Mode Switcher: [⚡ Radar Eksekutif (5-Role)] | [📊 Cockpit Operasional] */}
-          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-slate-900/90 border border-slate-700/80 shrink-0">
-            <button
-              type="button"
-              onClick={() => setDashboardMode('executive')}
-              className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center gap-1.5 ${
-                dashboardMode === 'executive'
-                  ? 'bg-gradient-to-r from-amber-500/20 via-cyan-500/20 to-purple-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.35)]'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden sm:inline">Radar Eksekutif (5-Role)</span>
-              <span className="sm:hidden">Eksekutif</span>
-            </button>
+          {/* Mode Switcher: [⚡ Radar Eksekutif (5-Role)] (Khusus Manager/Superadmin) | [📊 Cockpit Operasional] */}
+          <div className="flex items-center gap-1 p-0.5 [body.light-theme_&]:p-1 rounded-xl [body.light-theme_&]:rounded-full bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 shrink-0 shadow-xs">
+            {canViewExecutiveRadar && (
+              <button
+                type="button"
+                onClick={() => setDashboardMode('executive')}
+                className={`px-3 py-1.5 rounded-lg [body.light-theme_&]:rounded-full text-[10px] sm:text-xs font-bold transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1.5 ${
+                  dashboardMode === 'executive'
+                    ? 'bg-slate-900 text-white [body.light-theme_&]:font-semibold light-pill-slate dark:bg-gradient-to-r dark:from-amber-500/20 dark:via-cyan-500/20 dark:to-purple-500/20 dark:text-cyan-300 border border-slate-900 dark:border-cyan-500/50 shadow-sm dark:shadow-[0_0_12px_rgba(6,182,212,0.35)]'
+                    : '[body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:bg-slate-200 [body.light-theme_&]:hover:text-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span className="hidden sm:inline">Radar Eksekutif (5-Role)</span>
+                <span className="sm:hidden">Eksekutif</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setDashboardMode('cockpit')}
-              className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center gap-1.5 ${
-                dashboardMode === 'cockpit'
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.35)]'
-                  : 'text-slate-400 hover:text-slate-200'
+              className={`px-3 py-1.5 rounded-lg [body.light-theme_&]:rounded-full text-[10px] sm:text-xs font-bold transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1.5 ${
+                dashboardMode === 'cockpit' || !canViewExecutiveRadar
+                  ? 'bg-slate-900 text-white [body.light-theme_&]:font-semibold light-pill-slate dark:bg-cyan-500/20 dark:text-cyan-300 border border-slate-900 dark:border-cyan-500/50 shadow-sm dark:shadow-[0_0_12px_rgba(6,182,212,0.35)]'
+                  : '[body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:bg-slate-200 [body.light-theme_&]:hover:text-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 border border-transparent'
               }`}
             >
               <Gauge className="w-3.5 h-3.5" />
@@ -438,48 +481,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {/* Status Penyelarasan: PEMANTAUAN AKTIF DEPO · 07:00 - 17:00 WITA */}
-          <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-900/90 [body.light-theme_&]:bg-emerald-50 border border-slate-700/80 [body.light-theme_&]:border-emerald-300 backdrop-blur-md shadow-sm shrink-0">
+          <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 [body.light-theme_&]:bg-emerald-600 border border-slate-700/80 [body.light-theme_&]:border-emerald-600 backdrop-blur-md shadow-sm shrink-0 light-pill-emerald">
             <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 [body.light-theme_&]:bg-white/80 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 [body.light-theme_&]:bg-white"></span>
             </span>
-            <span className="text-[10px] font-mono font-bold text-emerald-400 [body.light-theme_&]:text-emerald-800 tracking-wider">
+            <span className="text-[10px] font-mono font-bold text-emerald-400 [body.light-theme_&]:text-white tracking-wider">
               ● {t('live_monitoring', 'PEMANTAUAN AKTIF DEPO')}
             </span>
-            <span className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 font-mono">
+            <span className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-white/90 light-pill-sub font-mono">
               · 07:00 - 17:00 WITA
             </span>
           </div>
         </div>
       </div>
 
-      {dashboardMode === 'executive' ? (
-        <ExecutiveDashboardView
-          orders={orders}
-          gallonCirculation={gallonCirculation}
-          products={allProducts}
-          kasirTransactions={kasirTransactions}
-          receivables={receivables}
-          onNavigateTab={onNavigateTab}
-          onOpenOrderModal={onOpenOrderModal}
-          onOpenSettlement={onOpenSettlement}
-        />
+      {canViewExecutiveRadar && dashboardMode === 'executive' ? (
+        <div key="executive" className="animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <ExecutiveDashboardView
+            orders={orders}
+            gallonCirculation={gallonCirculation}
+            products={allProducts}
+            kasirTransactions={kasirTransactions}
+            receivables={receivables}
+            onNavigateTab={onNavigateTab}
+            onOpenOrderModal={onOpenOrderModal}
+            onOpenSettlement={onOpenSettlement}
+          />
+        </div>
       ) : (
         <>
 
       {/* 1.5 CYBER-WARNING TELEMETRY ALERT BAR (RUNNING TEXT MARQUEE BERSIH & TERPADU) */}
       <div
-        className="shrink-0 rounded-xl p-2 sm:p-2.5 px-3.5 bg-slate-900/80 [body.light-theme_&]:bg-white/95 border border-slate-700/60 [body.light-theme_&]:border-slate-300 backdrop-blur-md flex items-center gap-3 overflow-hidden shadow-sm mx-1 sm:mx-0"
+        className="shrink-0 rounded-xl [body.light-theme_&]:rounded-full p-2 sm:p-2.5 px-3.5 bg-slate-900/80 [body.light-theme_&]:bg-white border border-slate-700/60 [body.light-theme_&]:border-slate-200 backdrop-blur-md flex items-center gap-3 overflow-hidden shadow-sm mx-1 sm:mx-0"
       >
         {/* LEFT: Aksen Icon & Label Statis E-WARNING / TELEMETRI */}
         <div className="flex items-center gap-2 shrink-0">
           <div
-            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+            className={`w-7 h-7 rounded-lg [body.light-theme_&]:rounded-full flex items-center justify-center shrink-0 ${
               marqueeData.hasCriticalAlerts
-                ? 'bg-rose-500/20 border border-rose-500/50 text-rose-400 [body.light-theme_&]:bg-rose-100 [body.light-theme_&]:text-rose-700 [body.light-theme_&]:border-rose-400'
+                ? 'bg-rose-500/20 border border-rose-500/50 text-rose-400 [body.light-theme_&]:bg-rose-50 [body.light-theme_&]:text-rose-600 [body.light-theme_&]:border-rose-300'
                 : pendingStoreSubmissionsCount > 0
-                ? 'bg-amber-500/20 border border-amber-500/50 text-amber-400 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-800 [body.light-theme_&]:border-amber-400'
-                : 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-400 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-400'
+                ? 'bg-amber-500/20 border border-amber-500/50 text-amber-400 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:text-amber-600 [body.light-theme_&]:border-amber-300'
+                : 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-400 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-600 [body.light-theme_&]:border-emerald-300'
             }`}
           >
             {marqueeData.hasCriticalAlerts ? (
@@ -487,16 +532,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             ) : pendingStoreSubmissionsCount > 0 ? (
               <span className="text-xs">🔔</span>
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 [body.light-theme_&]:text-emerald-700" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 [body.light-theme_&]:text-emerald-600" />
             )}
           </div>
           <span
-            className={`text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded shrink-0 ${
+            className={`text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider px-2 [body.light-theme_&]:px-3 py-0.5 [body.light-theme_&]:py-1 rounded [body.light-theme_&]:rounded-full shrink-0 shadow-xs ${
               marqueeData.hasCriticalAlerts
-                ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40 [body.light-theme_&]:bg-rose-100 [body.light-theme_&]:text-rose-800 [body.light-theme_&]:border-rose-300'
+                ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40 [body.light-theme_&]:bg-rose-600 [body.light-theme_&]:text-white [body.light-theme_&]:border-rose-600 light-pill-rose'
                 : pendingStoreSubmissionsCount > 0
-                ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-800 [body.light-theme_&]:border-amber-300'
-                : 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-300'
+                ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40 [body.light-theme_&]:bg-amber-600 [body.light-theme_&]:text-white [body.light-theme_&]:border-amber-600 light-pill-amber'
+                : 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 [body.light-theme_&]:bg-emerald-600 [body.light-theme_&]:text-white [body.light-theme_&]:border-emerald-600 light-pill-emerald'
             }`}
           >
             {marqueeData.hasCriticalAlerts ? 'E-WARNING STOK' : pendingStoreSubmissionsCount > 0 ? 'INFO & TELEMETRI' : 'TELEMETRI STOK'}
@@ -562,51 +607,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* 1.8 TOGGLE PEMILAH OMZET MULTI-PRODUCT DISTRIBUTOR */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 [body.light-theme_&]:bg-white border border-slate-700/80 [body.light-theme_&]:border-slate-300 shadow-sm">
-        <div className="flex items-center gap-2">
-          <DollarSign className="w-4 h-4 text-amber-400" />
-          <span className="text-xs font-black text-white [body.light-theme_&]:text-slate-900 uppercase tracking-wide">
-            Pemilah Omzet Distributor Hub:
-          </span>
-          <span className="text-[10px] font-mono text-amber-400 [body.light-theme_&]:text-amber-800 font-bold px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30">
-            Aktif: Rp {currentSelectedOmzet.toLocaleString('id-ID')}
-          </span>
-        </div>
+      {/* 1.8 TOGGLE PEMILAH OMZET MULTI-PRODUCT DISTRIBUTOR (Manager, Superadmin, Finance, Sales) */}
+      {canViewOmzetFilter && (
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 [body.light-theme_&]:bg-white border border-slate-700/80 [body.light-theme_&]:border-slate-300 shadow-sm">
+          <div className="flex items-center gap-2">
+            <DollarSign className="w-4 h-4 text-amber-400" />
+            <span className="text-xs font-black text-white [body.light-theme_&]:text-slate-900 uppercase tracking-wide">
+              Pemilah Omzet Distributor Hub:
+            </span>
+            <span className="text-[10px] font-mono text-amber-400 [body.light-theme_&]:text-amber-800 font-bold px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30">
+              Aktif: Rp {currentSelectedOmzet.toLocaleString('id-ID')}
+            </span>
+          </div>
 
-        <div className="flex items-center gap-1 bg-slate-950/80 [body.light-theme_&]:bg-slate-100 p-0.5 rounded-lg border border-slate-800 [body.light-theme_&]:border-slate-300 text-xs font-bold overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setOmzetSegmentFilter('SEMUA')}
-            className={`px-3 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-              omzetSegmentFilter === 'SEMUA'
-                ? 'bg-amber-500 text-slate-950 font-black shadow-[0_0_12px_rgba(245,158,11,0.4)]'
-                : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
-            }`}
-          >
-            [Semua]
-          </button>
-          {availableCategories.map((cat) => (
+          <div className="flex items-center gap-1 bg-slate-950/80 [body.light-theme_&]:bg-slate-100 p-0.5 rounded-lg border border-slate-800 [body.light-theme_&]:border-slate-300 text-xs font-bold overflow-x-auto">
             <button
-              key={cat}
               type="button"
-              onClick={() => setOmzetSegmentFilter(cat)}
-              className={`px-3 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap uppercase ${
-                omzetSegmentFilter === cat
+              onClick={() => setOmzetSegmentFilter('SEMUA')}
+              className={`px-3 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
+                omzetSegmentFilter === 'SEMUA'
                   ? 'bg-amber-500 text-slate-950 font-black shadow-[0_0_12px_rgba(245,158,11,0.4)]'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
               }`}
             >
-              [{cat.replace(/_/g, ' ')}]
+              [Semua]
             </button>
-          ))}
+            {availableCategories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setOmzetSegmentFilter(cat)}
+                className={`px-3 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap uppercase ${
+                  omzetSegmentFilter === cat
+                    ? 'bg-amber-500 text-slate-950 font-black shadow-[0_0_12px_rgba(245,158,11,0.4)]'
+                    : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
+                }`}
+              >
+                [{cat.replace(/_/g, ' ')}]
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* 2. 6 INTERACTIVE KPI METRIC CARDS (TOP SELECTORS) */}
+      {/* 2. INTERACTIVE KPI METRIC CARDS (TOP SELECTORS) */}
       <section className="shrink-0">
         <MetricCards
-          cards={dynamicMetrics}
+          cards={visibleMetrics}
           activeCardId={activeMetric}
           onSelectCard={handleSelectMetric}
         />
@@ -852,13 +899,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {/* Bottom Quick Switch Note */}
               <div className="pt-2 border-t border-slate-800/80 [body.light-theme_&]:border-slate-100 flex items-center justify-between text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 shrink-0">
                 <span>Status alokasi stok real-time lintas kategori SKU aktif</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('sirkulasi-galon')}
-                  className="text-cyan-400 [body.light-theme_&]:text-sky-800 font-bold hover:underline cursor-pointer flex items-center gap-1"
-                >
-                  Buka Detail Pergerakan Stok <ArrowUpRight className="w-3 h-3" />
-                </button>
+                {isMenuAllowed('sirkulasi-galon', currentRole) && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('sirkulasi-galon')}
+                    className="text-cyan-400 [body.light-theme_&]:text-sky-800 font-bold hover:underline cursor-pointer flex items-center gap-1"
+                  >
+                    Buka Detail Pergerakan Stok <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -875,53 +924,97 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               <div className="flex-1 py-2.5 space-y-2.5 overflow-y-auto">
-                <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Siap Jual</div>
-                    <div className="text-base font-mono font-bold text-white [body.light-theme_&]:text-slate-900">
-                      {grandTotalDepoAsset.toLocaleString('id-ID')} Unit
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 [body.light-theme_&]:bg-emerald-100/80 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-300">
-                    100% Tercatat
-                  </span>
-                </div>
+                {(() => {
+                  const totalStockBasis = grandTotalDepoAsset;
+                  const readySellPct = totalStockBasis > 0 ? Math.min(100, Math.max(0, (grandTotalDepoAsset / totalStockBasis) * 100)) : 0;
+                  const bookedSoPct = totalStockBasis > 0 ? Math.min(100, Math.max(0, (totalStores / totalStockBasis) * 100)) : 0;
+                  const returnQuarantinePct = totalStockBasis > 0 ? Math.min(100, Math.max(0, (totalLoaned / totalStockBasis) * 100)) : 0;
+                  const damagedBarPct = totalStockBasis > 0 ? Math.min(100, Math.max(0, damagedPct)) : 0;
 
-                <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Dipesan (Booked SO)</div>
-                    <div className="text-sm font-mono font-bold text-cyan-400 [body.light-theme_&]:text-sky-800">
-                      {totalStores.toLocaleString('id-ID')} Unit
-                    </div>
-                  </div>
-                  <span className="text-[9px] font-mono font-bold text-slate-400 bg-slate-800/40 px-1.5 py-0.5 rounded border border-slate-700/50 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:border-slate-300">
-                    {activeStoresCount} SO
-                  </span>
-                </div>
+                  return (
+                    <>
+                      <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex flex-col">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Siap Jual</div>
+                            <div className="text-base font-mono font-bold text-white [body.light-theme_&]:text-slate-900">
+                              {grandTotalDepoAsset.toLocaleString('id-ID')} Unit
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 [body.light-theme_&]:bg-emerald-100/80 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-300">
+                            100% Tercatat
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 light-track-slate overflow-hidden mt-2">
+                          <div
+                            className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                            style={{ width: `${readySellPct}%` }}
+                          />
+                        </div>
+                      </div>
 
-                <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Retur / Karantina</div>
-                    <div className="text-sm font-mono font-bold text-sky-400 [body.light-theme_&]:text-sky-800">
-                      {totalLoaned.toLocaleString('id-ID')} Unit
-                    </div>
-                  </div>
-                  <span className="text-[9px] font-mono font-bold text-slate-400 bg-slate-800/40 px-1.5 py-0.5 rounded border border-slate-700/50 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:border-slate-300">
-                    {totalLoaned > 0 ? 'Klaim Aktif' : 'Nihil Klaim'}
-                  </span>
-                </div>
+                      <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex flex-col">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Dipesan (Booked SO)</div>
+                            <div className="text-sm font-mono font-bold text-cyan-400 [body.light-theme_&]:text-sky-800">
+                              {totalStores.toLocaleString('id-ID')} Unit
+                            </div>
+                          </div>
+                          <span className="text-[9px] font-mono font-bold text-slate-400 bg-slate-800/40 px-1.5 py-0.5 rounded border border-slate-700/50 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:border-slate-300">
+                            {activeStoresCount} SO
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 light-track-slate overflow-hidden mt-2">
+                          <div
+                            className="h-full rounded-full bg-blue-500 transition-all duration-500"
+                            style={{ width: `${bookedSoPct}%` }}
+                          />
+                        </div>
+                      </div>
 
-                <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Rusak / Susut</div>
-                    <div className="text-sm font-mono font-bold text-rose-400 [body.light-theme_&]:text-rose-800">
-                      {totalDamaged} Unit ({damagedPct.toFixed(1)}%)
-                    </div>
-                  </div>
-                  <span className="text-[9px] font-mono font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 [body.light-theme_&]:bg-rose-100/80 [body.light-theme_&]:text-rose-800 [body.light-theme_&]:border-rose-300">
-                    {totalDamaged > 0 ? 'Perlu Audit' : 'Nihil Susut'}
-                  </span>
-                </div>
+                      <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex flex-col">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Retur / Karantina</div>
+                            <div className="text-sm font-mono font-bold text-sky-400 [body.light-theme_&]:text-sky-800">
+                              {totalLoaned.toLocaleString('id-ID')} Unit
+                            </div>
+                          </div>
+                          <span className="text-[9px] font-mono font-bold text-slate-400 bg-slate-800/40 px-1.5 py-0.5 rounded border border-slate-700/50 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:border-slate-300">
+                            {totalLoaned > 0 ? 'Klaim Aktif' : 'Nihil Klaim'}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 light-track-slate overflow-hidden mt-2">
+                          <div
+                            className="h-full rounded-full bg-amber-500 transition-all duration-500"
+                            style={{ width: `${returnQuarantinePct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex flex-col">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Stok Rusak / Susut</div>
+                            <div className="text-sm font-mono font-bold text-rose-400 [body.light-theme_&]:text-rose-800">
+                              {totalDamaged} Unit ({damagedPct.toFixed(1)}%)
+                            </div>
+                          </div>
+                          <span className="text-[9px] font-mono font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20 [body.light-theme_&]:bg-rose-100/80 [body.light-theme_&]:text-rose-800 [body.light-theme_&]:border-rose-300">
+                            {totalDamaged > 0 ? 'Perlu Audit' : 'Nihil Susut'}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 light-track-slate overflow-hidden mt-2">
+                          <div
+                            className="h-full rounded-full bg-rose-500 transition-all duration-500"
+                            style={{ width: `${damagedBarPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="pt-2 border-t border-slate-800/80 [body.light-theme_&]:border-slate-100 text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 flex items-center justify-between shrink-0">
@@ -1173,22 +1266,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         : 'Seluruh SKU berada di atas ambang batas toleransi'}
                     </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      if (marqueeData.criticalCount > 0 && onOpenPurchaseOrderModal) {
-                        onOpenPurchaseOrderModal();
-                      } else {
-                        onNavigateTab('master-data');
-                      }
-                    }}
-                    className={`px-2 py-1 rounded text-[9.5px] font-black cursor-pointer transition-all ${
-                      marqueeData.criticalCount > 0
-                        ? 'bg-rose-500 text-white shadow-[0_0_8px_rgba(244,63,94,0.4)] hover:bg-rose-400'
-                        : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800'
-                    }`}
-                  >
-                    {marqueeData.criticalCount > 0 ? 'Order PO' : 'Aman 100%'}
-                  </button>
+                  {isMenuAllowed('master-data', currentRole) && (
+                    <button
+                      onClick={() => {
+                        if (marqueeData.criticalCount > 0 && onOpenPurchaseOrderModal) {
+                          onOpenPurchaseOrderModal();
+                        } else {
+                          onNavigateTab('master-data');
+                        }
+                      }}
+                      className={`px-2 py-1 rounded text-[9.5px] font-black cursor-pointer transition-all ${
+                        marqueeData.criticalCount > 0
+                          ? 'bg-rose-500 text-white shadow-[0_0_8px_rgba(244,63,94,0.4)] hover:bg-rose-400'
+                          : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 [body.light-theme_&]:bg-emerald-100 [body.light-theme_&]:text-emerald-800'
+                      }`}
+                    >
+                      {marqueeData.criticalCount > 0 ? 'Order PO' : 'Aman 100%'}
+                    </button>
+                  )}
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
@@ -1205,7 +1300,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               <div className="pt-2 border-t border-slate-800/80 [body.light-theme_&]:border-slate-100 text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 flex items-center justify-between shrink-0">
-                <span>Nilai Persediaan: <b className="text-white [body.light-theme_&]:text-slate-900">Rp 44.820.000</b></span>
+                {canViewOmzetAndCashflow ? (
+                  <span>Nilai Persediaan: <b className="text-white [body.light-theme_&]:text-slate-900">Rp 44.820.000</b></span>
+                ) : (
+                  <span>Status Inventaris: <b className="text-white [body.light-theme_&]:text-slate-900">Terpantau Real-Time</b></span>
+                )}
                 <span className="text-emerald-400 [body.light-theme_&]:text-emerald-800 font-bold bg-emerald-500/10 border border-emerald-500/20 [body.light-theme_&]:bg-emerald-100/80 [body.light-theme_&]:border-emerald-300 px-2 py-0.5 rounded">● Siap Jual</span>
               </div>
             </div>
@@ -1312,14 +1411,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               {/* Bottom Quick Switch Note */}
               <div className="pt-2 border-t border-slate-800/80 [body.light-theme_&]:border-slate-100 flex items-center justify-between text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 shrink-0">
-                <span>Skema komisi aktif: <b>Salesman 25%</b> & <b>Kurir/Supir 75%</b></span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('hr')}
-                  className="text-indigo-400 [body.light-theme_&]:text-indigo-800 font-bold hover:underline cursor-pointer flex items-center gap-1"
-                >
-                  Buka Modul HR & Hitung Komisi <ArrowUpRight className="w-3 h-3" />
-                </button>
+                {canViewPayrollOrCommission ? (
+                  <span>Skema komisi aktif: <b>Salesman 25%</b> & <b>Kurir/Supir 75%</b></span>
+                ) : (
+                  <span>Status armada aktif: <b>Siap Operasional Rute</b></span>
+                )}
+                {isMenuAllowed('hr', currentRole) && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('hr')}
+                    className="text-indigo-400 [body.light-theme_&]:text-indigo-800 font-bold hover:underline cursor-pointer flex items-center gap-1"
+                  >
+                    Buka Modul HR & Hitung Komisi <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1331,7 +1436,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   Ringkasan Kinerja Tim
                 </h3>
                 <p className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-slate-600 font-medium mt-0.5">
-                  Efisiensi ritase pengantaran dan akumulasi komisi
+                  {canViewPayrollOrCommission
+                    ? 'Efisiensi ritase pengantaran dan akumulasi komisi'
+                    : 'Efisiensi ritase pengantaran dan kesiapan armada'}
                 </p>
               </div>
 
@@ -1340,11 +1447,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div>
                     <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Tingkat Kehadiran Staf</div>
                     <div className="text-sm font-mono font-bold text-white [body.light-theme_&]:text-slate-900">
-                      11 Hadir / 12 Staf (91.7%)
+                      {presentEmpCount} Hadir / {totalEmpCount} Staf ({totalEmpCount > 0 ? ((presentEmpCount / totalEmpCount) * 100).toFixed(1) : '0.0'}%)
                     </div>
                   </div>
                   <span className="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20 [body.light-theme_&]:bg-emerald-100/80 [body.light-theme_&]:text-emerald-800 [body.light-theme_&]:border-emerald-300">
-                    92% Tim Aktif
+                    {totalEmpCount > 0 ? `${Math.round((presentEmpCount / totalEmpCount) * 100)}% Tim Aktif` : 'Standby'}
                   </span>
                 </div>
 
@@ -1360,17 +1467,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </span>
                 </div>
 
-                <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Akumulasi Komisi Ritase Tim</div>
-                    <div className="text-sm font-mono font-bold text-amber-400 [body.light-theme_&]:text-amber-800">
-                      Rp 465.000
+                {canViewPayrollOrCommission ? (
+                  <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
+                    <div>
+                      <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Akumulasi Komisi Ritase Tim</div>
+                      <div className="text-sm font-mono font-bold text-amber-400 [body.light-theme_&]:text-amber-800">
+                        Rp 465.000
+                      </div>
                     </div>
+                    <span className="text-[9px] font-mono font-bold text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 [body.light-theme_&]:bg-amber-100/80 [body.light-theme_&]:text-amber-800 [body.light-theme_&]:border-amber-300">
+                      Real-Time HR
+                    </span>
                   </div>
-                  <span className="text-[9px] font-mono font-bold text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20 [body.light-theme_&]:bg-amber-100/80 [body.light-theme_&]:text-amber-800 [body.light-theme_&]:border-amber-300">
-                    Real-Time HR
-                  </span>
-                </div>
+                ) : (
+                  <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between opacity-75">
+                    <div>
+                      <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-semibold">Kapasitas Armada Bertugas</div>
+                      <div className="text-sm font-mono font-bold text-indigo-400 [body.light-theme_&]:text-indigo-800">
+                        {activeArmadaOnRoad} Unit Sedang Jalan
+                      </div>
+                    </div>
+                    <span className="text-[9px] font-mono font-bold text-indigo-400 bg-indigo-500/10 px-1.5 py-0.5 rounded border border-indigo-500/20 [body.light-theme_&]:bg-indigo-100/80 [body.light-theme_&]:text-indigo-800 [body.light-theme_&]:border-indigo-300">
+                      Logistik Aktif
+                    </span>
+                  </div>
+                )}
 
                 <div className="p-2.5 rounded-lg bg-slate-950/60 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
                   <div>
@@ -1387,7 +1508,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               <div className="pt-2 border-t border-slate-800/80 [body.light-theme_&]:border-slate-100 text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 flex items-center justify-between shrink-0">
                 <span>Rider Viar: <b className="text-white [body.light-theme_&]:text-slate-900">2 Unit Gesit</b></span>
-                <span className="text-indigo-400 [body.light-theme_&]:text-indigo-800 font-bold bg-indigo-500/10 border border-indigo-500/20 [body.light-theme_&]:bg-indigo-100/80 [body.light-theme_&]:border-indigo-300 px-2 py-0.5 rounded">● Skema 75% Kurir</span>
+                <span className="text-indigo-400 [body.light-theme_&]:text-indigo-800 font-bold bg-indigo-500/10 border border-indigo-500/20 [body.light-theme_&]:bg-indigo-100/80 [body.light-theme_&]:border-indigo-300 px-2 py-0.5 rounded">
+                  {canViewPayrollOrCommission ? '● Skema 75% Kurir' : '● Armada Siaga'}
+                </span>
               </div>
             </div>
           </>
@@ -1396,7 +1519,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* ============================================================== */}
         {/* VIEW 4: 'omzet' (AMBER GOLD) - SMOOTH AREA CURVE CHART         */}
         {/* ============================================================== */}
-        {activeMetric === 'omzet' && (
+        {canViewOmzetAndCashflow && activeMetric === 'omzet' && (
           <>
             <div className="lg:col-span-8 bg-slate-900/90 [body.light-theme_&]:bg-white rounded-xl border-2 border-amber-500/70 [body.light-theme_&]:border-amber-500 backdrop-blur-md p-3.5 sm:p-4 flex flex-col justify-between shadow-[0_0_24px_rgba(245,158,11,0.25)]">
               <div className="flex items-center justify-between pb-2 border-b border-slate-800/80 [body.light-theme_&]:border-slate-100 shrink-0">
@@ -2080,13 +2203,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {/* Bottom Quick Switch Note */}
               <div className="pt-2 border-t border-slate-800/80 [body.light-theme_&]:border-slate-100 flex items-center justify-between text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 shrink-0">
                 <span>Rata-rata Waktu Tiba: <b className="text-white [body.light-theme_&]:text-slate-900">38 Menit (SLA &lt; 60m)</b></span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('order')}
-                  className="text-rose-400 [body.light-theme_&]:text-rose-800 font-bold hover:underline cursor-pointer flex items-center gap-1"
-                >
-                  Buka Modul Order & Surat Jalan <ArrowUpRight className="w-3 h-3" />
-                </button>
+                {isMenuAllowed('order', currentRole) && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('order')}
+                    className="text-rose-400 [body.light-theme_&]:text-rose-800 font-bold hover:underline cursor-pointer flex items-center gap-1"
+                  >
+                    Buka Modul Order & Surat Jalan <ArrowUpRight className="w-3 h-3" />
+                  </button>
+                )}
               </div>
             </div>
 

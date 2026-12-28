@@ -2072,10 +2072,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       {/* MODAL 1: FACTORY RESET - KOSONGKAN SELURUH DATA OPERASIONAL & DUMMY       */}
       {/* ========================================================================= */}
       {isResetConfirmModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="w-full max-w-lg bg-slate-900 border-2 border-rose-600 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-slate-100 max-h-[92vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+          <div className="relative w-full max-w-lg bg-slate-900 border-2 border-rose-600 rounded-xl shadow-2xl overflow-hidden flex flex-col text-slate-100 max-h-[88vh] my-auto">
             {/* Modal Header */}
-            <div className="p-4 bg-gradient-to-r from-red-950 via-slate-950 to-red-950 border-b border-rose-600/50 flex items-center justify-between">
+            <div className="shrink-0 p-4 bg-gradient-to-r from-red-950 via-slate-950 to-red-950 border-b border-rose-600/50 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-rose-600/30 text-rose-400 border border-rose-500 flex items-center justify-center shadow-[0_0_15px_rgba(244,63,94,0.4)]">
                   <AlertOctagon className="w-5 h-5 text-rose-400 animate-pulse" />
@@ -2110,7 +2110,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
 
             {/* Modal Body */}
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+            <div className="flex-1 min-h-0 p-5 overflow-y-auto space-y-4 text-xs">
               {resetStep === 1 ? (
                 <>
                   <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-200 leading-relaxed flex items-start gap-3">
@@ -2276,7 +2276,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between gap-2.5">
+            <div className="shrink-0 p-4 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -2322,10 +2322,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       {/* MODAL 2: KONFIRMASI KOSONGKAN BARIS TRANSAKSI DI GOOGLE SHEETS            */}
       {/* ========================================================================= */}
       {isClearingSheetModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="w-full max-w-lg bg-slate-900 border-2 border-amber-500/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-slate-100 max-h-[92vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+          <div className="relative w-full max-w-lg bg-slate-900 border-2 border-amber-500/80 rounded-xl shadow-2xl overflow-hidden flex flex-col text-slate-100 max-h-[88vh] my-auto">
             {/* Modal Header */}
-            <div className="p-4 bg-gradient-to-r from-amber-950/80 via-slate-950 to-amber-950/80 border-b border-amber-500/40 flex items-center justify-between">
+            <div className="shrink-0 p-4 bg-gradient-to-r from-amber-950/80 via-slate-950 to-amber-950/80 border-b border-amber-500/40 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/50 flex items-center justify-center shadow-[0_0_15px_rgba(245,158,11,0.3)]">
                   <RefreshCw className="w-5 h-5 text-amber-400" />
@@ -2354,7 +2354,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
 
             {/* Modal Body */}
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+            <div className="flex-1 min-h-0 p-5 overflow-y-auto space-y-4 text-xs">
               <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-200 leading-relaxed flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                 <div>
@@ -2381,7 +2381,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 bg-slate-950/80 border-t border-slate-800 flex items-center justify-end gap-2.5">
+            <div className="shrink-0 p-4 bg-slate-950/80 border-t border-slate-800 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 disabled={isClearingSheet}

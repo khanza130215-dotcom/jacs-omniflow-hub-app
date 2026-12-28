@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { QRCodeCanvas } from 'qrcode.react';
 import { useOmniFlow } from '../context/OmniFlowContext';
 import { PosCartItem, ReceivableItem, OrderItem, CustomerMasterItem, ArmadaItem, ProductMasterItem, StoreRegistrationSubmission, KasirTransaction } from '../types';
 import { CustomerModal } from './CustomerModal';
 import { ProductModal } from './ProductModal';
 import { SpotOrderApprovalModal } from './SpotOrderApprovalModal';
-import { getDepoProfile } from '../utils/depoProfile';
+import { getDepoProfile, getCompanyLogoUrl } from '../utils/depoProfile';
+import { buildDynamicQrisPayload } from '../utils/qris';
 import { syncPosTransactionToGas, getGasWebhookUrl } from '../utils/cloudSync';
 import { getNextReceiptNumber, getNextOrderNumber, getNextPiutangNumber } from '../utils/receiptCounter';
 import { calculateStockWarning, StockWarningDetail } from '../utils/stockWarning';
@@ -525,7 +527,15 @@ export const KasirView: React.FC<KasirViewProps> = ({
   const [cashReceived, setCashReceived] = useState<number>(0);
   const [showThermalReceipt, setShowThermalReceipt] = useState(false);
   const [showQrisModal, setShowQrisModal] = useState(false);
+  const [qrisModalRefCode, setQrisModalRefCode] = useState<string>('JACS-POS');
+  const qrisModalCanvasRef = useRef<HTMLDivElement>(null);
   const [transactionCompleted, setTransactionCompleted] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (showQrisModal) {
+      setQrisModalRefCode(loadedOrderId || `POS-${Date.now().toString().slice(-6)}`);
+    }
+  }, [showQrisModal, loadedOrderId]);
 
   // Reset keranjang dan transaksi kasir saat sinyal reset global data dummy diterima
   useEffect(() => {
@@ -2114,18 +2124,18 @@ export const KasirView: React.FC<KasirViewProps> = ({
         </div>
 
         {/* Tab Buttons & B2C Order Pull */}
-        <div className="flex items-center gap-1.5">
-          {/* Badge Notifikasi: [ 🔔 Pengajuan Toko Baru (X) ] */}
+        <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5 scrollbar-thin">
+          {/* Tab: Pengajuan Toko Baru */}
           <button
             onClick={() => setShowStoreSubmissionsModal(true)}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border ${
+            className={`px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border ${
               pendingSubmissionsCount > 0
                 ? 'bg-amber-500/20 text-amber-300 border-amber-400 hover:bg-amber-500/30 shadow-[0_0_12px_rgba(245,158,11,0.35)] [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-950 [body.light-theme_&]:border-amber-400'
                 : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-slate-200 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-700 [body.light-theme_&]:hover:bg-slate-50'
             }`}
-            title="Tinjau dan verifikasi pengajuan pendaftaran toko baru dari supir lapangan"
+            title="Tinjau dan verifikasi pengajuan pendaftaran toko baru dari tim lapangan"
           >
-            <span>🔔</span>
+            <i className="fa-solid fa-bell text-xs"></i>
             <span>Pengajuan Toko Baru ({pendingSubmissionsCount})</span>
             {pendingSubmissionsCount > 0 && (
               <span className="relative flex h-2 w-2">
@@ -2135,20 +2145,20 @@ export const KasirView: React.FC<KasirViewProps> = ({
             )}
           </button>
 
-          {/* Badge Notifikasi: [ ⚡ Approval Order Spot (X) ] */}
+          {/* Tab: Approval Order Spot */}
           <button
             onClick={() => {
               setPreselectedSpotOrderId(null);
               setShowSpotApprovalModal(true);
             }}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border ${
+            className={`px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border ${
               pendingSpotOrdersCount > 0
                 ? 'bg-amber-500/20 text-amber-300 border-amber-400 hover:bg-amber-500/30 shadow-[0_0_12px_rgba(245,158,11,0.35)] animate-pulse [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-950 [body.light-theme_&]:border-amber-400'
                 : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-slate-200 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-700 [body.light-theme_&]:hover:bg-slate-50'
             }`}
-            title="Tinjau dan verifikasi pesanan spot dari supir lapangan (validasi ketersediaan muatan armada supir)"
+            title="Tinjau dan verifikasi pesanan spot dari tim lapangan"
           >
-            <span>⚡</span>
+            <i className="fa-solid fa-bolt text-xs"></i>
             <span>Approval Order Spot ({pendingSpotOrdersCount})</span>
             {pendingSpotOrdersCount > 0 && (
               <span className="relative flex h-2 w-2">
@@ -2162,12 +2172,12 @@ export const KasirView: React.FC<KasirViewProps> = ({
           <button
             type="button"
             onClick={() => setShowPoTokoModal(true)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border ${
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border ${
               poTokoVerifiedOrders.length > 0
                 ? 'bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 text-white border-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.45)] animate-pulse'
                 : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
             }`}
-            title="Daftar PO Toko Terverifikasi dari Kepala Toko siap validasi pembayaran (Tunai/Tempo) & potong stok resmi"
+            title="Daftar PO Toko Terverifikasi dari Kepala Toko siap validasi pembayaran & potong stok resmi"
           >
             <i className="fa-solid fa-file-invoice text-xs"></i>
             <span>Daftar PO Toko Terverifikasi</span>
@@ -2179,7 +2189,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
           {/* Tarik Order Toko (B2B) Button */}
           <button
             onClick={() => setShowB2cPullModal(true)}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-black text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.35)] flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+            className="px-2.5 py-1 rounded-lg text-[11px] font-black whitespace-nowrap shrink-0 text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.35)] flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
             title="Tarik pesanan toko B2B atau pesanan aktif yang baru diinput ke kasir"
           >
             <i className="fa-solid fa-cloud-arrow-down text-slate-950 text-xs"></i>
@@ -2190,7 +2200,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
             <button
               type="button"
               onClick={onLockSession}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-xs"
+              className="px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-xs"
               title="Kunci sesi Kasir & Admin"
             >
               <i className="fa-solid fa-lock text-xs"></i>
@@ -2198,21 +2208,21 @@ export const KasirView: React.FC<KasirViewProps> = ({
             </button>
           )}
 
-          <div className="flex items-center gap-1 bg-slate-900/90 [body.light-theme_&]:bg-slate-100 p-0.5 rounded-lg border border-slate-800 [body.light-theme_&]:border-slate-300">
+          <div className="flex items-center gap-1 shrink-0 bg-slate-900/90 [body.light-theme_&]:bg-slate-100 p-0.5 rounded-lg border border-slate-800 [body.light-theme_&]:border-slate-300">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('pos');
                 setIsCatalogModalOpen(false);
               }}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'pos' && !isCatalogModalOpen
                   ? 'bg-cyan-600 text-white shadow-[0_0_14px_rgba(6,182,212,0.5)] [body.light-theme_&]:bg-cyan-700 [body.light-theme_&]:text-white font-black'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-700 hover:text-white [body.light-theme_&]:hover:text-slate-950'
               }`}
             >
               <i className="fa-solid fa-table-list text-xs"></i>
-              <span>📋 Tabel Kasir POS</span>
+              <span>Tabel Kasir POS</span>
             </button>
             <button
               type="button"
@@ -2220,15 +2230,15 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 setActiveTab('pos');
                 setIsCatalogModalOpen(true);
               }}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                 isCatalogModalOpen
                   ? 'bg-purple-600 text-white shadow-[0_0_14px_rgba(168,85,247,0.5)] font-black'
                   : 'text-purple-400 [body.light-theme_&]:text-purple-700 hover:text-purple-300 [body.light-theme_&]:hover:text-purple-900'
               }`}
-              title="Buka modal katalog produk eceran / walk-in"
+              title="Buka modal katalog produk"
             >
               <i className="fa-solid fa-boxes-stacked text-xs"></i>
-              <span>📦 Buka Katalog Cepat</span>
+              <span>Buka Katalog Cepat</span>
               <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-purple-500/25 [body.light-theme_&]:bg-purple-100 text-purple-300 [body.light-theme_&]:text-purple-900 font-bold border border-purple-400/40">
                 {productsList.length}
               </span>
@@ -2239,14 +2249,14 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 setActiveTab('riwayat');
                 setIsCatalogModalOpen(false);
               }}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'riwayat'
                   ? 'bg-emerald-600 text-white shadow-[0_0_14px_rgba(16,185,129,0.5)] [body.light-theme_&]:bg-emerald-700 [body.light-theme_&]:text-white font-black'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-700 hover:text-white [body.light-theme_&]:hover:text-slate-950'
               }`}
             >
               <i className="fa-solid fa-receipt text-xs"></i>
-              <span>📜 Riwayat Transaksi</span>
+              <span>Riwayat Transaksi</span>
               <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 [body.light-theme_&]:bg-white text-emerald-400 [body.light-theme_&]:text-emerald-700 font-bold border border-slate-700 [body.light-theme_&]:border-slate-300">
                 {kasirTransactions.length}
               </span>
@@ -2257,14 +2267,14 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 setActiveTab('setoran');
                 setIsCatalogModalOpen(false);
               }}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'setoran'
                   ? 'bg-amber-500 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.4)] font-black'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-700 hover:text-white [body.light-theme_&]:hover:text-slate-950'
               }`}
             >
               <i className="fa-solid fa-hand-holding-dollar text-[10px]"></i>
-              <span>Pelunasan & Setoran</span>
+              <span>Pelunasan &amp; Setoran</span>
               <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 [body.light-theme_&]:bg-white text-amber-400 [body.light-theme_&]:text-amber-800 font-bold border border-slate-700 [body.light-theme_&]:border-slate-300">
                 {driverSetorans.filter((d) => d.status === 'Selisih').length + receivables.length}
               </span>
@@ -3340,7 +3350,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
                     className="h-8 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] shadow-md transition-all cursor-pointer flex items-center justify-center gap-1 active:scale-95"
                   >
                     <i className="fa-brands fa-whatsapp text-xs font-bold"></i>
-                    <span>📱 WA Receipt</span>
+                    <span>WA Receipt</span>
                   </button>
                 </div>
               </div>
@@ -3367,7 +3377,17 @@ export const KasirView: React.FC<KasirViewProps> = ({
 
             {/* Driver Cards List */}
             <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2">
-              {driverSetorans.map((driver) => {
+              {driverSetorans.length === 0 ? (
+                <div className="h-44 flex flex-col items-center justify-center text-center p-4 text-slate-400">
+                  <i className="fa-solid fa-truck-ramp-box text-2xl mb-2 text-slate-500"></i>
+                  <p className="text-xs font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                    Belum ada setoran harian armada.
+                  </p>
+                  <p className="text-[10.5px] text-slate-500 mt-0.5">
+                    Setoran tunai pengiriman supir akan tercatat otomatis di sini.
+                  </p>
+                </div>
+              ) : driverSetorans.map((driver) => {
                 const diff = driver.receivedCash - driver.targetCash;
                 const isMatched = driver.status === 'Lengkap';
                 return (
@@ -3448,13 +3468,13 @@ export const KasirView: React.FC<KasirViewProps> = ({
             </div>
           </div>
 
-          {/* Right: Pelunasan Faktur Piutang Tempo Toko / Pangkalan (6 cols) */}
+          {/* Right: Pelunasan Faktur Piutang Tempo Toko / Mitra B2B (6 cols) */}
           <div className="lg:col-span-6 flex flex-col min-h-0 glass-panel rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-200 overflow-hidden shadow-sm border-t-[3px] border-t-sky-500 [body.light-theme_&]:border-t-sky-600">
             <div className="p-2 px-3 border-b border-slate-800 [body.light-theme_&]:border-sky-200 flex items-center justify-between shrink-0 bg-slate-900/60 [body.light-theme_&]:bg-sky-50/70">
               <div className="flex items-center gap-1.5">
                 <i className="fa-solid fa-file-invoice-dollar text-sky-400 text-xs"></i>
                 <span className="font-bold text-xs text-white [body.light-theme_&]:text-slate-900">
-                  Pelunasan Faktur Tempo Toko / Pangkalan
+                  Pelunasan Faktur Tempo Toko / Mitra B2B
                 </span>
               </div>
               <input
@@ -3467,13 +3487,26 @@ export const KasirView: React.FC<KasirViewProps> = ({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
-              {receivables
-                .filter(
+              {(() => {
+                const filteredRecs = receivables.filter(
                   (r) =>
                     r.customerName.toLowerCase().includes(searchInvoice.toLowerCase()) ||
                     r.id.toLowerCase().includes(searchInvoice.toLowerCase())
-                )
-                .map((rec) => (
+                );
+                if (filteredRecs.length === 0) {
+                  return (
+                    <div className="h-44 flex flex-col items-center justify-center text-center p-4 text-slate-400">
+                      <i className="fa-solid fa-file-invoice-dollar text-2xl mb-2 text-slate-500"></i>
+                      <p className="text-xs font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                        Belum ada faktur tempo aktif.
+                      </p>
+                      <p className="text-[10.5px] text-slate-500 mt-0.5">
+                        Faktur piutang B2B yang belum lunas akan tampil di daftar ini.
+                      </p>
+                    </div>
+                  );
+                }
+                return filteredRecs.map((rec) => (
                   <div
                     key={rec.id}
                     className="p-2 rounded-lg bg-slate-900/80 [body.light-theme_&]:bg-white border border-slate-800 [body.light-theme_&]:border-sky-200 flex items-center justify-between text-xs"
@@ -3522,7 +3555,8 @@ export const KasirView: React.FC<KasirViewProps> = ({
                       </button>
                     </div>
                   </div>
-                ))}
+                ));
+              })()}
             </div>
           </div>
         </div>
@@ -3567,16 +3601,16 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 )}
               </div>
 
-              {/* Tombol Baru: 🔄 Sinkronkan Semua Riwayat ke Google Sheets */}
+              {/* Tombol Sinkronkan Semua Riwayat ke Google Sheets */}
               <button
                 type="button"
                 id="btn-sync-all-history-to-gas"
                 onClick={handleSyncAllHistoryToGas}
                 disabled={isSyncingAllHistory || kasirTransactions.length === 0}
-                className={`px-3 py-1.5 rounded-lg text-white font-black text-xs shadow-md transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 border ${
+                className={`px-3 py-1.5 rounded-lg text-white font-black text-xs shadow-md transition-all flex items-center gap-1.5 active:scale-95 border disabled:opacity-45 disabled:cursor-not-allowed ${
                   isSyncingAllHistory
                     ? 'bg-amber-600 border-amber-500 cursor-wait'
-                    : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400/40 shadow-[0_0_12px_rgba(16,185,129,0.3)]'
+                    : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400/40 shadow-[0_0_12px_rgba(16,185,129,0.3)] cursor-pointer'
                 }`}
                 title={`Kirim seluruh ${kasirTransactions.length} transaksi kasir di riwayat lokal ke Google Sheets`}
               >
@@ -3584,7 +3618,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 <span>
                   {isSyncingAllHistory
                     ? `Menyinkronkan (${syncProgress.current}/${syncProgress.total})...`
-                    : '🔄 Sinkronkan Semua Riwayat ke Google Sheets'}
+                    : 'Sinkronkan Semua Riwayat ke Google Sheets'}
                 </span>
               </button>
 
@@ -3684,8 +3718,14 @@ export const KasirView: React.FC<KasirViewProps> = ({
                   {filteredTxs.length === 0 ? (
                     <div className="h-48 flex flex-col items-center justify-center text-center p-4 text-slate-500">
                       <i className="fa-solid fa-inbox text-3xl mb-2 text-slate-600"></i>
-                      <p className="text-xs font-bold text-slate-400">Tidak ada riwayat transaksi yang cocok</p>
-                      <p className="text-[10px] text-slate-500">Selesaikan transaksi di tab kasir POS untuk mencatat nota baru.</p>
+                      <p className="text-xs font-bold text-slate-400">
+                        {kasirTransactions.length === 0
+                          ? 'Belum ada riwayat transaksi.'
+                          : 'Tidak ada riwayat transaksi yang cocok.'}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        Selesaikan transaksi di tab kasir POS untuk mencatat nota baru.
+                      </p>
                     </div>
                   ) : (
                     <table className="w-full text-left text-xs border-collapse">
@@ -4151,53 +4191,114 @@ export const KasirView: React.FC<KasirViewProps> = ({
       )}
 
       {/* QRIS POPUP MODAL */}
-      {showQrisModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/80 backdrop-blur-sm">
-          <div className="bg-slate-900 [body.light-theme_&]:bg-white border border-sky-400/60 [body.light-theme_&]:border-sky-300 rounded-xl p-4 w-full max-w-sm text-center shadow-2xl space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-sky-100 pb-2">
-              <span className="font-extrabold text-xs text-white [body.light-theme_&]:text-slate-900">QRIS DINAMIS DEPO RESMI</span>
-              <button
-                onClick={() => setShowQrisModal(false)}
-                className="text-slate-400 hover:text-white [body.light-theme_&]:hover:text-slate-900 text-xs cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
+      {showQrisModal && (() => {
+        const depoProfile = getDepoProfile();
+        const qrisData =
+          grandTotal > 0
+            ? buildDynamicQrisPayload({
+                baseStaticQris: depoProfile.staticQrisString,
+                amount: grandTotal,
+                invoiceRef: qrisModalRefCode,
+              })
+            : null;
 
-            <div className="p-3 bg-white rounded-lg inline-block shadow-inner border border-sky-200">
-              {/* QR Code Simulation Graphic */}
-              <div className="w-48 h-48 bg-sky-50/50 flex flex-col items-center justify-center p-2 border border-sky-200 relative">
-                <div className="absolute top-2 left-2 w-8 h-8 border-4 border-slate-900"></div>
-                <div className="absolute top-2 right-2 w-8 h-8 border-4 border-slate-900"></div>
-                <div className="absolute bottom-2 left-2 w-8 h-8 border-4 border-slate-900"></div>
-                <i className="fa-solid fa-qrcode text-6xl text-slate-800"></i>
-                <span className="text-[10px] font-mono font-bold text-slate-700 mt-2">
-                  JACS-QRIS-{grandTotal}
+        const handleDownloadKasirQr = () => {
+          const canvas = qrisModalCanvasRef.current?.querySelector('canvas');
+          if (!canvas) return;
+          const url = canvas.toDataURL('image/png');
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `QRIS-DINAMIS-${qrisModalRefCode}-Rp${grandTotal}.png`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto">
+            <div className="relative bg-slate-900 [body.light-theme_&]:bg-white border border-sky-400/60 [body.light-theme_&]:border-sky-300 rounded-xl w-full max-w-sm max-h-[88vh] flex flex-col overflow-hidden my-auto shadow-2xl">
+              <div className="shrink-0 px-4 py-3 flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-sky-100">
+                <span className="font-extrabold text-xs text-white [body.light-theme_&]:text-slate-900">
+                  QRIS DINAMIS DEPO RESMI
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setShowQrisModal(false)}
+                  className="text-slate-400 hover:text-white [body.light-theme_&]:hover:text-slate-900 text-xs cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 text-center space-y-3">
+                {grandTotal <= 0 || !qrisData ? (
+                  <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 [body.light-theme_&]:text-amber-900 text-xs font-bold leading-relaxed">
+                    Tambahkan item/nominal terlebih dahulu untuk membuat QRIS Dinamis
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      ref={qrisModalCanvasRef}
+                      className="p-2 bg-white rounded-xl inline-block shadow-inner border border-sky-200"
+                    >
+                      <QRCodeCanvas
+                        value={qrisData.payload}
+                        size={220}
+                        level="M"
+                        bgColor="#FFFFFF"
+                        fgColor="#000000"
+                        marginSize={4}
+                      />
+                    </div>
+
+                    {!qrisData.isLiveMerchantQris && (
+                      <div className="px-3 py-1.5 rounded-lg bg-amber-500/20 [body.light-theme_&]:bg-amber-100 border border-amber-400/50 text-amber-200 [body.light-theme_&]:text-amber-900 text-[10px] font-bold">
+                        Mode Simulasi QR — Masukkan String QRIS Statis di Pengaturan untuk pembayaran bank riil
+                      </div>
+                    )}
+
+                    <div>
+                      <div className="text-xs font-mono font-extrabold text-sky-400 [body.light-theme_&]:text-sky-700">
+                        Total: Rp {grandTotal.toLocaleString('id-ID')}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                        Ref: {qrisData.invoiceRef}
+                      </div>
+                      <p className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 mt-1">
+                        Scan menggunakan BCA Mobile, Livin Mandiri, GoPay, OVO, ShopeePay, atau QRIS Bank
+                      </p>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="shrink-0 p-3 border-t border-slate-800 [body.light-theme_&]:border-sky-100 flex items-center gap-2">
+                {qrisData && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadKasirQr}
+                    className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                  >
+                    <i className="fa-solid fa-download text-xs"></i>
+                    <span>Unduh QR</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={grandTotal <= 0}
+                  onClick={() => {
+                    setShowQrisModal(false);
+                    setCashReceived(grandTotal);
+                  }}
+                  className="flex-1 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-white font-extrabold text-xs cursor-pointer shadow-[0_0_12px_rgba(14,165,233,0.35)] transition-all disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  Konfirmasi QRIS Diterima
+                </button>
               </div>
             </div>
-
-            <div>
-              <div className="text-xs font-mono font-extrabold text-sky-400 [body.light-theme_&]:text-sky-700">
-                Total: Rp {grandTotal.toLocaleString('id-ID')}
-              </div>
-              <p className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 mt-1">
-                Scan menggunakan BCA Mobile, Livin Mandiri, GoPay, OVO, ShopeePay, atau QRIS Bank
-              </p>
-            </div>
-
-            <button
-              onClick={() => {
-                setShowQrisModal(false);
-                setCashReceived(grandTotal);
-              }}
-              className="w-full py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-white font-extrabold text-xs cursor-pointer shadow-[0_0_12px_rgba(14,165,233,0.35)] transition-all"
-            >
-              Konfirmasi QRIS Diterima
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal Tarik Order B2C Warga */}
       {showB2cPullModal && (
@@ -4267,8 +4368,8 @@ export const KasirView: React.FC<KasirViewProps> = ({
 
       {/* MODAL DAFTAR PO TOKO TERVERIFIKASI (KONTROL BARANG KELUAR & VALIDASI KASIR) */}
       {showPoTokoModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-2xl bg-slate-900 border-2 border-cyan-500/50 rounded-2xl shadow-2xl p-5 space-y-3 flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
+          <div className="relative w-full max-w-2xl bg-slate-900 border-2 border-cyan-500/50 rounded-xl shadow-2xl p-5 space-y-3 flex flex-col max-h-[88vh] overflow-hidden my-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-400 flex items-center justify-center text-sm shadow-[0_0_12px_rgba(6,182,212,0.35)]">
@@ -4419,8 +4520,8 @@ export const KasirView: React.FC<KasirViewProps> = ({
 
       {/* MODAL KONFIRMASI PENGAJUAN TOKO BARU (VERIFIKASI ADMIN) */}
       {showStoreSubmissionsModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-2xl bg-slate-900 border-t sm:border border-amber-400 rounded-t-3xl sm:rounded-2xl p-4 shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-100">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
+          <div className="relative w-full max-w-2xl bg-slate-900 border border-amber-400 rounded-xl p-4 shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto text-slate-100">
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-800 shrink-0">
               <div className="flex items-center gap-2.5">
@@ -4525,7 +4626,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
                     Tidak ada pengajuan toko pada kategori ini
                   </div>
                   <div className="text-[10px] text-slate-500">
-                    Pengajuan baru dari supir via Portal Driver akan muncul di sini secara real-time.
+                    Pengajuan baru dari tim lapangan via Sales &amp; Kanvas / Kirim Armada akan muncul di sini secara real-time.
                   </div>
                 </div>
               ) : (
@@ -4785,7 +4886,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
             <div className="pt-3 border-t border-slate-800 shrink-0 flex items-center justify-between text-[11px] text-slate-400">
               <div className="flex items-center gap-1.5">
                 <i className="fa-solid fa-shield-halved text-cyan-400"></i>
-                <span>Sinkronisasi otomatis ke Kasir POS, Peta Rayon, Order Antaran, &amp; Portal Driver.</span>
+                <span>Sinkronisasi otomatis ke Kasir POS, Peta Rayon, Order Antaran, &amp; Sales &amp; Kanvas / Kirim Armada.</span>
               </div>
               <button
                 type="button"
@@ -4801,8 +4902,8 @@ export const KasirView: React.FC<KasirViewProps> = ({
 
       {/* MODAL / DRAWER KATALOG CEPAT PRODUK (Dibuka lewat [📦 Buka Katalog Cepat]) */}
       {isCatalogModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-          <div className="w-full max-w-4xl max-h-[90vh] bg-white dark:bg-slate-900 border-2 border-purple-500/40 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
+          <div className="relative w-full max-w-4xl max-h-[88vh] bg-white dark:bg-slate-900 border-2 border-purple-500/40 rounded-xl shadow-2xl flex flex-col overflow-hidden my-auto text-slate-900 dark:text-white">
             {/* Header Modal */}
             <div className="p-3 px-4 bg-slate-100 dark:bg-slate-800/90 border-b border-slate-300 dark:border-slate-700 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -4830,7 +4931,7 @@ export const KasirView: React.FC<KasirViewProps> = ({
                   title="Daftarkan SKU baru"
                 >
                   <i className="fa-solid fa-plus text-xs"></i>
-                  <span>+ SKU Baru</span>
+                  <span>SKU Baru</span>
                 </button>
                 <button
                   type="button"
@@ -4894,17 +4995,23 @@ export const KasirView: React.FC<KasirViewProps> = ({
               {filteredCatalogProducts.length === 0 ? (
                 <div className="col-span-full py-12 text-center text-slate-500 text-xs">
                   <i className="fa-solid fa-box-open text-3xl mb-2 block text-slate-400"></i>
-                  Tidak ada produk yang cocok dengan pencarian "{catalogSearch}".
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCatalogSearch('');
-                      setCatalogCategory('Semua');
-                    }}
-                    className="mt-2.5 block mx-auto text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
-                  >
-                    Reset Filter
-                  </button>
+                  {productsList.length === 0 || (!catalogSearch.trim() && catalogCategory === 'Semua') ? (
+                    <span>Belum ada SKU di katalog. Klik + SKU Baru untuk menambahkan.</span>
+                  ) : (
+                    <span>Tidak ada produk yang cocok dengan pencarian &quot;{catalogSearch}&quot;.</span>
+                  )}
+                  {(catalogSearch.trim() || catalogCategory !== 'Semua') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCatalogSearch('');
+                        setCatalogCategory('Semua');
+                      }}
+                      className="mt-2.5 block mx-auto text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
+                    >
+                      Reset Filter
+                    </button>
+                  )}
                 </div>
               ) : (
                 filteredCatalogProducts.map((prod) => {
@@ -5166,18 +5273,31 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 {/* Header Kop Surat Depo */}
                 {(() => {
                   const depoProf = getDepoProfile();
+                  const companyLogo = getCompanyLogoUrl();
                   return (
-                    <div className="border-b-2 border-slate-900 pb-2.5 mb-3 flex items-start justify-between">
-                      <div>
-                        <h2 className="text-base font-black tracking-wide uppercase text-slate-950">
-                          {depoProf.name || 'JacS DepoHub Pro'}
-                        </h2>
-                        <p className="text-[10px] text-slate-700 font-bold uppercase tracking-wider">
-                          Distributor & Fleet Management Air Mineral
-                        </p>
-                        <p className="text-[9.5px] text-slate-600">
-                          {depoProf.address} • Hotline: {depoProf.phone}{depoProf.nib ? ` • NIB: ${depoProf.nib}` : ''}
-                        </p>
+                    <div className="border-b-2 border-slate-900 pb-2.5 mb-3 flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        {companyLogo && (
+                          <img
+                            src={companyLogo}
+                            alt={depoProf.name || 'Logo Perusahaan'}
+                            onError={(ev) => {
+                              (ev.currentTarget as HTMLImageElement).style.display = 'none';
+                            }}
+                            className="h-10 w-10 object-contain rounded border border-slate-200 bg-white p-0.5 shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <h2 className="text-base font-black tracking-wide uppercase text-slate-950">
+                            {depoProf.name || 'JacS DepoHub Pro'}
+                          </h2>
+                          <p className="text-[10px] text-slate-700 font-bold uppercase tracking-wider">
+                            Distributor &amp; Fleet Management Air Mineral
+                          </p>
+                          <p className="text-[9.5px] text-slate-600">
+                            {depoProf.address} • Hotline: {depoProf.phone}{depoProf.nib ? ` • NIB: ${depoProf.nib}` : ''}
+                          </p>
+                        </div>
                       </div>
                       <div className="text-right">
                         <span className="inline-block px-2 py-0.5 text-[10px] font-black uppercase rounded bg-slate-900 text-white tracking-wider">
@@ -5423,12 +5543,12 @@ export const KasirView: React.FC<KasirViewProps> = ({
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
             <form
               onSubmit={(e) => void handleConfirmInvoiceReturnToQuarantine(e)}
-              className="w-full max-w-md bg-slate-900 [body.light-theme_&]:bg-white border-2 border-cyan-500 rounded-2xl p-4 shadow-2xl space-y-3 text-xs text-slate-100 [body.light-theme_&]:text-slate-900"
+              className="relative w-full max-w-md max-h-[88vh] flex flex-col bg-slate-900 [body.light-theme_&]:bg-white border-2 border-cyan-500 rounded-xl shadow-2xl overflow-hidden my-auto text-xs text-slate-100 [body.light-theme_&]:text-slate-900"
             >
-              <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-2">
+              <div className="shrink-0 flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 px-4 py-3">
                 <div>
                   <h3 className="text-sm font-black text-cyan-300 [body.light-theme_&]:text-cyan-800">
                     Retur Penjualan → QUARANTINE_WH
@@ -5446,6 +5566,8 @@ export const KasirView: React.FC<KasirViewProps> = ({
                   ✕
                 </button>
               </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
 
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2">
@@ -5493,7 +5615,9 @@ export const KasirView: React.FC<KasirViewProps> = ({
                 </strong>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200">
+              </div>
+
+              <div className="shrink-0 flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-800 [body.light-theme_&]:border-slate-200">
                 <button
                   type="button"
                   onClick={() => setReturningInvoiceTx(null)}

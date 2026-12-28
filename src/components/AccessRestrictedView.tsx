@@ -6,7 +6,7 @@ import { UserRole, getRoleMeta } from '../utils/rbac';
 interface AccessRestrictedViewProps {
   currentRole: UserRole;
   attemptedMenu: ActiveMenu;
-  onOpenRoleSwitcher: () => void;
+  onOpenRoleSwitcher?: () => void;
   onFallbackToAllowedMenu: () => void;
 }
 
@@ -64,14 +64,16 @@ export const AccessRestrictedView: React.FC<AccessRestrictedViewProps> = ({
       </p>
 
       <div className="flex flex-col sm:flex-row items-center gap-3">
-        <button
-          type="button"
-          onClick={onOpenRoleSwitcher}
-          className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-orange-950/40 active:scale-95 transition-all cursor-pointer"
-        >
-          <KeyRound className="w-4 h-4" />
-          <span>🔑 Ganti Role / Buka Akses (PIN)</span>
-        </button>
+        {onOpenRoleSwitcher && (
+          <button
+            type="button"
+            onClick={onOpenRoleSwitcher}
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-orange-950/40 active:scale-95 transition-all cursor-pointer"
+          >
+            <KeyRound className="w-4 h-4" />
+            <span>Ganti Role (Superadmin)</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -79,7 +81,7 @@ export const AccessRestrictedView: React.FC<AccessRestrictedViewProps> = ({
           className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-300 dark:border-slate-700 active:scale-95 transition-all cursor-pointer shadow-xs"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>⬅ Kembali ke Menu Kasir &amp; Admin</span>
+          <span>Kembali ke Dashboard</span>
         </button>
       </div>
     </div>

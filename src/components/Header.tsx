@@ -11,6 +11,7 @@ import {
   PanelLeft,
   Droplets,
   Camera,
+  LogOut,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -28,6 +29,8 @@ interface HeaderProps {
   onToggleMultiDrop?: () => void;
   onOpenSettlement?: () => void;
   currentRole?: UserRole;
+  loggedInUserId?: string;
+  onLogout?: () => void;
   onOpenRoleModal?: () => void;
   onExitToNormalMode?: () => void;
   products?: ProductMasterItem[];
@@ -39,98 +42,110 @@ interface FeatureProfileInfo {
   gradient: string;
 }
 
-const getFeatureProfileInfo = (menu: ActiveMenu): FeatureProfileInfo => {
+const getFeatureProfileInfo = (
+  menu: ActiveMenu,
+  t: (key: string, defaultText?: string) => string
+): FeatureProfileInfo => {
   switch (menu) {
     case 'master-data':
       return {
         initials: 'KSI',
-        name: 'Katalog SKU & Inventarisasi',
+        name: t('feature_master_data', 'Katalog SKU & Inventarisasi'),
         gradient: 'from-violet-600 to-purple-600',
       };
     case 'finance-akuntansi':
       return {
         initials: 'FIN',
-        name: 'Finance & Akuntansi',
+        name: t('feature_finance', 'Finance & Akuntansi'),
         gradient: 'from-emerald-600 to-cyan-600',
       };
     case 'kasir':
       return {
         initials: OMNIFLOW_FEATURE_FLAGS.enablePOS ? 'SOK' : 'AR',
         name: OMNIFLOW_FEATURE_FLAGS.enablePOS
-          ? 'Sales Order & Kasir Hub B2B PRO'
-          : 'Penagihan & Piutang B2B',
+          ? t('feature_kasir_pos', 'Sales Order & Kasir Hub B2B PRO')
+          : t('feature_kasir_ar', 'Penagihan & Piutang B2B'),
         gradient: 'from-emerald-600 to-teal-600',
       };
     case 'sirkulasi-galon':
       return {
         initials: 'RBA',
-        name: 'Retur Barang & Aset Logistik',
+        name: t('sirkulasi_title', 'Retur Barang & Aset Logistik'),
         gradient: 'from-cyan-600 to-teal-600',
       };
     case 'dashboard':
       return {
         initials: 'POD',
-        name: 'Pusat Distribusi',
+        name: t('feature_dashboard', 'Pusat Distribusi'),
         gradient: 'from-blue-600 to-indigo-600',
       };
     case 'order':
+    case 'kepala-toko':
       return {
-        initials: 'PPS',
-        name: 'Pelayanan Pesanan',
+        initials: 'SO',
+        name: t('nav_sales_order', 'Sales Order'),
         gradient: 'from-teal-600 to-emerald-600',
       };
     case 'maps-pelanggan':
       return {
         initials: 'PTP',
-        name: 'Data Peta Toko',
+        name: t('feature_maps', 'Data Peta Toko'),
         gradient: 'from-sky-600 to-blue-600',
       };
     case 'armada':
+    case 'kepala-gudang':
       return {
-        initials: 'LEA',
-        name: 'Logistik & Ekspedisi Armada',
+        initials: 'WH',
+        name: t('feature_kepala_gudang', 'Kepala Gudang'),
         gradient: 'from-amber-600 to-orange-600',
       };
     case 'piutang':
       return {
         initials: 'BPT',
-        name: 'Buku Piutang & Tempo',
+        name: t('piutang_title', 'Buku Piutang & Tempo'),
         gradient: 'from-rose-600 to-pink-600',
       };
     case 'whatsapp':
       return {
         initials: 'PNT',
-        name: 'Pusat Notifikasi & Tagihan',
+        name: t('whatsapp_title', 'Pusat Notifikasi & Tagihan'),
         gradient: 'from-emerald-600 to-green-600',
       };
     case 'hr':
       return {
         initials: 'MSP',
-        name: 'Manajemen SDM & Payroll',
+        name: t('feature_hr', 'Manajemen SDM & Payroll'),
         gradient: 'from-blue-600 to-cyan-600',
       };
     case 'admin-dokumen':
       return {
         initials: 'EXM',
-        name: 'Executive Manager',
+        name: t('feature_admin_dokumen', 'Executive Manager'),
         gradient: 'from-indigo-600 to-violet-600',
+      };
+    case 'settings':
+      return {
+        initials: 'SET',
+        name: t('feature_settings', 'Pengaturan Aplikasi'),
+        gradient: 'from-cyan-600 to-blue-600',
       };
     case 'super-admin':
       return {
         initials: 'SAR',
-        name: 'Super Admin Root',
+        name: t('feature_super_admin', 'Super Admin Root'),
         gradient: 'from-rose-600 to-red-600',
       };
     case 'driver-mobile':
+    case 'kanvaser':
       return {
         initials: 'MKO',
-        name: 'Monitoring Kanvaser & Order Toko',
+        name: t('feature_driver_mobile', 'Monitoring Kanvaser & Order Toko'),
         gradient: 'from-orange-600 to-amber-600',
       };
     case 'water_fmcg':
       return {
         initials: 'PDB',
-        name: 'Pusat Distribusi B2B',
+        name: t('water_fmcg_title', 'Pusat Distribusi B2B'),
         gradient: 'from-cyan-600 to-sky-600',
       };
     default:
@@ -148,6 +163,8 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleTheme,
   isSidebarCollapsed = false,
   onToggleSidebar,
+  loggedInUserId,
+  onLogout,
   products = [],
 }) => {
   const { language, setLanguage, t } = useLanguage();
@@ -297,6 +314,11 @@ export const Header: React.FC<HeaderProps> = ({
           title: t('water_fmcg_title', 'Pusat Distribusi B2B (Multi-Drop Hub)'),
           desc: t('water_fmcg_desc', 'Depo Air RO & FMCG Multi-Drop • Konservasi Tabung Galon & Aging Piutang Tempo'),
         };
+      case 'settings':
+        return {
+          title: t('settings_title', 'Pengaturan Aplikasi Standar'),
+          desc: t('settings_desc', 'Konfigurasi profil perusahaan, logo & QRIS merchant, preferensi cetak thermal, tema, dan notifikasi.'),
+        };
       default:
         return {
           title: t('app_management', 'OmniFlow Hub'),
@@ -306,7 +328,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const pageInfo = getPageTitle(activeMenu);
-  const featureProfile = getFeatureProfileInfo(activeMenu);
+  const featureProfile = getFeatureProfileInfo(activeMenu, t);
 
   return (
     <header
@@ -320,7 +342,11 @@ export const Header: React.FC<HeaderProps> = ({
             id="btn-toggle-sidebar"
             onClick={onToggleSidebar}
             className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:text-white bg-slate-900/90 border-[1.5px] border-slate-700/80 hover:border-cyan-400 hover:ring-1 hover:ring-cyan-400/50 hover:shadow-[0_0_15px_rgba(6,182,212,0.45)] [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:hover:border-cyan-500 [body.light-theme_&]:hover:bg-slate-200 transition-all cursor-pointer shrink-0"
-            title={isSidebarCollapsed ? 'Perluas Sidebar Navigasi' : 'Ciutkan Sidebar ke Rail Mode'}
+            title={
+              isSidebarCollapsed
+                ? t('sidebar_expand_title', 'Perluas Sidebar Navigasi')
+                : t('sidebar_collapse_title', 'Ciutkan Sidebar ke Rail Mode')
+            }
           >
             {isSidebarCollapsed ? (
               <PanelLeft className="w-4 h-4 text-cyan-400" />
@@ -354,7 +380,7 @@ export const Header: React.FC<HeaderProps> = ({
             })()}
           </h2>
           <p className="text-[9.5px] text-cyan-400 [body.light-theme_&]:text-cyan-700 font-bold uppercase tracking-wider truncate">
-            Pusat Operasional &amp; Distribusi
+            {t('header_ops_subtitle', 'Pusat Operasional & Distribusi')}
           </p>
         </div>
       </div>
@@ -363,19 +389,25 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
         {/* Simulation Mode Active Status Banner if simulation active */}
         {(localStorage.getItem('omni_data_mode') === 'SIMULATION' || (products && products.length > 0)) && (
-          <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-[10px] font-mono font-bold text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.35)] animate-pulse shrink-0" title="Aplikasi sedang dalam Mode Simulasi / Data Dummy. Kembalikan ke Mode Riil Kosong di Super Admin sebelum serah terima.">
+          <div
+            className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-[10px] font-mono font-bold text-amber-300 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:border-amber-300 [body.light-theme_&]:text-amber-800 shadow-[0_0_12px_rgba(245,158,11,0.35)] animate-pulse shrink-0"
+            title={t(
+              'header_sim_tooltip',
+              'Aplikasi sedang dalam Mode Simulasi / Data Dummy. Kembalikan ke Mode Riil Kosong di Super Admin sebelum serah terima.'
+            )}
+          >
             <span className="w-2 h-2 rounded-full bg-amber-400" />
-            <span>MODE: SIMULASI / DUMMY</span>
+            <span>{t('header_sim_mode', 'MODE: SIMULASI / DUMMY')}</span>
           </div>
         )}
 
         {/* 1. Jam Ringkas Digital ("00:48 WITA") */}
         <div
           id="header-clock"
-          className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-700/80 text-[10.5px] font-mono font-semibold text-slate-200 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-800 shadow-xs shrink-0"
-          title="Waktu Depo Makassar (WITA)"
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-700/80 text-[10.5px] font-mono font-semibold text-slate-200 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-800 shadow-xs shrink-0"
+          title={t('header_clock_tooltip', 'Waktu Depo Makassar (WITA)')}
         >
-          <Clock className="w-3.5 h-3.5 text-cyan-400 [body.light-theme_&]:text-cyan-600" />
+          <Clock className="w-3.5 h-3.5 text-cyan-400 [body.light-theme_&]:text-blue-600" />
           <span>{currentTime || '08:00 WITA'}</span>
         </div>
 
@@ -383,8 +415,8 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           id="btn-toggle-theme"
           onClick={onToggleTheme}
-          className="p-1.5 rounded-lg text-slate-300 hover:text-white bg-slate-900 border border-slate-700/80 hover:border-amber-400 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-800 transition-all cursor-pointer shrink-0 shadow-xs"
-          title={isDarkMode ? 'Mode Terang' : 'Mode Gelap'}
+          className="p-1.5 rounded-lg [body.light-theme_&]:rounded-full text-slate-300 hover:text-white bg-slate-900 border border-slate-700/80 hover:border-amber-400 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:hover:border-blue-400 [body.light-theme_&]:hover:bg-slate-50 [body.light-theme_&]:text-slate-800 transition-all cursor-pointer shrink-0 shadow-xs"
+          title={isDarkMode ? t('header_toggle_light', 'Mode Terang') : t('header_toggle_dark', 'Mode Gelap')}
         >
           {isDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
         </button>
@@ -392,16 +424,16 @@ export const Header: React.FC<HeaderProps> = ({
         {/* 3. Toggle Bahasa [ID | EN] */}
         <div
           id="btn-header-language-toggle"
-          className="flex items-center p-0.5 rounded-lg bg-slate-900 border border-slate-700/80 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 shadow-xs shrink-0"
-          title="Ganti Bahasa / Switch Language"
+          className="flex items-center p-0.5 rounded-lg [body.light-theme_&]:rounded-full bg-slate-900 border border-slate-700/80 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 shadow-xs shrink-0 gap-0.5"
+          title={t('header_lang_tooltip', 'Ganti Bahasa / Switch Language')}
         >
           <button
             type="button"
             onClick={() => setLanguage('id')}
-            className={`px-1.5 py-0.5 rounded-md text-[10px] font-black transition-all cursor-pointer flex items-center gap-1 ${
+            className={`px-2 py-0.5 rounded-md [body.light-theme_&]:rounded-full text-[10px] font-black transition-all cursor-pointer flex items-center gap-1 ${
               language === 'id'
-                ? 'bg-cyan-500 text-slate-950 shadow-[0_0_10px_rgba(6,182,212,0.45)]'
-                : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
+                ? 'bg-cyan-500 text-slate-950 shadow-[0_0_10px_rgba(6,182,212,0.45)] [body.light-theme_&]:bg-blue-600 [body.light-theme_&]:text-white [body.light-theme_&]:shadow-sm light-pill-blue'
+                : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900 [body.light-theme_&]:hover:bg-slate-200/70'
             }`}
           >
             <span>🇮🇩</span>
@@ -410,10 +442,10 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => setLanguage('en')}
-            className={`px-1.5 py-0.5 rounded-md text-[10px] font-black transition-all cursor-pointer flex items-center gap-1 ${
+            className={`px-2 py-0.5 rounded-md [body.light-theme_&]:rounded-full text-[10px] font-black transition-all cursor-pointer flex items-center gap-1 ${
               language === 'en'
-                ? 'bg-cyan-500 text-slate-950 shadow-[0_0_10px_rgba(6,182,212,0.45)]'
-                : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
+                ? 'bg-cyan-500 text-slate-950 shadow-[0_0_10px_rgba(6,182,212,0.45)] [body.light-theme_&]:bg-blue-600 [body.light-theme_&]:text-white [body.light-theme_&]:shadow-sm light-pill-blue'
+                : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900 [body.light-theme_&]:hover:bg-slate-200/70'
             }`}
           >
             <span>🇬🇧</span>
@@ -424,7 +456,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* 4. Komponen Profil Dinamis di Sudut Paling Kanan (Horizontal Flex-Row Pill Badge) */}
         <div
           id="header-profile-status"
-          className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-slate-800/80 border border-slate-700/60 hover:border-cyan-500/50 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:hover:border-cyan-600/50 shadow-xs select-none shrink-0 transition-all"
+          className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-slate-800/80 border border-slate-700/60 hover:border-cyan-500/50 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:hover:border-blue-500 shadow-xs select-none shrink-0 transition-all"
           title={`Indikator Status: ${featureProfile.name} • Klik avatar untuk unggah foto profil kustom`}
         >
           {/* Avatar Bundar di Sisi KIRI */}
@@ -436,11 +468,11 @@ export const Header: React.FC<HeaderProps> = ({
               <img
                 src={customProfilePhoto}
                 alt={featureProfile.name}
-                className="w-8 h-8 rounded-full object-cover border-[1.5px] border-cyan-400/90 shadow-[0_0_10px_rgba(6,182,212,0.35)] ring-1 ring-cyan-500/30"
+                className="w-8 h-8 rounded-full object-cover border-[1.5px] border-cyan-400/90 [body.light-theme_&]:border-blue-600 shadow-[0_0_10px_rgba(6,182,212,0.35)] [body.light-theme_&]:shadow-xs ring-1 ring-cyan-500/30 [body.light-theme_&]:ring-blue-500/20"
               />
             ) : (
               <div
-                className={`w-8 h-8 rounded-full bg-gradient-to-tr ${featureProfile.gradient} text-white font-black text-[10.5px] font-mono tracking-wider flex items-center justify-center border-[1.5px] border-cyan-400/90 shadow-[0_0_10px_rgba(6,182,212,0.35)] ring-1 ring-cyan-500/30`}
+                className={`w-8 h-8 rounded-full bg-gradient-to-tr ${featureProfile.gradient} text-white force-text-white font-black text-[10.5px] font-mono tracking-wider flex items-center justify-center border-[1.5px] border-cyan-400/90 [body.light-theme_&]:border-blue-600 shadow-[0_0_10px_rgba(6,182,212,0.35)] [body.light-theme_&]:shadow-xs ring-1 ring-cyan-500/30 [body.light-theme_&]:ring-blue-500/20`}
               >
                 {featureProfile.initials}
               </div>
@@ -456,7 +488,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={handleRemoveCustomPhoto}
-                className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center text-[9px] font-bold shadow-sm opacity-0 group-hover/avatar:opacity-100 transition-opacity z-10 cursor-pointer"
+                className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white force-text-white flex items-center justify-center text-[9px] font-bold shadow-sm opacity-0 group-hover/avatar:opacity-100 transition-opacity z-10 cursor-pointer"
                 title="Hapus foto kustom & kembali ke inisial"
               >
                 ×
@@ -470,7 +502,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             </span>
-            <span className="text-[11px] sm:text-[11.5px] font-medium tracking-tight text-slate-200 [body.light-theme_&]:text-slate-800 truncate max-w-[120px] sm:max-w-[185px] lg:max-w-[220px]">
+            <span className="text-[11px] sm:text-[11.5px] font-semibold tracking-tight text-slate-200 [body.light-theme_&]:text-slate-900 truncate max-w-[120px] sm:max-w-[185px] lg:max-w-[220px]">
               {featureProfile.name}
             </span>
           </div>
@@ -484,6 +516,20 @@ export const Header: React.FC<HeaderProps> = ({
             onChange={handlePhotoUpload}
           />
         </div>
+
+        {/* 5. Tombol Keluar (Logout) */}
+        {onLogout && (
+          <button
+            id="btn-header-logout"
+            type="button"
+            onClick={onLogout}
+            className="p-1.5 px-2.5 [body.light-theme_&]:px-3 rounded-lg [body.light-theme_&]:rounded-full text-slate-300 hover:text-rose-300 bg-slate-900 border border-slate-700/80 hover:border-rose-500/60 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:hover:bg-rose-50 [body.light-theme_&]:hover:text-rose-700 [body.light-theme_&]:hover:border-rose-300 transition-all cursor-pointer shrink-0 shadow-xs flex items-center gap-1.5 text-[11px] font-bold"
+            title={loggedInUserId ? `Keluar (${loggedInUserId})` : 'Keluar ke Halaman Login'}
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{t('header_logout', 'Keluar')}</span>
+          </button>
+        )}
       </div>
     </header>
   );

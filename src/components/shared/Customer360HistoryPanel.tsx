@@ -56,8 +56,8 @@ export const Customer360HistoryPanel: React.FC<Customer360HistoryPanelProps> = (
   );
 
   return (
-    <div className="fixed inset-0 z-[99999] bg-slate-950/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-2xl bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/60 [body.light-theme_&]:border-cyan-500 rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-[0_0_40px_rgba(6,182,212,0.3)] space-y-4 max-h-[92vh] overflow-y-auto text-slate-100 [body.light-theme_&]:text-slate-900">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      <div className="relative w-full sm:max-w-2xl bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/60 [body.light-theme_&]:border-cyan-500 rounded-xl p-4 sm:p-6 shadow-[0_0_40px_rgba(6,182,212,0.3)] space-y-4 max-h-[88vh] overflow-y-auto my-auto text-slate-100 [body.light-theme_&]:text-slate-900">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-3">
           <div className="flex items-start gap-3">

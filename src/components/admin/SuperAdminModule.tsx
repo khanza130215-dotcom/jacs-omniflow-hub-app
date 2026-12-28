@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Server,
   ShieldCheck,
@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
-  Database,
   Building2,
   Save,
   Cpu,
@@ -21,9 +20,14 @@ import {
   ShieldAlert,
   CreditCard,
   Sparkles,
+  Eye,
+  EyeOff,
+  KeyRound,
+  AlertCircle,
+  UserPlus,
+  Shield,
 } from 'lucide-react';
 import { SuperAdminCreditControlPanel } from '../shared/SuperAdminCreditControlPanel';
-import { DbProductsImportPanel } from '../shared/DbProductsImportPanel';
 import { SuperAdmin21AgentSimulatorPanel } from './SuperAdmin21AgentSimulatorPanel';
 import { SuperAdminDataTestingView } from './SuperAdminDataTestingView';
 import { useOmniFlow } from '../../context/OmniFlowContext';
@@ -38,21 +42,28 @@ export interface SuperAdminModuleProps {
   logoUrl?: string;
   onUpdateLogoUrl?: (url: string) => void;
   onOpenFirstRunWizard?: () => void;
+  authToken?: string;
 }
 
 export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
-  isSuperAdminUnlocked = true,
+  isSuperAdminUnlocked = false,
   onUnlockPin,
   onLockSession,
   onExitToNormalMode,
   logoUrl,
   onUpdateLogoUrl,
   onOpenFirstRunWizard,
+  authToken,
 }) => {
+  const [pinInput, setPinInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [shake, setShake] = useState(false);
+
   const { state, dispatch } = useOmniFlow();
 
-  // Active Tab state for 5 horizontal tabs
-  const [activeTab, setActiveTab] = useState<'telemetry' | 'identity' | 'credit' | 'import' | 'simulator'>('telemetry');
+  // Active Tab state for 4 horizontal tabs
+  const [activeTab, setActiveTab] = useState<'telemetry' | 'identity' | 'credit' | 'simulator'>('telemetry');
 
   // Maintenance Mode Toggle State
   const [isMaintenanceMode, setIsMaintenanceMode] = useState<boolean>(() => {
@@ -80,6 +91,189 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
     `[${new Date().toISOString().slice(0, 19).replace('T', ' ')}] [AUTH_GUARD] Root authority token verified (Session valid: 24ms)`,
     `[${new Date().toISOString().slice(0, 19).replace('T', ' ')}] [CRON_DISPATCH] Auto-reconciliation background worker idle (0 errors)`,
   ]);
+
+  const [authUsers, setAuthUsers] = useState<Array<{ userId: string; role: string; createdAt: string }>>([]);
+  const [newAccountUserId, setNewAccountUserId] = useState('');
+  const [newAccountPassword, setNewAccountPassword] = useState('');
+  const [newAccountRole, setNewAccountRole] = useState('CASHIER');
+  const [isSavingAccount, setIsSavingAccount] = useState(false);
+
+  const loadAuthUsers = async () => {
+    if (!authToken) return;
+    try {
+      const res = await fetch('/api/auth/users', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data?.users)) {
+        setAuthUsers(data.users);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (isSuperAdminUnlocked && authToken) {
+      loadAuthUsers();
+    }
+  }, [isSuperAdminUnlocked, authToken]);
+
+  const handleCreateOrUpdateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authToken) {
+      showToast('⚠️ Token sesi tidak tersedia.');
+      return;
+    }
+    setIsSavingAccount(true);
+    try {
+      const res = await fetch('/api/auth/users', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          userId: newAccountUserId.trim(),
+          password: newAccountPassword,
+          role: newAccountRole,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        showToast(`⚠️ ${data?.message || 'Gagal menyimpan akun.'}`);
+        return;
+      }
+      setNewAccountUserId('');
+      setNewAccountPassword('');
+      await loadAuthUsers();
+      showToast(`✓ Akun "${data.user.userId}" (${data.user.role}) tersimpan.`);
+    } finally {
+      setIsSavingAccount(false);
+    }
+  };
+
+  const handleDeleteAccount = async (userId: string) => {
+    if (!authToken) return;
+    try {
+      const res = await fetch(`/api/auth/users/${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        showToast(`⚠️ ${data?.message || 'Gagal menghapus akun.'}`);
+        return;
+      }
+      await loadAuthUsers();
+      showToast(`✓ Akun "${userId}" dihapus.`);
+    } catch {
+      showToast('⚠️ Gagal menghubungi server.');
+    }
+  };
+
+  useEffect(() => {
+    if (!isSuperAdminUnlocked) {
+      setPinInput('');
+      setPinError(null);
+      setShowPassword(false);
+    }
+  }, [isSuperAdminUnlocked]);
+
+  if (!isSuperAdminUnlocked) {
+    const handleVerifyPin = (e?: React.FormEvent) => {
+      if (e) e.preventDefault();
+      if (pinInput === 'Admin123') {
+        setPinInput('');
+        setPinError(null);
+        setShowPassword(false);
+        if (onUnlockPin) onUnlockPin();
+      } else {
+        setPinError('PIN Superadmin salah. Akses ditolak.');
+        setShake(true);
+        setTimeout(() => setShake(false), 500);
+        setPinInput('');
+      }
+    };
+
+    return (
+      <div className="h-full flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-md select-none">
+        <div className={`w-full max-w-md bg-slate-900 border-2 ${shake ? 'border-red-500 animate-bounce' : 'border-rose-600/80'} rounded-2xl shadow-2xl overflow-hidden p-6 text-white space-y-5 transition-all`}>
+          <div className="flex items-center gap-3.5 pb-4 border-b border-rose-900/50">
+            <div className="w-12 h-12 rounded-xl bg-rose-600/30 text-rose-400 border border-rose-500 flex items-center justify-center shadow-[0_0_20px_rgba(225,29,72,0.4)]">
+              <ShieldAlert className="w-6 h-6 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-[9.5px] font-mono font-black uppercase px-2 py-0.5 rounded bg-rose-600 text-white shadow-xs">
+                  ROOT SECURITY
+                </span>
+              </div>
+              <h2 className="text-base sm:text-lg font-black text-white mt-1">
+                Masukkan PIN Superadmin
+              </h2>
+            </div>
+          </div>
+
+          <form onSubmit={handleVerifyPin} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-300 block">
+                Kata Sandi / PIN Superadmin:
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoFocus
+                  value={pinInput}
+                  onChange={(e) => {
+                    setPinInput(e.target.value);
+                    setPinError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleVerifyPin();
+                    }
+                  }}
+                  placeholder="Masukkan PIN..."
+                  className={`w-full py-3 pl-3.5 pr-11 rounded-xl bg-slate-950 border-2 ${
+                    pinError ? 'border-red-500 bg-red-950/20' : 'border-slate-700 focus:border-rose-500'
+                  } text-white font-mono text-sm outline-none transition-all shadow-inner`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  title={showPassword ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {pinError && (
+              <div className="p-3 rounded-xl bg-rose-500/20 border border-rose-500/50 text-rose-300 text-xs font-bold flex items-center gap-2 animate-fadeIn">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{pinError}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs sm:text-sm shadow-[0_0_20px_rgba(225,29,72,0.5)] transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 border border-rose-400/50"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>Masuk</span>
+            </button>
+          </form>
+
+          <p className="text-[10px] text-slate-500 text-center font-mono">
+            🔒 Protected by Root Security Protocol • OmniFlow Hub
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Handle Save White-Label Company Name
   const handleSaveWhiteLabel = async (e: React.FormEvent) => {
@@ -257,86 +451,97 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
       </div>
 
       {/* ===================================================================== */}
-      {/* HORIZONTAL TAB NAVBAR (5 TABS) - SOFT INDIGO/SLATE ACCENT */}
+      {/* HORIZONTAL TAB NAVBAR (4 TABS) - SOFT INDIGO/SLATE ACCENT */}
       {/* ===================================================================== */}
       <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-950/80 [body.light-theme_&]:bg-slate-100 border border-slate-800 [body.light-theme_&]:border-slate-300 rounded-2xl shrink-0 shadow-lg">
         <button
           type="button"
           onClick={() => setActiveTab('telemetry')}
-          className={`flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`group relative flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-black transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'telemetry'
               ? 'bg-indigo-600 text-white shadow-[0_0_15px_rgba(99,102,241,0.45)] border border-indigo-400'
               : 'text-slate-400 hover:text-white bg-slate-900/50 [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
           }`}
         >
-          <Server className="w-3.5 h-3.5" />
-          <span>1. Telemetri &amp; Server</span>
+          <Server className="w-3.5 h-3.5 transition-transform duration-200 group-hover:scale-110" />
+          <span>Telemetri &amp; Server</span>
+          <span
+            aria-hidden="true"
+            className={`absolute bottom-0.5 left-4 right-4 h-0.5 rounded-full bg-white/90 transition-all duration-200 ease-out origin-center ${
+              activeTab === 'telemetry' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-35 group-hover:scale-x-75'
+            }`}
+          />
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('identity')}
-          className={`flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`group relative flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-black transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'identity'
               ? 'bg-indigo-600 text-white shadow-[0_0_15px_rgba(99,102,241,0.45)] border border-indigo-400'
               : 'text-slate-400 hover:text-white bg-slate-900/50 [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
           }`}
         >
-          <Building2 className="w-3.5 h-3.5" />
-          <span>2. Identitas &amp; Mode Data</span>
+          <Building2 className="w-3.5 h-3.5 transition-transform duration-200 group-hover:scale-110" />
+          <span>Identitas &amp; Mode Data</span>
+          <span
+            aria-hidden="true"
+            className={`absolute bottom-0.5 left-4 right-4 h-0.5 rounded-full bg-white/90 transition-all duration-200 ease-out origin-center ${
+              activeTab === 'identity' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-35 group-hover:scale-x-75'
+            }`}
+          />
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('credit')}
-          className={`flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`group relative flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-black transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'credit'
               ? 'bg-indigo-600 text-white shadow-[0_0_15px_rgba(99,102,241,0.45)] border border-indigo-400'
               : 'text-slate-400 hover:text-white bg-slate-900/50 [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
           }`}
         >
-          <CreditCard className="w-3.5 h-3.5" />
-          <span>3. Kontrol Kredit &amp; Hold</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('import')}
-          className={`flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
-            activeTab === 'import'
-              ? 'bg-indigo-600 text-white shadow-[0_0_15px_rgba(99,102,241,0.45)] border border-indigo-400'
-              : 'text-slate-400 hover:text-white bg-slate-900/50 [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
-          }`}
-        >
-          <Database className="w-3.5 h-3.5" />
-          <span>4. Impor Master SKU</span>
+          <CreditCard className="w-3.5 h-3.5 transition-transform duration-200 group-hover:scale-110" />
+          <span>Kontrol Kredit &amp; Hold</span>
+          <span
+            aria-hidden="true"
+            className={`absolute bottom-0.5 left-4 right-4 h-0.5 rounded-full bg-white/90 transition-all duration-200 ease-out origin-center ${
+              activeTab === 'credit' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-35 group-hover:scale-x-75'
+            }`}
+          />
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('simulator')}
-          className={`flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+          className={`group relative flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-black transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
             activeTab === 'simulator'
               ? 'bg-indigo-600 text-white shadow-[0_0_15px_rgba(99,102,241,0.45)] border border-indigo-400'
               : 'text-slate-400 hover:text-white bg-slate-900/50 [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
           }`}
         >
-          <Terminal className="w-3.5 h-3.5" />
-          <span>5. 21-Agent QA &amp; Log</span>
+          <Terminal className="w-3.5 h-3.5 transition-transform duration-200 group-hover:scale-110" />
+          <span>21-Agent QA &amp; Log</span>
+          <span
+            aria-hidden="true"
+            className={`absolute bottom-0.5 left-4 right-4 h-0.5 rounded-full bg-white/90 transition-all duration-200 ease-out origin-center ${
+              activeTab === 'simulator' ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0 group-hover:opacity-35 group-hover:scale-x-75'
+            }`}
+          />
         </button>
       </div>
 
       {/* ===================================================================== */}
       {/* TAB CONTENT AREA */}
       {/* ===================================================================== */}
-      <div className="flex-1 min-h-0 space-y-4">
+      <div key={activeTab} className="flex-1 min-h-0 space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-200">
         {/* TAB 1: TELEMETRI & SERVER */}
         {activeTab === 'telemetry' && (
-          <div className="space-y-4 animate-in fade-in duration-200">
+          <div className="space-y-4">
             {/* 3 Metrics */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {/* Metric 1: Latency */}
-              <div className="rounded-2xl p-4 bg-slate-900/80 border border-slate-700/80 hover:border-emerald-500/60 transition-all shadow-lg flex items-center gap-3.5">
+              <div className="rounded-2xl p-4 bg-slate-900/80 border border-slate-700/80 hover:border-emerald-500/60 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] shadow-lg flex items-center gap-3.5">
                 <div className="w-12 h-12 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shrink-0 shadow-[0_0_15px_rgba(16,185,129,0.3)]">
                   <Wifi className="w-6 h-6" />
                 </div>
@@ -354,7 +559,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
               </div>
 
               {/* Metric 2: Uptime Sistem */}
-              <div className="rounded-2xl p-4 bg-slate-900/80 border border-slate-700/80 hover:border-cyan-500/60 transition-all shadow-lg flex items-center gap-3.5">
+              <div className="rounded-2xl p-4 bg-slate-900/80 border border-slate-700/80 hover:border-cyan-500/60 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] shadow-lg flex items-center gap-3.5">
                 <div className="w-12 h-12 rounded-xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center shrink-0 shadow-[0_0_15px_rgba(6,182,212,0.3)]">
                   <Clock className="w-6 h-6" />
                 </div>
@@ -372,7 +577,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
 
               {/* Metric 3: Mode Operasional */}
               <div
-                className={`rounded-2xl p-4 bg-slate-900/80 border transition-all shadow-lg flex items-center gap-3.5 ${
+                className={`rounded-2xl p-4 bg-slate-900/80 border transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] shadow-lg flex items-center gap-3.5 ${
                   isMaintenanceMode
                     ? 'border-amber-500/60 shadow-[0_0_20px_rgba(245,158,11,0.2)]'
                     : 'border-slate-700/80 hover:border-emerald-500/60'
@@ -420,7 +625,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadBackup}
-                  className="p-3.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-cyan-400 hover:bg-slate-900 text-left transition-all duration-200 group cursor-pointer shadow-md flex items-start gap-3"
+                  className="p-3.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-cyan-400 hover:bg-slate-900 text-left transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] group cursor-pointer shadow-md flex items-start gap-3"
                 >
                   <div className="w-9 h-9 rounded-lg bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
                     <Download className="w-4 h-4" />
@@ -439,7 +644,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
                 <button
                   type="button"
                   onClick={handleClearCache}
-                  className="p-3.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-emerald-400 hover:bg-slate-900 text-left transition-all duration-200 group cursor-pointer shadow-md flex items-start gap-3"
+                  className="p-3.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-emerald-400 hover:bg-slate-900 text-left transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] group cursor-pointer shadow-md flex items-start gap-3"
                 >
                   <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
                     <Trash2 className="w-4 h-4" />
@@ -458,7 +663,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
                 <button
                   type="button"
                   onClick={handleToggleMaintenance}
-                  className={`p-3.5 rounded-xl border text-left transition-all duration-200 group cursor-pointer shadow-md flex items-start gap-3 ${
+                  className={`p-3.5 rounded-xl border text-left transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] group cursor-pointer shadow-md flex items-start gap-3 ${
                     isMaintenanceMode
                       ? 'bg-amber-950/40 border-amber-500/60 shadow-[0_0_15px_rgba(245,158,11,0.25)]'
                       : 'bg-slate-950 border-slate-700 hover:border-amber-400 hover:bg-slate-900'
@@ -541,6 +746,93 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
 
             {/* Data Mode & Modular Seeder View */}
             <SuperAdminDataTestingView onNotify={showToast} />
+
+            {/* Account & RBAC Provisioning Card */}
+            {authToken && (
+              <div className="glass-panel p-5 rounded-2xl border border-slate-700/80 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 shadow-xl space-y-4">
+                <div className="flex items-center gap-3 border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/40 flex items-center justify-center shadow-md">
+                    <UserPlus className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-white [body.light-theme_&]:text-slate-900">
+                      Manajemen Akun Login &amp; Role (RBAC)
+                    </h3>
+                    <p className="text-xs text-slate-400 [body.light-theme_&]:text-slate-600">
+                      Tambah atau perbarui akun login staf dengan hak akses role terpisah.
+                    </p>
+                  </div>
+                </div>
+
+                <form onSubmit={handleCreateOrUpdateAccount} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={newAccountUserId}
+                    onChange={(e) => setNewAccountUserId(e.target.value)}
+                    placeholder="User ID baru"
+                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-semibold [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                  />
+                  <input
+                    type="password"
+                    required
+                    value={newAccountPassword}
+                    onChange={(e) => setNewAccountPassword(e.target.value)}
+                    placeholder="Password (min. 4 karakter)"
+                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-semibold [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                  />
+                  <select
+                    value={newAccountRole}
+                    onChange={(e) => setNewAccountRole(e.target.value)}
+                    className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-bold [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                  >
+                    <option value="MANAGER">Manager / Owner</option>
+                    <option value="CASHIER">Admin Sales</option>
+                    <option value="KANVASER">Sales &amp; Kanvaser</option>
+                    <option value="GUDANG">Kepala Gudang</option>
+                    <option value="FINANCE">Finance &amp; AR</option>
+                    <option value="HRD">Staf HRD</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={isSavingAccount}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white force-text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>{isSavingAccount ? 'Menyimpan...' : 'Simpan Akun'}</span>
+                  </button>
+                </form>
+
+                {authUsers.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {authUsers.map((u) => (
+                      <div
+                        key={u.userId}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-200 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Shield className="w-3.5 h-3.5 text-cyan-400 [body.light-theme_&]:text-cyan-600 shrink-0" />
+                          <span className="font-bold text-white [body.light-theme_&]:text-slate-900 truncate">
+                            {u.userId}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 [body.light-theme_&]:bg-slate-200 [body.light-theme_&]:text-slate-700 font-mono text-[10px]">
+                            {u.role}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAccount(u.userId)}
+                          className="text-rose-400 hover:text-rose-300 [body.light-theme_&]:text-rose-600 p-1 cursor-pointer"
+                          title={`Hapus ${u.userId}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -551,21 +843,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
           </div>
         )}
 
-        {/* TAB 4: IMPOR MASTER SKU */}
-        {activeTab === 'import' && (
-          <div className="space-y-4 animate-in fade-in duration-200">
-            <DbProductsImportPanel
-              roleLabel="Super Admin"
-              products={state.products}
-              onApplyProductsUpdate={(nextProducts) =>
-                dispatch({ type: 'SET_PRODUCTS', payload: nextProducts })
-              }
-              onNotify={showToast}
-            />
-          </div>
-        )}
-
-        {/* TAB 5: 21-AGENT QA & LOG */}
+        {/* TAB 4: 21-AGENT QA & LOG */}
         {activeTab === 'simulator' && (
           <div className="space-y-4 animate-in fade-in duration-200">
             <SuperAdmin21AgentSimulatorPanel onNotify={showToast} />

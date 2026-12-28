@@ -1,3 +1,5 @@
+import { getCompanyLogoUrl, getDepoProfile } from './depoProfile';
+
 export const DEFAULT_COMPANY_NAME = 'PT CAKRAWALA HALILINTAR — PUSAT OPERASIONAL & DISTRIBUSI';
 export const DEFAULT_MAKER_LABEL = 'Dibuat Oleh (Finance & Akuntansi)';
 export const DEFAULT_APPROVER_LABEL = 'Disetujui Oleh (Executive Manager)';
@@ -125,6 +127,7 @@ export interface PdfReportPayload {
   printDate?: string;
   companyName?: string;
   companyAddress?: string;
+  companyLogo?: string;
   summaryItems?: PdfReportSummaryItem[];
   sections: PdfReportSection[];
   notes?: string;
@@ -132,14 +135,29 @@ export interface PdfReportPayload {
   approverLabel?: string;
 }
 
+function isSafeLogoSrc(src?: string): string {
+  if (!src) return '';
+  const trimmed = src.trim();
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^\/[a-zA-Z0-9._/-]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
+
 /**
  * Prepares a normalized print-ready A4 report payload for FinancePrintPreview & isolated iframe printing.
  */
 export function createPdfReportPayload(payload: PdfReportPayload): PdfReportPayload {
+  const profile = getDepoProfile();
   return {
     ...payload,
     orientation: payload.orientation || 'portrait',
-    companyName: payload.companyName || DEFAULT_COMPANY_NAME,
+    companyName: payload.companyName || profile.name || DEFAULT_COMPANY_NAME,
+    companyAddress: payload.companyAddress || profile.address,
+    companyLogo: payload.companyLogo !== undefined ? payload.companyLogo : getCompanyLogoUrl(),
     printDate: payload.printDate || formatPrintDateWita(),
     makerLabel: payload.makerLabel || DEFAULT_MAKER_LABEL,
     approverLabel: payload.approverLabel || DEFAULT_APPROVER_LABEL,
@@ -270,6 +288,15 @@ function buildPrintableHtml(report: PdfReportPayload): string {
       padding-bottom: 8px;
       margin-bottom: 10px;
       text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .letterhead img.company-logo {
+      max-height: 40px;
+      max-width: 120px;
+      object-fit: contain;
+      margin-bottom: 4px;
     }
     .letterhead h1 {
       margin: 0;
@@ -451,6 +478,7 @@ function buildPrintableHtml(report: PdfReportPayload): string {
 <body>
   <div class="page-wrap">
     <div class="letterhead">
+      ${isSafeLogoSrc(report.companyLogo) ? `<img src="${escapeHtml(isSafeLogoSrc(report.companyLogo))}" alt="${escapeHtml(companyName)}" class="company-logo" />` : ''}
       <h1>${escapeHtml(companyName)}</h1>
       ${report.companyAddress ? `<p class="report-subtitle">${escapeHtml(report.companyAddress)}</p>` : ''}
       <p class="sub-brand">Divisi Finance &amp; Akuntansi • Dokumen Resmi Distribusi B2B</p>

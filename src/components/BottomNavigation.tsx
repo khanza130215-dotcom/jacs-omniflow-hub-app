@@ -14,7 +14,7 @@ import {
   ClipboardList,
   Sparkles,
   ChevronRight,
-  ShieldCheck,
+  Lock,
 } from 'lucide-react';
 
 interface BottomNavigationProps {
@@ -61,6 +61,8 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
         return t('menu_hr', 'Manajemen SDM & Payroll');
       case 'admin-dokumen':
         return t('menu_admin', fallback);
+      case 'settings':
+        return t('nav_pengaturan', 'Pengaturan');
       case 'super-admin':
         return t('menu_super_admin', fallback);
       default:
@@ -69,12 +71,13 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
   };
 
   const handleSelect = (menu: ActiveMenu) => {
+    if (!isAllowed(menu)) return;
     onSelectMenu(menu);
     setIsDrawerOpen(false);
   };
 
   const isAllowed = (menuId: ActiveMenu) => {
-    if (!allowedMenus || allowedMenus.length === 0) return true;
+    if (!allowedMenus) return true;
     return allowedMenus.includes(menuId);
   };
 
@@ -83,94 +86,118 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
       {/* BOTTOM MOBILE APP BAR (VISIBLE ON SMALL SCREENS) */}
       <nav
         id="jacs-bottom-nav"
-        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 backdrop-blur-xl border-t border-slate-800 px-2 py-1 shadow-2xl flex items-center justify-around"
+        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 [body.light-theme_&]:bg-white/95 [body.light-theme_&]:border-slate-200 backdrop-blur-xl border-t border-slate-800 px-2 py-1 shadow-2xl flex items-center justify-around"
       >
         {/* Tab 1: Dashboard */}
         <button
           type="button"
+          disabled={!isAllowed('dashboard')}
           onClick={() => handleSelect('dashboard')}
-          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
-            activeMenu === 'dashboard'
-              ? 'text-cyan-300 font-bold'
-              : 'text-slate-400 hover:text-white'
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all ${
+            !isAllowed('dashboard')
+              ? 'opacity-40 cursor-not-allowed text-slate-500'
+              : activeMenu === 'dashboard'
+              ? 'text-cyan-300 [body.light-theme_&]:text-cyan-700 font-bold cursor-pointer'
+              : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 cursor-pointer'
           }`}
         >
-          <Home className={`w-4 h-4 ${activeMenu === 'dashboard' ? 'text-cyan-400' : 'text-slate-400'}`} />
-          <span className="text-[9.5px] mt-0.5">{t('menu_dashboard', 'Beranda')}</span>
+          <Home className={`w-4 h-4 ${activeMenu === 'dashboard' ? 'text-cyan-400 [body.light-theme_&]:text-cyan-600' : 'text-slate-400'}`} />
+          <span className="text-[9.5px] mt-0.5">{t('nav_dashboard', 'Dashboard')}</span>
         </button>
 
         {/* Tab 2: Dual-Type Water & FMCG */}
         <button
           type="button"
+          disabled={!isAllowed('water_fmcg')}
           onClick={() => handleSelect('water_fmcg')}
-          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all relative cursor-pointer ${
-            activeMenu === 'water_fmcg'
-              ? 'text-cyan-300 font-black'
-              : 'text-slate-400 hover:text-white'
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all relative ${
+            !isAllowed('water_fmcg')
+              ? 'opacity-40 cursor-not-allowed text-slate-500'
+              : activeMenu === 'water_fmcg'
+              ? 'text-cyan-300 [body.light-theme_&]:text-cyan-700 font-black cursor-pointer'
+              : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 cursor-pointer'
           }`}
         >
           <div className="relative">
-            <Droplets className={`w-4 h-4 ${activeMenu === 'water_fmcg' ? 'text-cyan-400' : 'text-slate-400'}`} />
-            <span className="absolute -top-1.5 -right-2 w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+            <Droplets className={`w-4 h-4 ${activeMenu === 'water_fmcg' ? 'text-cyan-400 [body.light-theme_&]:text-cyan-600' : 'text-slate-400'}`} />
+            {!isAllowed('water_fmcg') && (
+              <Lock className="w-2.5 h-2.5 absolute -top-1 -right-2 text-slate-500" />
+            )}
           </div>
-          <span className="text-[9.5px] mt-0.5 font-bold">Air &amp; Sembako</span>
+          <span className="text-[9.5px] mt-0.5 font-bold">{t('bottom_water_fmcg', 'Air & Sembako')}</span>
         </button>
 
         {/* Tab 3: Sales & Distribusi (Driver Mobile) */}
         <button
           type="button"
+          disabled={!isAllowed('driver-mobile')}
           onClick={() => handleSelect('driver-mobile')}
-          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
-            activeMenu === 'driver-mobile'
-              ? 'text-cyan-300 font-bold'
-              : 'text-slate-400 hover:text-white'
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all relative ${
+            !isAllowed('driver-mobile')
+              ? 'opacity-40 cursor-not-allowed text-slate-500'
+              : activeMenu === 'driver-mobile'
+              ? 'text-cyan-300 [body.light-theme_&]:text-cyan-700 font-bold cursor-pointer'
+              : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 cursor-pointer'
           }`}
         >
-          <Truck className={`w-4 h-4 ${activeMenu === 'driver-mobile' ? 'text-cyan-400' : 'text-slate-400'}`} />
+          <div className="relative">
+            <Truck className={`w-4 h-4 ${activeMenu === 'driver-mobile' ? 'text-cyan-400 [body.light-theme_&]:text-cyan-600' : 'text-slate-400'}`} />
+            {!isAllowed('driver-mobile') && (
+              <Lock className="w-2.5 h-2.5 absolute -top-1 -right-2 text-slate-500" />
+            )}
+          </div>
           <span className="text-[9.5px] mt-0.5">NexaField</span>
         </button>
 
         {/* Tab 4: AR & Penagihan */}
         <button
           type="button"
+          disabled={!isAllowed('kasir')}
           onClick={() => handleSelect('kasir')}
-          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all cursor-pointer ${
-            activeMenu === 'kasir'
-              ? 'text-cyan-300 font-bold'
-              : 'text-slate-400 hover:text-white'
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition-all relative ${
+            !isAllowed('kasir')
+              ? 'opacity-40 cursor-not-allowed text-slate-500'
+              : activeMenu === 'kasir'
+              ? 'text-cyan-300 [body.light-theme_&]:text-cyan-700 font-bold cursor-pointer'
+              : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 cursor-pointer'
           }`}
         >
-          <CreditCard className={`w-4 h-4 ${activeMenu === 'kasir' ? 'text-cyan-400' : 'text-slate-400'}`} />
-          <span className="text-[9.5px] mt-0.5">AR &amp; Tagih</span>
+          <div className="relative">
+            <CreditCard className={`w-4 h-4 ${activeMenu === 'kasir' ? 'text-cyan-400 [body.light-theme_&]:text-cyan-600' : 'text-slate-400'}`} />
+            {!isAllowed('kasir') && (
+              <Lock className="w-2.5 h-2.5 absolute -top-1 -right-2 text-slate-500" />
+            )}
+          </div>
+          <span className="text-[9.5px] mt-0.5">{t('bottom_ar', 'AR & Tagih')}</span>
         </button>
 
         {/* Tab 5: Drawer Menu Lainnya */}
         <button
           type="button"
           onClick={() => setIsDrawerOpen(true)}
-          className="flex flex-col items-center justify-center py-1 px-2 rounded-xl text-slate-400 hover:text-white cursor-pointer transition-all"
+          className="flex flex-col items-center justify-center py-1 px-2 rounded-xl text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 cursor-pointer transition-all"
         >
           <Menu className="w-4 h-4 text-slate-400" />
-          <span className="text-[9.5px] mt-0.5">Lainnya</span>
+          <span className="text-[9.5px] mt-0.5">{t('bottom_more', 'Lainnya')}</span>
         </button>
       </nav>
 
       {/* MOBILE DRAWER MODAL / SHEET */}
       {isDrawerOpen && (
         <div className="sm:hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end justify-center animate-in fade-in duration-200">
-          <div className="w-full bg-slate-900 border-t border-slate-700 rounded-t-3xl max-h-[85vh] flex flex-col p-4 shadow-2xl text-slate-100">
+          <div className="w-full bg-slate-900 [body.light-theme_&]:bg-white border-t border-slate-700 [body.light-theme_&]:border-slate-200 rounded-t-3xl max-h-[85vh] flex flex-col p-4 shadow-2xl text-slate-100 [body.light-theme_&]:text-slate-900">
             {/* Drawer Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 shrink-0">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800 [body.light-theme_&]:border-slate-200 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-400 flex items-center justify-center text-xs">
                   <Droplets className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-black text-white uppercase tracking-wider">
-                    Menu DepoHub Pro
+                  <h3 className="text-xs font-black text-white [body.light-theme_&]:text-slate-900 uppercase tracking-wider">
+                    {t('bottom_menu_title', 'Menu DepoHub Pro')}
                   </h3>
                   <span className="text-[9px] text-slate-400 font-mono">
-                    Navigasi Cepat Seluruh Modul
+                    {t('bottom_menu_sub', 'Navigasi Cepat Seluruh Modul')}
                   </span>
                 </div>
               </div>
@@ -187,6 +214,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
             {/* Drawer Menu List */}
             <div className="py-2.5 overflow-y-auto space-y-1.5 flex-1 custom-scrollbar">
               {/* Highlight Menu: Distribusi Air & Sembako (Dual-Type) */}
+              {isAllowed('water_fmcg') && (
               <button
                 type="button"
                 onClick={() => handleSelect('water_fmcg')}
@@ -214,6 +242,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
                 </div>
                 <ChevronRight className="w-4 h-4 text-cyan-400 shrink-0" />
               </button>
+              )}
 
               {/* Loop remaining MENU_ITEMS */}
               {MENU_ITEMS.filter((item) => item.id !== 'water_fmcg' && isAllowed(item.id)).map(

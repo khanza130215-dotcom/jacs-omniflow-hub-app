@@ -131,7 +131,7 @@ export const AdminDokumenView: React.FC<AdminDokumenViewProps> = ({
           <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-sky-50 [body.light-theme_&]:border-sky-200">
             <button
               onClick={() => setActiveTab('users')}
-              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all duration-200 ease-out active:scale-95 cursor-pointer ${
                 activeTab === 'users'
                   ? 'bg-pink-500 text-white shadow-[0_0_10px_rgba(236,72,153,0.4)]'
                   : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
@@ -142,7 +142,7 @@ export const AdminDokumenView: React.FC<AdminDokumenViewProps> = ({
             </button>
             <button
               onClick={() => setActiveTab('logs')}
-              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all duration-200 ease-out active:scale-95 cursor-pointer ${
                 activeTab === 'logs'
                   ? 'bg-pink-500 text-white shadow-[0_0_10px_rgba(236,72,153,0.4)]'
                   : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
@@ -153,7 +153,7 @@ export const AdminDokumenView: React.FC<AdminDokumenViewProps> = ({
             </button>
             <button
               onClick={() => setActiveTab('backup')}
-              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all duration-200 ease-out active:scale-95 cursor-pointer ${
                 activeTab === 'backup'
                   ? 'bg-pink-500 text-white shadow-[0_0_10px_rgba(236,72,153,0.4)]'
                   : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
@@ -164,7 +164,7 @@ export const AdminDokumenView: React.FC<AdminDokumenViewProps> = ({
             </button>
             <button
               onClick={() => setActiveTab('settlement')}
-              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all cursor-pointer flex items-center gap-1 ${
+              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1 ${
                 activeTab === 'settlement'
                   ? 'bg-cyan-500 text-slate-950 shadow-[0_0_12px_rgba(6,182,212,0.4)]'
                   : 'text-cyan-400 hover:text-cyan-200 [body.light-theme_&]:text-cyan-800 [body.light-theme_&]:hover:text-cyan-950'
@@ -175,7 +175,7 @@ export const AdminDokumenView: React.FC<AdminDokumenViewProps> = ({
             </button>
             <button
               onClick={() => setActiveTab('branding')}
-              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all cursor-pointer flex items-center gap-1 ${
+              className={`px-3 py-1 rounded-md text-[11px] font-extrabold transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1 ${
                 activeTab === 'branding'
                   ? 'bg-amber-500 text-slate-950 font-black shadow-[0_0_10px_rgba(245,158,11,0.4)]'
                   : 'text-amber-400 hover:text-amber-200 [body.light-theme_&]:text-amber-800 [body.light-theme_&]:hover:text-amber-950'
@@ -206,6 +206,7 @@ export const AdminDokumenView: React.FC<AdminDokumenViewProps> = ({
       </div>
 
       {/* Main Content Area based on Tab */}
+      <div key={activeTab} className="flex-1 min-h-0 flex flex-col animate-in fade-in slide-in-from-bottom-2 duration-200">
       {activeTab === 'users' && (
         <div className="flex-1 glass-panel rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-200 overflow-hidden flex flex-col shadow-sm">
           <div className="p-2.5 px-3 border-b border-slate-800 [body.light-theme_&]:border-sky-200 bg-slate-950/60 [body.light-theme_&]:bg-sky-50/50 flex justify-between items-center">
@@ -690,6 +691,7 @@ export const AdminDokumenView: React.FC<AdminDokumenViewProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* Modal Popup Tentang Aplikasi */}
       <AboutAppModal

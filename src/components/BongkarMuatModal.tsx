@@ -165,8 +165,8 @@ export const BongkarMuatModal: React.FC<BongkarMuatModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-5xl bg-slate-900 border-2 border-purple-500/80 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-100">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
+      <div className="relative w-full max-w-5xl bg-slate-900 border-2 border-purple-500/80 rounded-xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto text-slate-100">
         {/* Modal Header */}
         <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">

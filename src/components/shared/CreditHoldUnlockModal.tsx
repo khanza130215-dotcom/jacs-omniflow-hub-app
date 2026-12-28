@@ -58,10 +58,10 @@ export const CreditHoldUnlockModal: React.FC<CreditHoldUnlockModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[99999] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg bg-slate-900 [body.light-theme_&]:bg-white border border-rose-500/60 [body.light-theme_&]:border-rose-500 rounded-2xl p-4 sm:p-6 shadow-[0_0_35px_rgba(244,63,94,0.3)] space-y-4 max-h-[92vh] overflow-y-auto text-slate-100 [body.light-theme_&]:text-slate-900"
+        className="relative w-full max-w-lg bg-slate-900 [body.light-theme_&]:bg-white border border-rose-500/60 [body.light-theme_&]:border-rose-500 rounded-xl p-4 sm:p-6 shadow-[0_0_35px_rgba(244,63,94,0.3)] space-y-4 max-h-[88vh] overflow-y-auto my-auto text-slate-100 [body.light-theme_&]:text-slate-900"
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-3">
           <div className="flex items-center gap-3">

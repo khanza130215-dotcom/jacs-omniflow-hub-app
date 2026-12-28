@@ -16,10 +16,11 @@ export type ActiveMenu =
   | 'super-admin'
   | 'kanvaser'
   | 'finance-akuntansi'
-  | 'water_fmcg';
+  | 'water_fmcg'
+  | 'settings';
 
 export type StoreMapStatus = 'active-order' | 'delivered-safe' | 'empty-debt';
-export type StoreZone = 'Rayon Utara' | 'Rayon Selatan' | 'Residensial';
+export type StoreZone = 'Rayon Utara' | 'Rayon Selatan' | 'Residensial' | (string & {});
 
 export interface StoreMapItem {
   id: string;

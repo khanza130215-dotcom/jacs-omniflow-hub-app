@@ -41,7 +41,9 @@ import {
   ChevronDown,
   ChevronUp,
   Edit,
+  FileSpreadsheet,
 } from 'lucide-react';
+import { DbProductsImportPanel } from '../shared/DbProductsImportPanel';
 
 export type MasterCustomerTier = 'Retail / Ecer' | 'Member' | 'Grosir / Toko';
 
@@ -180,6 +182,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
   // Modal States
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   // Customer Management Enhanced Derivation from Centralized Store
   const customers = useMemo<CustomerMasterItemEnhanced[]>(() => {
@@ -873,7 +876,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('produk')}
-              className={`px-3 py-1 rounded transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1 rounded transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'produk'
                   ? 'bg-purple-600 text-white font-black shadow-sm'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -884,7 +887,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('mutasi')}
-              className={`px-2.5 py-1 rounded transition-all cursor-pointer flex items-center gap-1 ${
+              className={`px-2.5 py-1 rounded transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1 ${
                 activeTab === 'mutasi'
                   ? 'bg-cyan-500 text-slate-950 font-black shadow-sm'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -898,7 +901,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('kategori')}
-              className={`px-3 py-1 rounded transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1 rounded transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'kategori'
                   ? 'bg-purple-600 text-white font-black shadow-sm'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -912,7 +915,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('merek')}
-              className={`px-2 py-1 rounded transition-all cursor-pointer flex items-center gap-1 ${
+              className={`px-2 py-1 rounded transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1 ${
                 activeTab === 'merek'
                   ? 'bg-purple-500 text-slate-950 font-black shadow-sm'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -926,7 +929,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('supplier')}
-              className={`px-2 py-1 rounded transition-all cursor-pointer flex items-center gap-1 ${
+              className={`px-2 py-1 rounded transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1 ${
                 activeTab === 'supplier'
                   ? 'bg-purple-500 text-slate-950 font-black shadow-sm'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -940,7 +943,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('pelanggan')}
-              className={`px-2.5 py-1 rounded transition-all cursor-pointer flex items-center gap-1 ${
+              className={`px-2.5 py-1 rounded transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1 ${
                 activeTab === 'pelanggan'
                   ? 'bg-purple-500 text-slate-950 font-black shadow-sm'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -954,7 +957,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('riwayat-do')}
-              className={`px-2 py-1 rounded transition-all cursor-pointer flex items-center gap-1 ${
+              className={`px-2 py-1 rounded transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1 ${
                 activeTab === 'riwayat-do'
                   ? 'bg-purple-500 text-slate-950 font-black shadow-sm'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -965,7 +968,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('komisi')}
-              className={`px-2 py-1 rounded transition-all cursor-pointer flex items-center gap-1 ${
+              className={`px-2 py-1 rounded transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center gap-1 ${
                 activeTab === 'komisi'
                   ? 'bg-purple-500 text-slate-950 font-black shadow-sm'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -975,16 +978,26 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             </button>
           </div>
 
-          {/* Action Button: Modal Tambah SKU jika di tab Produk */}
+          {/* Action Button: Modal Import CSV/Excel & Tambah SKU jika di tab Produk */}
           {activeTab === 'produk' && (
-            <button
-              type="button"
-              onClick={() => setIsProductModalOpen(true)}
-              className="px-2.5 py-1 rounded-lg text-xs font-black text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 shadow-sm flex items-center gap-1 cursor-pointer transition-all border border-purple-400"
-            >
-              <i className="fa-solid fa-plus text-xs"></i>
-              <span>+ Form Produk Lengkap</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsImportModalOpen(true)}
+                className="px-2.5 py-1 rounded-lg text-xs font-black text-cyan-300 bg-cyan-950/60 hover:bg-cyan-900/80 [body.light-theme_&]:bg-cyan-50 [body.light-theme_&]:text-cyan-800 [body.light-theme_&]:hover:bg-cyan-100 shadow-sm flex items-center gap-1.5 cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-95 border border-cyan-500/40 [body.light-theme_&]:border-cyan-300"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Import CSV / Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsProductModalOpen(true)}
+                className="px-2.5 py-1 rounded-lg text-xs font-black text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 shadow-sm flex items-center gap-1 cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-95 border border-purple-400"
+              >
+                <i className="fa-solid fa-plus text-xs"></i>
+                <span>Tambah SKU</span>
+              </button>
+            </div>
           )}
 
           {/* Action Button: [+ Add New] KHUSUS PELANGGAN */}
@@ -1020,7 +1033,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
       {/* Summary KPI Cards with Dynamic Neon Borders */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
         {/* Card 1: Total SKU & Modal HPP (Neon Cyan Glow) */}
-        <div className="glass-panel p-2.5 px-3 rounded-xl border-2 border-cyan-400/80 shadow-[0_0_15px_rgba(6,182,212,0.3)] bg-cyan-950/20 [body.light-theme_&]:bg-white [body.light-theme_&]:border-cyan-500 [body.light-theme_&]:shadow-[0_0_10px_rgba(6,182,212,0.2)] flex items-center justify-between transition-all">
+        <div className="glass-panel p-2.5 px-3 rounded-xl border-2 border-cyan-400/80 shadow-[0_0_15px_rgba(6,182,212,0.3)] bg-cyan-950/20 [body.light-theme_&]:bg-white [body.light-theme_&]:border-cyan-500 [body.light-theme_&]:shadow-[0_0_10px_rgba(6,182,212,0.2)] flex items-center justify-between transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]">
           <div>
             <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-700 font-bold uppercase tracking-wider">
               Total SKU & Modal HPP
@@ -1038,7 +1051,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
         </div>
 
         {/* Card 2: Buffer Stok Aman (Neon Hijau/Emerald Glow) */}
-        <div className="glass-panel p-2.5 px-3 rounded-xl border-2 border-emerald-400/80 shadow-[0_0_15px_rgba(52,211,153,0.3)] bg-emerald-950/20 [body.light-theme_&]:bg-white [body.light-theme_&]:border-emerald-500 [body.light-theme_&]:shadow-[0_0_10px_rgba(52,211,153,0.2)] flex items-center justify-between transition-all">
+        <div className="glass-panel p-2.5 px-3 rounded-xl border-2 border-emerald-400/80 shadow-[0_0_15px_rgba(52,211,153,0.3)] bg-emerald-950/20 [body.light-theme_&]:bg-white [body.light-theme_&]:border-emerald-500 [body.light-theme_&]:shadow-[0_0_10px_rgba(52,211,153,0.2)] flex items-center justify-between transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]">
           <div>
             <div className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-700 font-bold uppercase tracking-wider">
               Buffer Stok Aman
@@ -1056,7 +1069,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
         </div>
 
         {/* Card 3: Peringatan Stok Menipis / Buffer Tipis (Neon Kuning/Amber Glow) */}
-        <div className={`glass-panel p-2.5 px-3 rounded-xl border-2 transition-all flex items-center justify-between ${
+        <div className={`glass-panel p-2.5 px-3 rounded-xl border-2 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] flex items-center justify-between ${
           warningStockCount > 0
             ? 'border-amber-400/80 shadow-[0_0_15px_rgba(251,191,36,0.3)] bg-amber-950/20 [body.light-theme_&]:bg-white [body.light-theme_&]:border-amber-500 [body.light-theme_&]:shadow-[0_0_10px_rgba(251,191,36,0.2)]'
             : 'border-slate-800 bg-slate-900/60 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300'
@@ -1078,7 +1091,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
         </div>
 
         {/* Card 4: SKU Kritis / E-Warning (Neon Merah Menyala Glow) */}
-        <div className={`glass-panel p-2.5 px-3 rounded-xl border-2 transition-all flex items-center justify-between ${
+        <div className={`glass-panel p-2.5 px-3 rounded-xl border-2 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] flex items-center justify-between ${
           criticalStockCount > 0
             ? 'border-rose-500/80 shadow-[0_0_15px_rgba(244,63,94,0.35)] bg-rose-950/20 [body.light-theme_&]:bg-white [body.light-theme_&]:border-rose-500 [body.light-theme_&]:shadow-[0_0_10px_rgba(244,63,94,0.2)]'
             : 'border-emerald-500/60 shadow-[0_0_10px_rgba(52,211,153,0.2)] bg-emerald-950/15 [body.light-theme_&]:bg-white [body.light-theme_&]:border-emerald-400'
@@ -1108,6 +1121,7 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
       {/* ======================================================== */}
       {/* TAB 1: [📦 PRODUK & SKU] (Retail & Wholesaler Anti-Lag) */}
       {/* ======================================================== */}
+      <div key={activeTab} className="animate-in fade-in slide-in-from-bottom-2 duration-200">
       {activeTab === 'produk' && (
         <div className="glass-panel rounded-2xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 flex flex-col shadow-sm space-y-3 pb-8">
           {/* Sub-tab Navigation (Retail & Wholesaler) + Search & Filter */}
@@ -1751,10 +1765,15 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
                           <span className="font-mono text-xs font-black text-cyan-400 [body.light-theme_&]:text-indigo-800 bg-cyan-950/40 [body.light-theme_&]:bg-indigo-50 px-2 py-0.5 rounded border border-cyan-500/30 [body.light-theme_&]:border-indigo-200">
                             {prod.sku_code || prod.sku || prod.id}
                           </span>
-                        </div>
-                        <div className="font-mono text-[10px] text-slate-300 [body.light-theme_&]:text-slate-600 mt-1 flex items-center gap-1.5">
-                          <span className="text-slate-500 font-black">|||</span>
-                          <span className="font-bold">{prod.barcode || 'EAN-13: -'}</span>
+                          {prod.barcode && prod.barcode !== (prod.sku_code || prod.sku || prod.id) ? (
+                            <span className="font-mono text-[10px] text-emerald-300 bg-emerald-950/40 px-1.5 py-0.5 rounded border border-emerald-500/30">
+                              ||| {prod.barcode}
+                            </span>
+                          ) : (
+                            <span className="text-[9px] text-slate-400 italic bg-slate-900 px-1.5 py-0.5 rounded border border-slate-700">
+                              Non-Barcode • Pakai SKU
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -2544,15 +2563,16 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* ========================================================================= */}
       {/* MODAL: [+ ADD NEW] PELANGGAN (Requirement 4: Nama Usaha & Tier Kasir)   */}
       {/* ========================================================================= */}
       {isAddCustomerFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/80 backdrop-blur-sm">
-          <div className="bg-slate-900 [body.light-theme_&]:bg-white border-2 border-cyan-400/60 [body.light-theme_&]:border-cyan-300 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden text-slate-100 [body.light-theme_&]:text-slate-900 flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto">
+          <div className="relative bg-slate-900 [body.light-theme_&]:bg-white border-2 border-cyan-400/60 [body.light-theme_&]:border-cyan-300 rounded-xl shadow-2xl w-full max-w-lg max-h-[88vh] overflow-hidden my-auto text-slate-100 [body.light-theme_&]:text-slate-900 flex flex-col">
             {/* Modal Header */}
-            <div className="p-3.5 px-4 bg-slate-950/80 [body.light-theme_&]:bg-cyan-50/80 border-b border-slate-800 [body.light-theme_&]:border-cyan-200 flex items-center justify-between">
+            <div className="shrink-0 p-3.5 px-4 bg-slate-950/80 [body.light-theme_&]:bg-cyan-50/80 border-b border-slate-800 [body.light-theme_&]:border-cyan-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-sm font-bold border border-cyan-400/40">
                   <i className="fa-solid fa-user-plus"></i>
@@ -2576,7 +2596,8 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             </div>
 
             {/* Modal Body Form */}
-            <form onSubmit={handleAddNewCustomer} className="p-4 space-y-3.5 text-xs">
+            <form onSubmit={handleAddNewCustomer} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
               {/* Kode Member (Auto) */}
               <div>
                 <label className="text-[10px] font-bold text-slate-400 [body.light-theme_&]:text-slate-600 uppercase">
@@ -2695,8 +2716,9 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
                 </div>
               </div>
 
+              </div>
               {/* Submit Buttons */}
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200">
+              <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200 bg-slate-950/80 [body.light-theme_&]:bg-slate-50">
                 <button
                   type="button"
                   onClick={() => setIsAddCustomerFormOpen(false)}
@@ -2759,6 +2781,61 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
         />
       )}
 
+      {/* Import CSV / Excel Modal (Dry-Run & Inject Master SKU) */}
+      {isImportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto">
+          <div className="relative w-full max-w-5xl max-h-[88vh] flex flex-col rounded-xl bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-slate-300 shadow-2xl overflow-hidden my-auto">
+            <div className="px-4 py-3 border-b border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between bg-slate-950/60 [body.light-theme_&]:bg-slate-50 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 flex items-center justify-center">
+                  <FileSpreadsheet className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white [body.light-theme_&]:text-slate-900">
+                    Import Master SKU, Batch FEFO &amp; Stok (CSV / Excel / JSON)
+                  </h3>
+                  <p className="text-[11px] text-slate-400 [body.light-theme_&]:text-slate-600">
+                    Validasi Dry-Run sebelum inject data ke Master Data SKU, Batch FEFO, dan Log Mutasi.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsImportModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white [body.light-theme_&]:hover:text-slate-900 hover:bg-slate-800 [body.light-theme_&]:hover:bg-slate-200 transition cursor-pointer"
+                title="Tutup Modal Import"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 p-5 overflow-y-auto custom-scrollbar">
+              <DbProductsImportPanel
+                roleLabel="Master SKU & Gudang"
+                products={products}
+                onApplyProductsUpdate={(nextProducts) => {
+                  if (onUpdateProducts) {
+                    onUpdateProducts(nextProducts);
+                  } else {
+                    dispatch({ type: 'SET_PRODUCTS', payload: nextProducts });
+                  }
+                }}
+                onApplyMovements={(newMovements) => {
+                  dispatch({
+                    type: 'SET_INVENTORY_MOVEMENTS',
+                    payload: [...newMovements, ...state.inventoryMovements],
+                  });
+                }}
+                onNotify={(msg) => {
+                  setNotificationMsg(msg);
+                  setTimeout(() => setNotificationMsg(null), 5000);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Customer Modal Fallback */}
       {isCustomerModalOpen && (
         <CustomerModal
@@ -2786,10 +2863,10 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
       {/* MODAL: REGISTRASI SUPPLIER PABRIK BARU                                    */}
       {/* ========================================================================= */}
       {isNewSupplierModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="relative w-full max-w-md rounded-2xl bg-slate-900 [body.light-theme_&]:bg-white border-2 border-purple-500/40 shadow-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+          <div className="relative w-full max-w-md max-h-[88vh] flex flex-col rounded-xl overflow-hidden my-auto bg-slate-900 [body.light-theme_&]:bg-white border-2 border-purple-500/40 shadow-2xl">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200 pb-3">
+            <div className="shrink-0 px-5 py-3.5 bg-slate-950/80 [body.light-theme_&]:bg-slate-50 flex items-center justify-between border-b border-slate-800 [body.light-theme_&]:border-slate-200">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400 [body.light-theme_&]:text-purple-600 shadow-inner">
                   <Truck className="w-5 h-5" />
@@ -2816,7 +2893,8 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSaveNewSupplier} className="space-y-3">
+            <form onSubmit={handleSaveNewSupplier} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
               {/* Nama Supplier / Pabrik */}
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-200 [body.light-theme_&]:text-slate-800 flex items-center justify-between">
@@ -2885,8 +2963,9 @@ export const MasterDataModule: React.FC<MasterDataModuleProps> = ({
                 />
               </div>
 
+              </div>
               {/* Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200">
+              <div className="shrink-0 px-5 py-3 flex items-center justify-end gap-2 border-t border-slate-800 [body.light-theme_&]:border-slate-200 bg-slate-950/80 [body.light-theme_&]:bg-slate-50">
                 <button
                   type="button"
                   onClick={() => {

@@ -1026,9 +1026,9 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
 
       {/* AI Advisor Modal / Drawer */}
       {isAiAdvisorModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-5xl max-h-[90vh] bg-slate-900 border-2 border-purple-500/50 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-100">
-            <div className="px-5 py-4 bg-gradient-to-r from-purple-900/80 via-slate-900 to-slate-900 border-b border-purple-500/30 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
+          <div className="relative w-full max-w-5xl max-h-[88vh] bg-slate-900 border-2 border-purple-500/50 rounded-xl shadow-2xl flex flex-col overflow-hidden my-auto text-slate-100">
+            <div className="shrink-0 px-5 py-4 bg-gradient-to-r from-purple-900/80 via-slate-900 to-slate-900 border-b border-purple-500/30 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-purple-600 to-pink-600 flex items-center justify-center text-white shadow-lg border border-purple-400/40">
                   <Sparkles className="w-5 h-5 text-amber-300 animate-pulse" />
@@ -1050,7 +1050,7 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
               <AiCopilotSentinelPanel
                 onNotify={showToast}
                 onNavigateTab={(tab) => {
@@ -1211,7 +1211,7 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
                     aria-haspopup="menu"
                     aria-expanded={isOpen}
                     onClick={() => setOpenDropdownGroup(isOpen ? null : group.id)}
-                    className={`w-full h-full min-h-[42px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[10.5px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-between gap-1 border ${
+                    className={`w-full h-full min-h-[42px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[10.5px] sm:text-xs font-bold transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center justify-between gap-1 border ${
                       isGroupActive
                         ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 border-indigo-400/70 text-white font-bold force-text-white shadow-[0_0_12px_rgba(99,102,241,0.35)]'
                         : isOpen
@@ -1259,7 +1259,7 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
                   {isOpen && (
                     <div
                       role="menu"
-                      className={`absolute top-[calc(100%+6px)] ${group.alignClass} z-[60] w-[min(280px,calc(100vw-2rem))] rounded-xl border-2 border-indigo-500/60 bg-slate-950/95 [body.light-theme_&]:bg-white shadow-[0_14px_38px_rgba(0,0,0,0.55)] [body.light-theme_&]:shadow-xl p-1.5 space-y-1 backdrop-blur-md`}
+                      className={`absolute top-[calc(100%+6px)] ${group.alignClass} z-[60] w-[min(280px,calc(100vw-2rem))] rounded-xl border-2 border-indigo-500/60 bg-slate-950/95 [body.light-theme_&]:bg-white shadow-[0_14px_38px_rgba(0,0,0,0.55)] [body.light-theme_&]:shadow-xl p-1.5 space-y-1 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-200`}
                     >
                       <div className="px-2.5 py-1 text-[9.5px] font-black uppercase tracking-wider text-slate-400 [body.light-theme_&]:text-slate-500 border-b border-slate-800 [body.light-theme_&]:border-slate-200">
                         {group.label}
@@ -1276,7 +1276,7 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
                               setActiveTab(item.id);
                               setOpenDropdownGroup(null);
                             }}
-                            className={`w-full px-2.5 py-2 rounded-lg text-xs font-bold flex items-center justify-between gap-2 text-left transition-all cursor-pointer ${
+                            className={`w-full px-2.5 py-2 rounded-lg text-xs font-bold flex items-center justify-between gap-2 text-left transition-all duration-200 ease-out active:scale-[0.98] cursor-pointer ${
                               isItemActive
                                 ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white font-bold force-text-white shadow-sm'
                                 : 'text-slate-200 hover:bg-slate-800/90 hover:text-white [body.light-theme_&]:text-slate-800 [body.light-theme_&]:hover:bg-indigo-50'
@@ -1313,7 +1313,7 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
                   setActiveTab('finance_approval');
                   setOpenDropdownGroup(null);
                 }}
-                className={`w-full h-full min-h-[42px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[10.5px] sm:text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 border ${
+                className={`w-full h-full min-h-[42px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[10.5px] sm:text-xs font-bold transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 border ${
                   isFinanceActive
                     ? 'bg-gradient-to-r from-amber-600 to-orange-600 border-amber-400/80 text-white font-bold force-text-white shadow-[0_0_14px_rgba(245,158,11,0.45)]'
                     : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/50 text-amber-200 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:border-amber-400 [body.light-theme_&]:text-amber-900'
@@ -1352,7 +1352,7 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
             <button
               type="button"
               onClick={() => setExecOmzetFilter('SEMUA')}
-              className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-md transition-all duration-200 ease-out active:scale-95 cursor-pointer ${
                 execOmzetFilter === 'SEMUA'
                   ? 'dark:bg-indigo-500/15 dark:border-indigo-400/40 dark:text-indigo-200 bg-indigo-50 border border-indigo-200 text-indigo-700 font-black shadow-sm'
                   : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -1370,7 +1370,7 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
                   key={cat.key}
                   type="button"
                   onClick={() => setExecOmzetFilter(cat.key)}
-                  className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-3 py-1 rounded-md transition-all duration-200 ease-out active:scale-95 cursor-pointer ${
                     execOmzetFilter === cat.key
                       ? 'bg-cyan-600 text-white font-black shadow-sm'
                       : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
@@ -1385,7 +1385,8 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
       )}
 
       {/* Content Area */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pr-1 space-y-3 min-h-0">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pr-1 min-h-0">
+        <div key={activeTab} className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
         
 
         {/* ========================================================
@@ -2645,6 +2646,7 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
             </div>
           </div>
         )}
+        </div>
 
       {/* ========================================================
           MODAL 1: OTORISASI SETUJUI PO DENGAN PIN (Default: 1234)
@@ -2989,8 +2991,8 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
       )}
         {/* Modal Penerbitan PO Resmi Supplier / Prinsipal (Otoritas Manager) */}
       {isDirectPoModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-xl bg-slate-900 border-2 border-rose-500/80 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-100">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
+          <div className="relative w-full max-w-xl bg-slate-900 border-2 border-rose-500/80 rounded-xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto text-slate-100">
             {/* Modal Header */}
             <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -3022,7 +3024,8 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
             </div>
 
             {/* Modal Form Body */}
-            <form onSubmit={handlePublishDirectPO} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+            <form onSubmit={handlePublishDirectPO} className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
               {/* Notice Banner */}
               <div className="p-3 rounded-xl bg-teal-950/30 border border-teal-500/40 text-[11px] text-teal-300 flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
@@ -3168,34 +3171,37 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
               </div>
 
               {/* Footer Summary & Action Buttons */}
-              <div className="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px]">
-                <div className="text-left">
-                  <span className="text-slate-400 text-[10px] block">Status Penerbitan Langsung:</span>
-                  <span className="text-teal-300 font-mono font-bold">PO Diterbitkan - Menunggu Kiriman Supplier / Prinsipal</span>
-                </div>
-                <div className="text-right">
-                  <span className="text-slate-400 text-[10px] block">Total Nilai PO:</span>
-                  <span className="font-mono text-base font-black text-rose-300">
-                    Rp {directPoForm.estimatedCost.toLocaleString('id-ID')}
-                  </span>
-                </div>
               </div>
+              <div className="shrink-0 border-t border-slate-800 bg-slate-950/90 px-5 py-3 space-y-2.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <div className="text-left">
+                    <span className="text-slate-400 text-[10px] block">Status Penerbitan Langsung:</span>
+                    <span className="text-teal-300 font-mono font-bold">PO Diterbitkan - Menunggu Kiriman Supplier / Prinsipal</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-slate-400 text-[10px] block">Total Nilai PO:</span>
+                    <span className="font-mono text-base font-black text-rose-300">
+                      Rp {directPoForm.estimatedCost.toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsDirectPoModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-rose-600 via-pink-600 to-rose-500 hover:from-rose-500 hover:to-pink-500 text-white force-text-white font-black text-xs shadow-[0_0_15px_rgba(244,63,94,0.4)] transition-all cursor-pointer flex items-center gap-2 active:scale-95"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Terbitkan PO Resmi Supplier / Prinsipal</span>
-                </button>
+                <div className="flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsDirectPoModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-gradient-to-r from-rose-600 via-pink-600 to-rose-500 hover:from-rose-500 hover:to-pink-500 text-white force-text-white font-black text-xs shadow-[0_0_15px_rgba(244,63,94,0.4)] transition-all cursor-pointer flex items-center gap-2 active:scale-95"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Terbitkan PO Resmi Supplier / Prinsipal</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>

@@ -876,7 +876,7 @@ export const KanvaserFieldModule: React.FC<KanvaserFieldModuleProps> = ({
         <button
           type="button"
           onClick={() => setActiveTab('jadwal')}
-          className={`py-2 px-2 rounded-xl font-extrabold text-[11px] sm:text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm ${
+          className={`py-2 px-2 rounded-xl font-extrabold text-[11px] sm:text-xs transition-all duration-200 ease-out active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shadow-sm ${
             activeTab === 'jadwal'
               ? 'bg-sky-600 text-white shadow-[0_0_15px_rgba(14,165,233,0.4)] border border-sky-400'
               : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
@@ -888,7 +888,7 @@ export const KanvaserFieldModule: React.FC<KanvaserFieldModuleProps> = ({
         <button
           type="button"
           onClick={() => setActiveTab('input_order')}
-          className={`py-2 px-2 rounded-xl font-extrabold text-[11px] sm:text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm ${
+          className={`py-2 px-2 rounded-xl font-extrabold text-[11px] sm:text-xs transition-all duration-200 ease-out active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shadow-sm ${
             activeTab === 'input_order'
               ? 'bg-emerald-600 text-white shadow-[0_0_15px_rgba(16,185,129,0.4)] border border-emerald-400'
               : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
@@ -900,7 +900,7 @@ export const KanvaserFieldModule: React.FC<KanvaserFieldModuleProps> = ({
         <button
           type="button"
           onClick={() => setActiveTab('master_outlet')}
-          className={`py-2 px-2 rounded-xl font-extrabold text-[11px] sm:text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm ${
+          className={`py-2 px-2 rounded-xl font-extrabold text-[11px] sm:text-xs transition-all duration-200 ease-out active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shadow-sm ${
             activeTab === 'master_outlet'
               ? 'bg-cyan-600 text-white shadow-[0_0_15px_rgba(6,182,212,0.4)] border border-cyan-400'
               : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
@@ -912,7 +912,8 @@ export const KanvaserFieldModule: React.FC<KanvaserFieldModuleProps> = ({
       </div>
 
       {/* Main Content Scroll Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 pb-24">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-24">
+        <div key={activeTab} className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
         {activeTab === 'jadwal' && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between px-1">
@@ -1644,14 +1645,15 @@ export const KanvaserFieldModule: React.FC<KanvaserFieldModuleProps> = ({
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* Modal Tambah / Edit Master Outlet B2B Kanvaser (Adaptive Desktop/Tablet/Mobile) */}
       {isOutletModalOpen && (
-        <div className="fixed inset-0 z-[99999] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
           <form
             onSubmit={handleSaveOutlet}
-            className="w-full max-w-full md:max-w-3xl lg:max-w-5xl max-h-[92vh] bg-slate-900 border border-cyan-500/50 rounded-2xl flex flex-col shadow-2xl overflow-hidden"
+            className="relative w-full max-w-full md:max-w-3xl lg:max-w-5xl max-h-[88vh] bg-slate-900 border border-cyan-500/50 rounded-xl flex flex-col shadow-2xl overflow-hidden my-auto"
           >
             {/* Header */}
             <div className="p-3 sm:p-4 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between shrink-0">
@@ -1966,8 +1968,8 @@ export const KanvaserFieldModule: React.FC<KanvaserFieldModuleProps> = ({
 
       {/* e-POD Modal / Field Validation Drawer */}
       {selectedOrderForPod && (
-        <div className="fixed inset-0 z-[99999] bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full sm:max-w-lg max-h-[90vh] bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-2xl p-4 overflow-y-auto space-y-3 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
+          <div className="relative w-full sm:max-w-lg max-h-[88vh] bg-slate-900 border border-slate-800 rounded-xl p-4 overflow-y-auto my-auto space-y-3 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
               <div>
                 <h3 className="text-sm font-black text-white flex items-center gap-1.5">

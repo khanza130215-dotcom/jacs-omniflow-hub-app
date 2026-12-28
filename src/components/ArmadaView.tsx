@@ -1075,7 +1075,7 @@ ${stops
         };
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-sm animate-fadeIn">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
             {/* CSS Print Styles khusus untuk lembar A4 Surat Jalan */}
             <style>{`
               @media print {
@@ -1105,7 +1105,7 @@ ${stops
               }
             `}</style>
 
-            <div className="w-full max-w-4xl bg-slate-900 [body.light-theme_&]:bg-white border border-amber-400/40 rounded-2xl shadow-2xl flex flex-col max-h-[94vh] overflow-hidden">
+            <div className="relative w-full max-w-4xl bg-slate-900 [body.light-theme_&]:bg-white border border-amber-400/40 rounded-xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto">
               {/* Modal Control Header (No Print) */}
               <div className="p-3 px-4 bg-slate-950 [body.light-theme_&]:bg-amber-50/80 border-b border-slate-800 [body.light-theme_&]:border-amber-200 flex items-center justify-between shrink-0 no-print">
                 <div className="flex items-center gap-2">
@@ -1463,10 +1463,10 @@ ${stops
       {/* MODAL 2: TAMBAH ARMADA BARU */}
       {/* ======================================================== */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/80 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
           <form
             onSubmit={handleSaveNewArmada}
-            className="w-full max-w-lg bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-sky-300 rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
+            className="relative w-full max-w-lg bg-slate-900 [body.light-theme_&]:bg-white border border-cyan-500/40 [body.light-theme_&]:border-sky-300 rounded-xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden my-auto"
           >
             {/* Modal Header */}
             <div className="p-3.5 px-4 bg-slate-950 [body.light-theme_&]:bg-sky-50 border-b border-slate-800 [body.light-theme_&]:border-sky-200 flex items-center justify-between shrink-0">
