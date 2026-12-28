@@ -49,10 +49,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isAccountLockedError, setIsAccountLockedError] = useState(false);
   const [isServerOnline, setIsServerOnline] = useState(true);
+  const [needsSuperadminSetup, setNeedsSuperadminSetup] = useState(false);
 
   // Superadmin quick verification modal state
   const [isSuperadminModalOpen, setIsSuperadminModalOpen] = useState(false);
   const [saPin, setSaPin] = useState('');
+  const [saConfirmPin, setSaConfirmPin] = useState('');
   const [showSaPin, setShowSaPin] = useState(false);
   const [isSaSubmitting, setIsSaSubmitting] = useState(false);
   const [saErrorMessage, setSaErrorMessage] = useState<string | null>(null);
@@ -76,9 +78,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/health')
-      .then((res) => {
-        if (active) setIsServerOnline(res.ok);
+    fetch('/api/health', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!active) return;
+        if (!res.ok) {
+          setIsServerOnline(false);
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        if (!active) return;
+        const online = Boolean(data && data.status === 'ok');
+        setIsServerOnline(online);
+        if (online) {
+          setNeedsSuperadminSetup(Boolean(data.needsSuperadminSetup));
+        }
       })
       .catch(() => {
         if (active) setIsServerOnline(false);
@@ -155,6 +168,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   const openSuperadminModal = () => {
     setSaPin('');
+    setSaConfirmPin('');
     setShowSaPin(false);
     setSaErrorMessage(null);
     setIsSaLockedError(false);
@@ -173,20 +187,48 @@ export const LoginView: React.FC<LoginViewProps> = ({
       return;
     }
 
+    if (needsSuperadminSetup) {
+      if (trimmedPin.length < 4 || trimmedPin.length > 64) {
+        setSaErrorMessage('PIN Superadmin minimal 4 karakter.');
+        saPinInputRef.current?.focus();
+        return;
+      }
+      if (trimmedPin !== saConfirmPin.trim()) {
+        setSaErrorMessage('Konfirmasi PIN tidak cocok.');
+        return;
+      }
+    }
+
     setIsSaSubmitting(true);
     try {
-      const response = await fetch('/api/auth/superadmin-login', {
+      const endpoint = needsSuperadminSetup ? '/api/auth/setup' : '/api/auth/superadmin-login';
+      const payload = needsSuperadminSetup
+        ? {
+            userId: 'superadmin',
+            fullName: 'Superadmin',
+            role: 'SUPER_ADMIN',
+            pin: trimmedPin,
+          }
+        : {
+            pin: trimmedPin,
+          };
+
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          pin: trimmedPin,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data?.success || !data?.token || !data?.user) {
+        if (data?.needsSetup) {
+          setNeedsSuperadminSetup(true);
+          setSaConfirmPin('');
+          setSaErrorMessage('Buat PIN Superadmin awal untuk mengaktifkan akses.');
+          return;
+        }
         setIsSaLockedError(response.status === 423 || Boolean(data?.locked));
         setSaErrorMessage(data?.message || 'PIN Superadmin salah.');
         return;
@@ -198,6 +240,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         return;
       }
 
+      setNeedsSuperadminSetup(false);
       setIsSuperadminModalOpen(false);
       onLoginSuccess({
         userId: String(data.user.userId),
@@ -458,7 +501,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-blue-500 shrink-0" />
                 <h2 id="superadmin-modal-title" className="text-sm font-bold">
-                  Akses Superadmin
+                  {needsSuperadminSetup ? 'Setup Awal Superadmin' : 'Akses Superadmin'}
                 </h2>
               </div>
               <button
@@ -485,9 +528,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   type={showSaPin ? 'text' : 'password'}
                   value={saPin}
                   onChange={(e) => setSaPin(e.target.value)}
-                  placeholder="PIN Superadmin"
-                  autoComplete="current-password"
-                  aria-label="PIN Superadmin"
+                  placeholder={needsSuperadminSetup ? 'Buat PIN Superadmin' : 'PIN Superadmin'}
+                  autoComplete={needsSuperadminSetup ? 'new-password' : 'current-password'}
+                  aria-label={needsSuperadminSetup ? 'Buat PIN Superadmin' : 'PIN Superadmin'}
                   className={`w-full h-11 rounded-full pl-11 pr-11 text-sm focus:outline-none transition-colors ${capsuleInputClass}`}
                 />
                 <button
@@ -503,6 +546,23 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   {showSaPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+
+              {needsSuperadminSetup && (
+                <div className="relative">
+                  <Lock
+                    className={`w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none ${iconColorClass}`}
+                  />
+                  <input
+                    type={showSaPin ? 'text' : 'password'}
+                    value={saConfirmPin}
+                    onChange={(e) => setSaConfirmPin(e.target.value)}
+                    placeholder="Ulangi PIN Superadmin"
+                    autoComplete="new-password"
+                    aria-label="Ulangi PIN Superadmin"
+                    className={`w-full h-11 rounded-full pl-11 pr-4 text-sm focus:outline-none transition-colors ${capsuleInputClass}`}
+                  />
+                </div>
+              )}
 
               {saErrorMessage && (
                 <div
@@ -527,7 +587,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 disabled={isSaSubmitting}
                 className="w-full h-11 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white force-text-white text-sm font-semibold shadow-md shadow-blue-600/20 cursor-pointer transition-all active:scale-[0.98]"
               >
-                {isSaSubmitting ? 'Memverifikasi...' : 'Masuk'}
+                {isSaSubmitting
+                  ? 'Memverifikasi...'
+                  : needsSuperadminSetup
+                  ? 'Simpan & Masuk'
+                  : 'Masuk'}
               </button>
             </form>
           </div>
