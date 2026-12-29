@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { ActiveMenu } from '../types';
 import { UserRole, isMenuAllowed, getRoleMeta, setCurrentRole } from '../utils/rbac';
-import { PanelLeftClose, Shield, ChevronDown, Lock } from 'lucide-react';
+import { PanelLeftClose, Shield, ChevronDown, Lock, ChevronRight } from 'lucide-react';
 import { SyncStatus } from '../utils/cloudSync';
 import { useLanguage } from '../utils/i18n';
+import { getProfileInitials } from '../utils/profileAvatar';
 
 export interface SidebarProps {
   activeMenu: ActiveMenu;
@@ -32,6 +33,9 @@ export interface SidebarProps {
   onChangeRole?: (role: UserRole) => void;
   onOpenRoleModal?: () => void;
   onExitToNormalMode?: () => void;
+  onOpenProfile?: () => void;
+  profileName?: string;
+  profileAvatarUrl?: string | null;
 }
 
 interface ClusterMenuItem {
@@ -162,6 +166,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   authSessionRole,
   loggedInUserId,
   onChangeRole,
+  onOpenProfile,
+  profileName,
+  profileAvatarUrl = null,
   activeOrdersCount = 0,
 }) => {
   const { t } = useLanguage();
@@ -440,50 +447,65 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </nav>
 
-      {/* Sidebar Footer User Profile */}
-      {!isCollapsed && (
-        isRootSuperAdmin ? (
+      {/* Sidebar Footer User Profile (Sinkron: Foto & Nama saja) */}
+      {(() => {
+        const displayName =
+          (profileName && profileName.trim()) ||
+          (isRootSuperAdmin ? t('sidebar_superadmin', 'Superadmin') : loggedInUserId || roleMeta.shortLabel);
+        const initials = getProfileInitials(displayName);
+
+        if (isCollapsed) {
+          return (
+            <div className="p-2 border-t border-slate-800/60 [body.light-theme_&]:border-slate-200 flex justify-center shrink-0">
+              <button
+                id="btn-sidebar-profile-collapsed"
+                type="button"
+                onClick={onOpenProfile}
+                className="w-9 h-9 rounded-full overflow-hidden bg-gradient-to-tr from-blue-600 to-cyan-500 border border-slate-700 hover:border-cyan-400 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:hover:border-blue-500 text-white force-text-white flex items-center justify-center text-xs font-black transition-all cursor-pointer uppercase active:scale-95 shadow-sm"
+                title={`Profil Saya (${displayName})`}
+              >
+                {profileAvatarUrl ? (
+                  <img
+                    src={profileAvatarUrl}
+                    alt={displayName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span>{initials}</span>
+                )}
+              </button>
+            </div>
+          );
+        }
+
+        return (
           <button
+            id="btn-sidebar-profile"
             type="button"
-            onClick={() => onSelectMenu('super-admin')}
-            className="w-full text-left p-3 border-t border-slate-800/60 [body.light-theme_&]:border-slate-200 bg-transparent flex items-center justify-between shrink-0 cursor-pointer hover:bg-slate-800/50 [body.light-theme_&]:hover:bg-slate-100 transition-all duration-200 ease-out active:scale-[0.98] group"
-            title={t('sidebar_superadmin_tooltip', 'Buka Pusat Super Admin (Akses Penuh / Root)')}
+            onClick={onOpenProfile}
+            className="w-full text-left p-3 border-t border-slate-800/60 [body.light-theme_&]:border-slate-200 bg-transparent hover:bg-slate-800/50 [body.light-theme_&]:hover:bg-slate-100 active:scale-[0.98] flex items-center justify-between gap-2 shrink-0 cursor-pointer transition-all duration-200 ease-out group"
+            title={`Buka Profil Saya (${displayName})`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-cyan-500 to-emerald-500 flex items-center justify-center text-white force-text-white text-xs font-black shadow-sm shrink-0 group-hover:scale-105 group-hover:translate-x-0.5 transition-all duration-200 ease-out">
-                SA
-              </div>
-              <div className="min-w-0">
-                <h4 className="text-xs font-bold text-white [body.light-theme_&]:text-slate-900 truncate group-hover:text-cyan-300 transition-colors">
-                  {t('sidebar_superadmin', 'Superadmin')}
-                </h4>
-                <p className="text-[9.5px] text-emerald-400 [body.light-theme_&]:text-emerald-700 font-mono font-bold truncate">
-                  {t('sidebar_root_access', 'Akses Penuh / Root')}
-                </p>
-              </div>
+              {profileAvatarUrl ? (
+                <img
+                  src={profileAvatarUrl}
+                  alt={displayName}
+                  className="w-8 h-8 rounded-full object-cover border border-cyan-400/70 [body.light-theme_&]:border-blue-500 shrink-0 group-hover:scale-105 transition-transform duration-200"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-cyan-500 flex items-center justify-center text-white force-text-white text-xs font-black shrink-0 uppercase shadow-sm group-hover:scale-105 transition-transform duration-200">
+                  {initials}
+                </div>
+              )}
+              <span className="text-xs font-bold text-white [body.light-theme_&]:text-slate-900 group-hover:text-cyan-300 [body.light-theme_&]:group-hover:text-blue-700 truncate transition-colors">
+                {displayName}
+              </span>
             </div>
-            <span className="text-[9px] font-mono text-emerald-400 [body.light-theme_&]:text-emerald-700 font-bold">
-              {t('sidebar_status_active', '● AKTIF')}
-            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-300 [body.light-theme_&]:text-slate-400 [body.light-theme_&]:group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all shrink-0" />
           </button>
-        ) : (
-          <div className="p-3 border-t border-slate-800/60 [body.light-theme_&]:border-slate-200 bg-transparent flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300 flex items-center justify-center text-slate-200 [body.light-theme_&]:text-slate-800 text-xs font-black shrink-0 uppercase">
-                {(loggedInUserId || roleMeta.shortLabel).replace(/^@/, '').slice(0, 2) || 'US'}
-              </div>
-              <div className="min-w-0">
-                <h4 className="text-xs font-bold text-white [body.light-theme_&]:text-slate-900 truncate">
-                  {loggedInUserId || roleMeta.shortLabel}
-                </h4>
-                <p className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 font-medium truncate">
-                  {roleMeta.name}
-                </p>
-              </div>
-            </div>
-          </div>
-        )
-      )}
+        );
+      })()}
     </aside>
   );
 };

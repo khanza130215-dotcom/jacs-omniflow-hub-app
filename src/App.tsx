@@ -29,6 +29,7 @@ import {
 import { useOmniFlow } from './context/OmniFlowContext';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
+import { MyProfileModal } from './components/MyProfileModal';
 import { DashboardView } from './components/DashboardView';
 import { OrderView } from './components/OrderView';
 import { MapsPelangganView } from './components/MapsPelangganView';
@@ -94,6 +95,11 @@ export default function App() {
   const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'accounts-pin'>('general');
   const [currentRole, setCurrentRoleState] = useState<UserRole>(() => getCurrentRole());
   const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
+  const [isMyProfileOpen, setIsMyProfileOpen] = useState(false);
+  const [userProfile, setUserProfile] = useState<{ fullName: string; avatarUrl: string | null }>({
+    fullName: '',
+    avatarUrl: null,
+  });
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>('dashboard');
   const [activeCardId, setActiveCardId] = useState<string>('galon');
 
@@ -117,6 +123,38 @@ export default function App() {
     window.addEventListener('user_role_changed', handleRoleChange);
     return () => window.removeEventListener('user_role_changed', handleRoleChange);
   }, [authSession, isRootSession]);
+
+  // Sinkronisasi otomatis foto profil & nama/label pengguna dari backend (Supabase)
+  useEffect(() => {
+    if (!authSession?.token) {
+      setUserProfile({ fullName: '', avatarUrl: null });
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${authSession.token}` },
+    })
+      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+      .then(({ ok, data }) => {
+        if (cancelled || !ok || !data?.user) return;
+        setUserProfile({
+          fullName:
+            typeof data.user.fullName === 'string' && data.user.fullName.trim()
+              ? data.user.fullName.trim()
+              : authSession.userId,
+          avatarUrl:
+            typeof data.user.avatarUrl === 'string' && data.user.avatarUrl.trim()
+              ? data.user.avatarUrl.trim()
+              : null,
+        });
+      })
+      .catch(() => {
+        // Keep current fallback identity
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession?.token, authSession?.userId]);
 
   // Auto-scroll ke bagian atas saat tab navigasi berubah
   useEffect(() => {
@@ -1170,6 +1208,8 @@ export default function App() {
     setAuthSession(null);
     setIsSuperAdminUnlocked(false);
     setIsManagerUnlocked(false);
+    setIsMyProfileOpen(false);
+    setUserProfile({ fullName: '', avatarUrl: null });
     setSettingsInitialTab('general');
     setActiveMenu('dashboard');
   };
@@ -1231,6 +1271,9 @@ export default function App() {
         }}
         onOpenRoleModal={() => isRootSession && setIsRoleModalOpen(true)}
         onExitToNormalMode={handleExitToNormalMode}
+        onOpenProfile={() => setIsMyProfileOpen(true)}
+        profileName={userProfile.fullName || authSession.userId}
+        profileAvatarUrl={userProfile.avatarUrl}
       />
 
       {/* Main Content Area */}
@@ -1253,6 +1296,9 @@ export default function App() {
           currentRole={effectiveRole}
           loggedInUserId={authSession.userId}
           onLogout={handleLogout}
+          onOpenProfile={() => setIsMyProfileOpen(true)}
+          profileName={userProfile.fullName || authSession.userId}
+          profileAvatarUrl={userProfile.avatarUrl}
           onOpenRoleModal={() => isRootSession && setIsRoleModalOpen(true)}
           onExitToNormalMode={handleExitToNormalMode}
           products={products}
@@ -1805,6 +1851,24 @@ export default function App() {
             }
           }
         }}
+        onShowToast={showToast}
+      />
+
+      {/* Modal Profil Saya (Dual-Entry: Sidebar & Header) */}
+      <MyProfileModal
+        isOpen={isMyProfileOpen}
+        onClose={() => setIsMyProfileOpen(false)}
+        authToken={authSession.token}
+        userId={authSession.userId}
+        role={effectiveRole}
+        initialFullName={userProfile.fullName || authSession.userId}
+        initialAvatarUrl={userProfile.avatarUrl}
+        onProfileUpdated={(patch) =>
+          setUserProfile((prev) => ({
+            fullName: patch.fullName !== undefined ? patch.fullName : prev.fullName,
+            avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : prev.avatarUrl,
+          }))
+        }
         onShowToast={showToast}
       />
     </div>

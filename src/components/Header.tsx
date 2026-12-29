@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ActiveMenu, ProductMasterItem } from '../types';
 import { useLanguage } from '../utils/i18n';
-import { UserRole } from '../utils/rbac';
-import { OMNIFLOW_FEATURE_FLAGS } from '../config/featureFlags';
+import { UserRole, getRoleMeta } from '../utils/rbac';
+import { getProfileInitials } from '../utils/profileAvatar';
 import {
   Sun,
   Moon,
@@ -10,7 +10,6 @@ import {
   PanelLeftClose,
   PanelLeft,
   Droplets,
-  Camera,
   LogOut,
 } from 'lucide-react';
 
@@ -31,152 +30,82 @@ interface HeaderProps {
   currentRole?: UserRole;
   loggedInUserId?: string;
   onLogout?: () => void;
+  onOpenProfile?: () => void;
+  profileName?: string;
+  profileAvatarUrl?: string | null;
   onOpenRoleModal?: () => void;
   onExitToNormalMode?: () => void;
   products?: ProductMasterItem[];
 }
 
-interface FeatureProfileInfo {
-  initials: string;
-  name: string;
-  gradient: string;
-}
-
-const getFeatureProfileInfo = (
-  menu: ActiveMenu,
-  t: (key: string, defaultText?: string) => string
-): FeatureProfileInfo => {
-  switch (menu) {
-    case 'master-data':
-      return {
-        initials: 'KSI',
-        name: t('feature_master_data', 'Katalog SKU & Inventarisasi'),
-        gradient: 'from-violet-600 to-purple-600',
-      };
-    case 'finance-akuntansi':
-      return {
-        initials: 'FIN',
-        name: t('feature_finance', 'Finance & Akuntansi'),
-        gradient: 'from-emerald-600 to-cyan-600',
-      };
-    case 'kasir':
-      return {
-        initials: OMNIFLOW_FEATURE_FLAGS.enablePOS ? 'SOK' : 'AR',
-        name: OMNIFLOW_FEATURE_FLAGS.enablePOS
-          ? t('feature_kasir_pos', 'Sales Order & Kasir Hub B2B PRO')
-          : t('feature_kasir_ar', 'Penagihan & Piutang B2B'),
-        gradient: 'from-emerald-600 to-teal-600',
-      };
-    case 'sirkulasi-galon':
-      return {
-        initials: 'RBA',
-        name: t('sirkulasi_title', 'Retur Barang & Aset Logistik'),
-        gradient: 'from-cyan-600 to-teal-600',
-      };
-    case 'dashboard':
-      return {
-        initials: 'POD',
-        name: t('feature_dashboard', 'Pusat Distribusi'),
-        gradient: 'from-blue-600 to-indigo-600',
-      };
-    case 'order':
-    case 'kepala-toko':
-      return {
-        initials: 'SO',
-        name: t('nav_sales_order', 'Sales Order'),
-        gradient: 'from-teal-600 to-emerald-600',
-      };
-    case 'maps-pelanggan':
-      return {
-        initials: 'PTP',
-        name: t('feature_maps', 'Data Peta Toko'),
-        gradient: 'from-sky-600 to-blue-600',
-      };
-    case 'armada':
-    case 'kepala-gudang':
-      return {
-        initials: 'WH',
-        name: t('feature_kepala_gudang', 'Kepala Gudang'),
-        gradient: 'from-amber-600 to-orange-600',
-      };
-    case 'piutang':
-      return {
-        initials: 'BPT',
-        name: t('piutang_title', 'Buku Piutang & Tempo'),
-        gradient: 'from-rose-600 to-pink-600',
-      };
-    case 'whatsapp':
-      return {
-        initials: 'PNT',
-        name: t('whatsapp_title', 'Pusat Notifikasi & Tagihan'),
-        gradient: 'from-emerald-600 to-green-600',
-      };
-    case 'hr':
-      return {
-        initials: 'MSP',
-        name: t('feature_hr', 'Manajemen SDM & Payroll'),
-        gradient: 'from-blue-600 to-cyan-600',
-      };
-    case 'admin-dokumen':
-      return {
-        initials: 'EXM',
-        name: t('feature_admin_dokumen', 'Executive Manager'),
-        gradient: 'from-indigo-600 to-violet-600',
-      };
-    case 'settings':
-      return {
-        initials: 'SET',
-        name: t('feature_settings', 'Pengaturan Aplikasi'),
-        gradient: 'from-cyan-600 to-blue-600',
-      };
-    case 'super-admin':
-      return {
-        initials: 'SAR',
-        name: t('feature_super_admin', 'Super Admin Root'),
-        gradient: 'from-rose-600 to-red-600',
-      };
-    case 'driver-mobile':
-    case 'kanvaser':
-      return {
-        initials: 'MKO',
-        name: t('feature_driver_mobile', 'Monitoring Kanvaser & Order Toko'),
-        gradient: 'from-orange-600 to-amber-600',
-      };
-    case 'water_fmcg':
-      return {
-        initials: 'PDB',
-        name: t('water_fmcg_title', 'Pusat Distribusi B2B'),
-        gradient: 'from-cyan-600 to-sky-600',
-      };
-    default:
-      return {
-        initials: 'OFH',
-        name: 'OmniFlow Hub',
-        gradient: 'from-cyan-600 to-blue-600',
-      };
-  }
-};
-
 export const Header: React.FC<HeaderProps> = ({
-  activeMenu,
   isDarkMode,
   onToggleTheme,
   isSidebarCollapsed = false,
   onToggleSidebar,
+  currentRole = 'CASHIER',
   loggedInUserId,
   onLogout,
+  onOpenProfile,
+  profileName,
+  profileAvatarUrl = null,
   products = [],
 }) => {
+  const roleMeta = getRoleMeta(currentRole);
+  const displayProfileName =
+    (profileName && profileName.trim()) || loggedInUserId || roleMeta.shortLabel;
+  const userInitials = getProfileInitials(displayProfileName);
   const { language, setLanguage, t } = useLanguage();
   const [currentTime, setCurrentTime] = useState<string>('');
-  const [customProfilePhoto, setCustomProfilePhoto] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('jacs_custom_profile_photo');
-    } catch {
-      return null;
-    }
-  });
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  // Real-time network + server health status indicator
+  useEffect(() => {
+    let disposed = false;
+
+    const checkHealth = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (!disposed) setIsOnline(false);
+        return;
+      }
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+      try {
+        const res = await fetch('/api/health', {
+          method: 'GET',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!disposed) setIsOnline(res.ok);
+      } catch {
+        if (!disposed) setIsOnline(false);
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+    };
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      void checkHealth();
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    void checkHealth();
+    const interval = window.setInterval(() => {
+      void checkHealth();
+    }, 30000);
+
+    return () => {
+      disposed = true;
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   useEffect(() => {
     const updateTime = () => {
@@ -194,141 +123,6 @@ export const Header: React.FC<HeaderProps> = ({
     const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
   }, []);
-
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      setCustomProfilePhoto(dataUrl);
-      try {
-        localStorage.setItem('jacs_custom_profile_photo', dataUrl);
-      } catch (err) {
-        console.error('[Header] Gagal menyimpan foto profil ke localStorage:', err);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleRemoveCustomPhoto = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setCustomProfilePhoto(null);
-    try {
-      localStorage.removeItem('jacs_custom_profile_photo');
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    } catch (err) {
-      console.error('[Header] Gagal menghapus foto profil:', err);
-    }
-  };
-
-  const getPageTitle = (menu: ActiveMenu) => {
-    switch (menu) {
-      case 'dashboard':
-        return {
-          title: t('cockpit_title', 'Pusat Operasional & Distribusi'),
-          desc: t('cockpit_desc', 'Pantauan Langsung Stok Galon 19L, Sirkulasi & Penjualan Dus'),
-        };
-      case 'order':
-        return {
-          title: t('order_title', 'Pelayanan Pesanan & Surat Jalan'),
-          desc: t('order_desc', 'Pencatatan Pesanan Pelanggan, Toko Kelontong, dan Pangkalan Air Mineral'),
-        };
-      case 'maps-pelanggan':
-        return {
-          title: t('maps_title', 'Data Peta Toko & Pelanggan'),
-          desc: t('maps_desc', 'Radar Sebaran Toko, Status Pesanan Langsung & Navigasi Lokasi Supir'),
-        };
-      case 'master-data':
-        return {
-          title: t('master_title', 'Katalog SKU & Inventarisasi'),
-          desc: t('master_desc', 'Katalog Galon 19L, Botol 600ml, Cup 220ml, dan Armada Motor Roda 3 Viar'),
-        };
-      case 'armada':
-        return {
-          title: t('armada_title', 'Logistik & Ekspedisi Armada'),
-          desc: t('armada_desc', 'Pemantauan Truk Engkel, Pickup Carry, Motor Roda 3 Viar, dan Rute Kirim'),
-        };
-      case 'sirkulasi-galon':
-        return {
-          title: t('sirkulasi_title', 'Retur Barang & Aset Logistik'),
-          desc: t('sirkulasi_desc', 'Audit Tabung Galon 19L, Krat Botol Kaca, Tabung Gas LPG, dan Palet Gudang & Truk'),
-        };
-      case 'kasir':
-        return {
-          title: t(
-            'kasir_title',
-            OMNIFLOW_FEATURE_FLAGS.enablePOS
-              ? 'Sales Order & Kasir Hub B2B PRO'
-              : 'Penagihan & Piutang B2B (AR & Settlement)'
-          ),
-          desc: t(
-            'kasir_desc',
-            OMNIFLOW_FEATURE_FLAGS.enablePOS
-              ? 'Pencatatan Transaksi Tunai, Transfer Bank, QRIS, dan PPN Otomatis'
-              : 'Pencatatan Penagihan Nota B2B, Settlement Rekening & Pelunasan Piutang'
-          ),
-        };
-      case 'finance-akuntansi':
-      return {
-        title: t('finance_title', 'Finance & Akuntansi'),
-        desc: t('finance_desc', 'Treasury, Jurnal Umum & COA, Hutang (AP) & Piutang (AR), Laporan Keuangan & Tutup Buku'),
-      };
-    case 'piutang':
-        return {
-          title: t('piutang_title', 'Buku Piutang & Tempo'),
-          desc: t('piutang_desc', 'Buku Piutang Pangkalan / Toko Langganan & Monitoring Batas Kredit Galon'),
-        };
-      case 'whatsapp':
-        return {
-          title: t('whatsapp_title', 'Pusat Notifikasi & Tagihan'),
-          desc: t('whatsapp_desc', 'Template Notifikasi Tagihan Tempo & Konfirmasi Surat Jalan Otomatis'),
-        };
-      case 'hr':
-        return {
-          title: t('hr_title', 'Manajemen SDM & Payroll'),
-          desc: t('hr_desc', 'Presensi Staf Depo, Supir & Kernet, serta Skema Komisi Salesman 25% & Kurir 75%'),
-        };
-      case 'admin-dokumen':
-        return {
-          title: t('admin_title', 'Executive Manager (Pusat Manajemen)'),
-          desc: t('admin_desc', 'Audit Laba Rugi, Susut Aset Tabung, Kinerja Armada & Pengadaan PO Pabrik'),
-        };
-      case 'super-admin':
-        return {
-          title: t('super_admin_title', 'Super Admin • Hak Akses Root'),
-          desc: t('super_admin_desc', 'Profil Resmi Depo, Rekening Bank/QRIS, Logo Perusahaan & Manajemen Master PIN'),
-        };
-      case 'driver-mobile':
-        return {
-          title: t('driver_title', 'Monitoring Kanvaser & Order Toko'),
-          desc: t('driver_desc', 'Navigasi Multi-Drop, Manajemen Toko Binaan, Log Kunjungan & KPI Distribusi'),
-        };
-      case 'water_fmcg':
-        return {
-          title: t('water_fmcg_title', 'Pusat Distribusi B2B (Multi-Drop Hub)'),
-          desc: t('water_fmcg_desc', 'Depo Air RO & FMCG Multi-Drop • Konservasi Tabung Galon & Aging Piutang Tempo'),
-        };
-      case 'settings':
-        return {
-          title: t('settings_title', 'Pengaturan Aplikasi Standar'),
-          desc: t('settings_desc', 'Konfigurasi profil perusahaan, logo & QRIS merchant, preferensi cetak thermal, tema, dan notifikasi.'),
-        };
-      default:
-        return {
-          title: t('app_management', 'OmniFlow Hub'),
-          desc: t('app_desc', 'DISTRIBUTION & FLEET LOGISTICS • by JacS Enterprise'),
-        };
-    }
-  };
-
-  const pageInfo = getPageTitle(activeMenu);
-  const featureProfile = getFeatureProfileInfo(activeMenu, t);
 
   return (
     <header
@@ -379,14 +173,43 @@ export const Header: React.FC<HeaderProps> = ({
               return 'PT CAKRAWALA HALILINTAR';
             })()}
           </h2>
-          <p className="text-[9.5px] text-cyan-400 [body.light-theme_&]:text-cyan-700 font-bold uppercase tracking-wider truncate">
-            {t('header_ops_subtitle', 'Pusat Operasional & Distribusi')}
-          </p>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[9.5px] text-cyan-400 [body.light-theme_&]:text-cyan-700 font-bold uppercase tracking-wider truncate">
+              {t('header_ops_subtitle', 'Pusat Operasional & Distribusi')}
+            </span>
+            <span
+              className="text-[9.5px] text-slate-600 [body.light-theme_&]:text-slate-400 shrink-0 hidden sm:inline"
+              aria-hidden="true"
+            >
+              •
+            </span>
+            <span
+              id="header-connection-status"
+              className={`inline-flex items-center gap-1 text-[9.5px] font-bold tracking-tight shrink-0 ${
+                isOnline
+                  ? 'text-emerald-400 [body.light-theme_&]:text-emerald-700'
+                  : 'text-rose-400 [body.light-theme_&]:text-rose-700'
+              }`}
+              title={isOnline ? 'Koneksi jaringan & server aktif' : 'Koneksi jaringan atau server terputus'}
+            >
+              <span className="relative flex h-1.5 w-1.5 shrink-0">
+                {isOnline && (
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                )}
+                <span
+                  className={`relative inline-flex rounded-full h-1.5 w-1.5 ${
+                    isOnline ? 'bg-emerald-500' : 'bg-rose-500'
+                  }`}
+                />
+              </span>
+              <span>{isOnline ? 'Online' : 'Offline'}</span>
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* KANAN: JAM WITA, SWITCH TEMA, TOGGLE BAHASA, DAN PROFIL DINAMIS DI SUDUT PALING KANAN */}
-      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+      {/* KANAN: JAM WITA, SWITCH TEMA, TOGGLE BAHASA, CHIP PROFIL, DAN KELUAR */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {/* Simulation Mode Active Status Banner if simulation active */}
         {(localStorage.getItem('omni_data_mode') === 'SIMULATION' || (products && products.length > 0)) && (
           <div
@@ -453,69 +276,31 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </div>
 
-        {/* 4. Komponen Profil Dinamis di Sudut Paling Kanan (Horizontal Flex-Row Pill Badge) */}
-        <div
-          id="header-profile-status"
-          className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-slate-800/80 border border-slate-700/60 hover:border-cyan-500/50 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:hover:border-blue-500 shadow-xs select-none shrink-0 transition-all"
-          title={`Indikator Status: ${featureProfile.name} • Klik avatar untuk unggah foto profil kustom`}
-        >
-          {/* Avatar Bundar di Sisi KIRI */}
-          <div
-            className="relative cursor-pointer group/avatar shrink-0"
-            onClick={() => fileInputRef.current?.click()}
+        {/* 4. Chip Profil Pengguna Otomatis (sebelah kiri tombol Keluar — hanya Foto & Nama) */}
+        {onOpenProfile && (
+          <button
+            id="btn-header-profile"
+            type="button"
+            onClick={onOpenProfile}
+            className="flex items-center gap-1.5 pl-1 pr-2 sm:pr-2.5 py-1 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700/80 hover:border-cyan-500/60 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:hover:bg-slate-50 [body.light-theme_&]:hover:border-blue-500 shadow-xs transition-all cursor-pointer shrink-0 active:scale-[0.98]"
+            title={`Profil Saya (${displayProfileName})`}
           >
-            {customProfilePhoto ? (
+            {profileAvatarUrl ? (
               <img
-                src={customProfilePhoto}
-                alt={featureProfile.name}
-                className="w-8 h-8 rounded-full object-cover border-[1.5px] border-cyan-400/90 [body.light-theme_&]:border-blue-600 shadow-[0_0_10px_rgba(6,182,212,0.35)] [body.light-theme_&]:shadow-xs ring-1 ring-cyan-500/30 [body.light-theme_&]:ring-blue-500/20"
+                src={profileAvatarUrl}
+                alt={displayProfileName}
+                className="w-6 h-6 rounded-full object-cover border border-cyan-400/70 [body.light-theme_&]:border-blue-500 shrink-0"
               />
             ) : (
-              <div
-                className={`w-8 h-8 rounded-full bg-gradient-to-tr ${featureProfile.gradient} text-white force-text-white font-black text-[10.5px] font-mono tracking-wider flex items-center justify-center border-[1.5px] border-cyan-400/90 [body.light-theme_&]:border-blue-600 shadow-[0_0_10px_rgba(6,182,212,0.35)] [body.light-theme_&]:shadow-xs ring-1 ring-cyan-500/30 [body.light-theme_&]:ring-blue-500/20`}
-              >
-                {featureProfile.initials}
-              </div>
+              <span className="w-6 h-6 rounded-full bg-gradient-to-tr from-blue-600 to-cyan-500 text-white force-text-white font-black text-[9.5px] font-mono tracking-wider flex items-center justify-center shrink-0">
+                {userInitials}
+              </span>
             )}
-
-            {/* Hover Camera Overlay for Custom Photo Upload */}
-            <div className="absolute inset-0 rounded-full bg-slate-950/65 opacity-0 group-hover/avatar:opacity-100 transition-opacity flex items-center justify-center text-cyan-300">
-              <Camera className="w-3.5 h-3.5" />
-            </div>
-
-            {/* Reset custom photo button when photo is set and hovered */}
-            {customProfilePhoto && (
-              <button
-                type="button"
-                onClick={handleRemoveCustomPhoto}
-                className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white force-text-white flex items-center justify-center text-[9px] font-bold shadow-sm opacity-0 group-hover/avatar:opacity-100 transition-opacity z-10 cursor-pointer"
-                title="Hapus foto kustom & kembali ke inisial"
-              >
-                ×
-              </button>
-            )}
-          </div>
-
-          {/* Nama Fitur Aktif & Indikator Sesi Aktif di Sisi KANAN */}
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            <span className="hidden sm:inline text-[11px] font-bold text-white [body.light-theme_&]:text-slate-900 truncate max-w-[100px] md:max-w-[130px] lg:max-w-[160px]">
+              {displayProfileName}
             </span>
-            <span className="text-[11px] sm:text-[11.5px] font-semibold tracking-tight text-slate-200 [body.light-theme_&]:text-slate-900 truncate max-w-[120px] sm:max-w-[185px] lg:max-w-[220px]">
-              {featureProfile.name}
-            </span>
-          </div>
-
-          {/* Hidden File Input for Custom Profile Photo */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={handlePhotoUpload}
-          />
-        </div>
+          </button>
+        )}
 
         {/* 5. Tombol Keluar (Logout) */}
         {onLogout && (

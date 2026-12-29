@@ -92,17 +92,23 @@ const TABLES = {
   logs: 'app_pin_maintenance_logs',
   revokedTokens: 'app_revoked_tokens',
   runtimeState: 'app_auth_runtime_state',
+  avatars: 'app_user_avatars',
 } as const;
 
 const RUNTIME_STATE_ID = 'primary';
 const AUTH_DATA_DIR = path.resolve(process.cwd(), '.data');
 const AUTH_USERS_FILE = path.join(AUTH_DATA_DIR, 'auth-users.json');
 const PIN_LOGS_FILE = path.join(AUTH_DATA_DIR, 'pin-maintenance-logs.json');
+const USER_AVATARS_FILE = path.join(AUTH_DATA_DIR, 'user-avatars.json');
+const MAX_AVATAR_BYTES = 512 * 1024; // 512 KB cap after client compression
+const ALLOWED_AVATAR_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/;
 const isVercelRuntime = Boolean(process.env.VERCEL);
 
 // In-memory fallback stores (used when Supabase service role key is absent or tables aren't initialized yet)
 let memoryUsers: StoredAuthRecord[] | null = null;
 let memoryLogs: PinMaintenanceLogEntry[] | null = null;
+let memoryAvatars: Record<string, { avatarDataUrl: string; updatedAt: string }> | null = null;
+let warnedMissingAvatarTable = false;
 const memoryRevokedDigests = new Set<string>();
 let memoryRuntimeState: RuntimeAuthState = {
   sessionSecret: process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex'),
@@ -398,6 +404,143 @@ async function deleteAuthUser(userId: string): Promise<void> {
   }
   const nextUsers = ensureMemoryUsersLoaded().filter((u) => u.userId.toLowerCase() !== key);
   persistLocalUsers(nextUsers);
+}
+
+function ensureMemoryAvatarsLoaded(): Record<string, { avatarDataUrl: string; updatedAt: string }> {
+  if (memoryAvatars !== null) return memoryAvatars;
+  if (!canUseLocalDisk()) {
+    const empty: Record<string, { avatarDataUrl: string; updatedAt: string }> = {};
+    memoryAvatars = empty;
+    return empty;
+  }
+  try {
+    if (!fs.existsSync(USER_AVATARS_FILE)) {
+      const empty: Record<string, { avatarDataUrl: string; updatedAt: string }> = {};
+      memoryAvatars = empty;
+      return empty;
+    }
+    const raw = fs.readFileSync(USER_AVATARS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    const loaded: Record<string, { avatarDataUrl: string; updatedAt: string }> =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    memoryAvatars = loaded;
+    return loaded;
+  } catch {
+    const empty: Record<string, { avatarDataUrl: string; updatedAt: string }> = {};
+    memoryAvatars = empty;
+    return empty;
+  }
+}
+
+function persistLocalAvatars(map: Record<string, { avatarDataUrl: string; updatedAt: string }>): void {
+  memoryAvatars = map;
+  if (!canUseLocalDisk()) return;
+  try {
+    if (!fs.existsSync(AUTH_DATA_DIR)) {
+      fs.mkdirSync(AUTH_DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(USER_AVATARS_FILE, JSON.stringify(map, null, 2), 'utf8');
+  } catch {
+    // fallback in memory
+  }
+}
+
+function noteAvatarSupabaseError(context: string, error: any): void {
+  if (isMissingTableError(error)) {
+    if (!warnedMissingAvatarTable) {
+      warnedMissingAvatarTable = true;
+      console.warn(
+        `[AvatarStore] Tabel app_user_avatars belum dibuat di Supabase (${context}). Jalankan supabase/auth_tables.sql di SQL Editor Supabase.`
+      );
+    }
+    return;
+  }
+  console.warn(`[AvatarStore] Supabase error (${context}):`, error?.message || error);
+}
+
+function validateAvatarDataUrl(
+  raw: unknown
+): { ok: true; value: string } | { ok: false; message: string } {
+  if (typeof raw !== 'string') {
+    return { ok: false, message: 'Format foto profil tidak valid.' };
+  }
+  const trimmed = raw.trim();
+  const match = ALLOWED_AVATAR_DATA_URL_RE.exec(trimmed);
+  if (!match) {
+    return {
+      ok: false,
+      message: 'Format foto harus JPG, PNG, atau WebP.',
+    };
+  }
+  const base64Data = match[2];
+  const byteSize = Math.floor((base64Data.length * 3) / 4);
+  if (byteSize <= 0 || byteSize > MAX_AVATAR_BYTES) {
+    return {
+      ok: false,
+      message: 'Ukuran foto setelah kompresi terlalu besar (maks. 512 KB).',
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+async function getUserAvatar(userId: string): Promise<string | null> {
+  const key = userId.trim().toLowerCase();
+  if (!key) return null;
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data, error } = await sb
+      .from(TABLES.avatars)
+      .select('avatar_data_url')
+      .eq('user_id_key', key)
+      .maybeSingle();
+    if (!error) {
+      return typeof data?.avatar_data_url === 'string' && data.avatar_data_url.trim()
+        ? data.avatar_data_url.trim()
+        : null;
+    }
+    noteAvatarSupabaseError('getUserAvatar', error);
+  }
+  const map = ensureMemoryAvatarsLoaded();
+  return map[key]?.avatarDataUrl || null;
+}
+
+async function saveUserAvatar(
+  userId: string,
+  avatarDataUrl: string
+): Promise<AuthStorageMode> {
+  const key = userId.trim().toLowerCase();
+  const nowIso = new Date().toISOString();
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { error } = await sb.from(TABLES.avatars).upsert(
+      {
+        user_id_key: key,
+        avatar_data_url: avatarDataUrl,
+        updated_at: nowIso,
+      },
+      { onConflict: 'user_id_key' }
+    );
+    if (!error) return 'supabase';
+    noteAvatarSupabaseError('saveUserAvatar', error);
+  }
+  const map = { ...ensureMemoryAvatarsLoaded() };
+  map[key] = { avatarDataUrl, updatedAt: nowIso };
+  persistLocalAvatars(map);
+  return canUseLocalDisk() ? 'local-file' : 'memory';
+}
+
+async function deleteUserAvatar(userId: string): Promise<AuthStorageMode> {
+  const key = userId.trim().toLowerCase();
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { error } = await sb.from(TABLES.avatars).delete().eq('user_id_key', key);
+    if (!error) return 'supabase';
+    noteAvatarSupabaseError('deleteUserAvatar', error);
+  }
+  const map = { ...ensureMemoryAvatarsLoaded() };
+  delete map[key];
+  persistLocalAvatars(map);
+  return canUseLocalDisk() ? 'local-file' : 'memory';
 }
 
 async function listPinLogs(): Promise<PinMaintenanceLogEntry[]> {
@@ -1299,11 +1442,377 @@ export async function handleAuthRoute(
       sendJson(res, 401, { success: false, message: 'Sesi tidak valid atau telah berakhir.' });
       return true;
     }
+    const [storedUser, storage, avatarUrl] = await Promise.all([
+      findAuthUser(session.userId),
+      getStorageMode(),
+      getUserAvatar(session.userId),
+    ]);
+    const envPassword = (process.env.OMNIFLOW_ADMIN_PASSWORD || '').trim();
+    const envUser = (process.env.OMNIFLOW_ADMIN_USER || 'admin').trim();
+    const isEnvManaged =
+      !storedUser &&
+      Boolean(envPassword) &&
+      session.userId.toLowerCase() !== 'superadmin' &&
+      constantTimeCompare(session.userId.toLowerCase(), envUser.toLowerCase());
+    const isSuperadminSession = session.userId.toLowerCase() === 'superadmin';
+    const hasVerifiableFallback =
+      isSuperadminSession ? Boolean(getSuperadminDigest()) : Boolean(getActiveDevPin());
+
     sendJson(res, 200, {
       success: true,
+      user: storedUser
+        ? {
+            ...sanitizePublicUser(storedUser),
+            avatarUrl,
+            isStoredAccount: true,
+            canChangePin: storedUser.status !== 'LOCKED',
+            storageMode: storage.mode,
+          }
+        : {
+            userId: session.userId,
+            fullName: isSuperadminSession ? 'Superadmin' : session.userId,
+            role: session.role,
+            status: 'ACTIVE' as const,
+            failedAttempts: 0,
+            needsReview: false,
+            lastPinUpdatedAt: null,
+            createdAt: null,
+            avatarUrl,
+            isStoredAccount: false,
+            canChangePin: !isEnvManaged && hasVerifiableFallback,
+            storageMode: storage.mode,
+          },
+    });
+    return true;
+  }
+
+  // PATCH /api/auth/me/avatar (upload/update self profile photo)
+  if (pathname === '/api/auth/me/avatar' && method === 'PATCH') {
+    const token = extractBearerToken(req);
+    const session = token ? await verifySessionToken(token) : null;
+    if (!session) {
+      sendJson(res, 401, { success: false, message: 'Sesi tidak valid atau telah berakhir.' });
+      return true;
+    }
+
+    const body = await readJsonBody(req);
+    const validation = validateAvatarDataUrl(body.avatarDataUrl);
+    if (!validation.ok) {
+      sendJson(res, 400, { success: false, message: validation.message });
+      return true;
+    }
+
+    const avatarStorageMode = await saveUserAvatar(session.userId, validation.value);
+    sendJson(res, 200, {
+      success: true,
+      avatarUrl: validation.value,
+      storageMode: avatarStorageMode,
+      message: 'Foto profil berhasil diperbarui.',
+    });
+    return true;
+  }
+
+  // DELETE /api/auth/me/avatar (remove self profile photo)
+  if (pathname === '/api/auth/me/avatar' && method === 'DELETE') {
+    const token = extractBearerToken(req);
+    const session = token ? await verifySessionToken(token) : null;
+    if (!session) {
+      sendJson(res, 401, { success: false, message: 'Sesi tidak valid atau telah berakhir.' });
+      return true;
+    }
+
+    const avatarStorageMode = await deleteUserAvatar(session.userId);
+    sendJson(res, 200, {
+      success: true,
+      avatarUrl: null,
+      storageMode: avatarStorageMode,
+      message: 'Foto profil berhasil dihapus.',
+    });
+    return true;
+  }
+
+  // PATCH /api/auth/me/pin (self-service PIN change)
+  if (pathname === '/api/auth/me/pin' && method === 'PATCH') {
+    const token = extractBearerToken(req);
+    const session = token ? await verifySessionToken(token) : null;
+    if (!session) {
+      sendJson(res, 401, { success: false, message: 'Sesi tidak valid atau telah berakhir.' });
+      return true;
+    }
+
+    const body = await readJsonBody(req);
+    const currentPin = typeof body.currentPin === 'string' ? body.currentPin.trim() : '';
+    const newPin = typeof body.newPin === 'string' ? body.newPin.trim() : '';
+
+    if (!currentPin) {
+      sendJson(res, 400, { success: false, message: 'PIN saat ini wajib diisi.' });
+      return true;
+    }
+    if (newPin.length < 4 || newPin.length > 64) {
+      sendJson(res, 400, { success: false, message: 'PIN baru minimal 4 karakter.' });
+      return true;
+    }
+    if (currentPin === newPin) {
+      sendJson(res, 400, {
+        success: false,
+        message: 'PIN baru harus berbeda dari PIN saat ini.',
+      });
+      return true;
+    }
+
+    const [storedUser, storage, runtimeState] = await Promise.all([
+      findAuthUser(session.userId),
+      getStorageMode(),
+      getRuntimeState(),
+    ]);
+    const userKey = session.userId.toLowerCase();
+    const nowIso = new Date().toISOString();
+
+    if (storedUser) {
+      if (storedUser.status === 'LOCKED') {
+        sendJson(res, 423, {
+          success: false,
+          locked: true,
+          message: 'Akun Anda sedang terkunci. Hubungi Manager / Owner.',
+        });
+        return true;
+      }
+
+      if (!verifyPasswordHash(currentPin, storedUser.salt, storedUser.hash)) {
+        const nextAttempts = (storedUser.failedAttempts || 0) + 1;
+        const shouldLock = nextAttempts >= MAX_FAILED_PIN_ATTEMPTS;
+        await saveAuthUser({
+          ...storedUser,
+          failedAttempts: nextAttempts,
+          needsReview: shouldLock || storedUser.needsReview,
+          status: shouldLock ? 'LOCKED' : storedUser.status,
+        });
+
+        if (shouldLock) {
+          await appendPinMaintenanceLog(
+            'FAILED_LOGIN_ALERT',
+            storedUser.userId,
+            'SYSTEM',
+            `${MAX_FAILED_PIN_ATTEMPTS}x verifikasi PIN lama gagal saat ganti PIN. Akun dikunci.`
+          );
+          sendJson(res, 423, {
+            success: false,
+            locked: true,
+            message: `PIN saat ini salah ${MAX_FAILED_PIN_ATTEMPTS}x berturut-turut. Akun otomatis dikunci.`,
+          });
+          return true;
+        }
+
+        const remaining = MAX_FAILED_PIN_ATTEMPTS - nextAttempts;
+        sendJson(res, 401, {
+          success: false,
+          remainingAttempts: remaining,
+          message: `PIN saat ini salah. Sisa percobaan: ${remaining}x.`,
+        });
+        return true;
+      }
+
+      const { salt, hash } = hashPassword(newPin);
+      const updated: StoredAuthRecord = {
+        ...storedUser,
+        salt,
+        hash,
+        failedAttempts: 0,
+        needsReview: false,
+        lastPinUpdatedAt: nowIso,
+      };
+      await saveAuthUser(updated);
+
+      delete runtimeState.devFailedAttempts[userKey];
+      runtimeState.lockedDevUserIds = runtimeState.lockedDevUserIds.filter((id) => id !== userKey);
+      if (userKey === 'superadmin') {
+        runtimeState.superadminFailedAttempts = 0;
+        runtimeState.superadminLockedUntil = 0;
+      }
+      await saveRuntimeState(runtimeState);
+
+      await appendPinMaintenanceLog(
+        'REVISE_PIN',
+        updated.userId,
+        session.userId,
+        `Pengguna "${updated.userId}" memperbarui PIN secara mandiri melalui Profil Saya.`
+      );
+
+      sendJson(res, 200, {
+        success: true,
+        message: 'PIN berhasil diperbarui dan disimpan dengan aman.',
+        user: {
+          ...sanitizePublicUser(updated),
+          isStoredAccount: true,
+          canChangePin: true,
+          storageMode: storage.mode,
+        },
+      });
+      return true;
+    }
+
+    // Env-managed admin account (not stored in app_auth_users)
+    const envPassword = (process.env.OMNIFLOW_ADMIN_PASSWORD || '').trim();
+    const envUser = (process.env.OMNIFLOW_ADMIN_USER || 'admin').trim();
+    if (
+      envPassword &&
+      userKey !== 'superadmin' &&
+      constantTimeCompare(userKey, envUser.toLowerCase())
+    ) {
+      sendJson(res, 403, {
+        success: false,
+        message: 'Akun ini dikelola melalui environment variable server sehingga PIN tidak bisa diubah dari sini.',
+      });
+      return true;
+    }
+
+    // Fallback superadmin session (verified against server superadmin digest)
+    if (userKey === 'superadmin') {
+      const digest = getSuperadminDigest();
+      if (!digest) {
+        sendJson(res, 400, {
+          success: false,
+          message: 'PIN Superadmin belum dikonfigurasi pada server.',
+        });
+        return true;
+      }
+      if (!verifyPasswordHash(currentPin, digest.salt, digest.hash)) {
+        runtimeState.superadminFailedAttempts = (runtimeState.superadminFailedAttempts || 0) + 1;
+        if (runtimeState.superadminFailedAttempts >= MAX_FAILED_PIN_ATTEMPTS) {
+          runtimeState.superadminLockedUntil = Date.now() + 15 * 60 * 1000;
+          await saveRuntimeState(runtimeState);
+          await appendPinMaintenanceLog(
+            'FAILED_LOGIN_ALERT',
+            'superadmin',
+            'SYSTEM',
+            `${MAX_FAILED_PIN_ATTEMPTS}x verifikasi PIN lama Superadmin gagal saat ganti PIN.`
+          );
+          sendJson(res, 423, {
+            success: false,
+            locked: true,
+            message: 'Terlalu banyak percobaan salah. Akses Superadmin dikunci sementara.',
+          });
+          return true;
+        }
+        await saveRuntimeState(runtimeState);
+        const remaining = MAX_FAILED_PIN_ATTEMPTS - runtimeState.superadminFailedAttempts;
+        sendJson(res, 401, {
+          success: false,
+          remainingAttempts: remaining,
+          message: `PIN saat ini salah. Sisa percobaan: ${remaining}x.`,
+        });
+        return true;
+      }
+
+      const { salt, hash } = hashPassword(newPin);
+      const created: StoredAuthRecord = {
+        userId: 'superadmin',
+        fullName: 'Superadmin',
+        role: 'SUPER_ADMIN',
+        salt,
+        hash,
+        status: 'ACTIVE',
+        failedAttempts: 0,
+        needsReview: false,
+        createdAt: nowIso,
+        lastPinUpdatedAt: nowIso,
+      };
+      await saveAuthUser(created);
+      runtimeState.superadminFailedAttempts = 0;
+      runtimeState.superadminLockedUntil = 0;
+      await saveRuntimeState(runtimeState);
+      await appendPinMaintenanceLog(
+        'REVISE_PIN',
+        created.userId,
+        session.userId,
+        'Superadmin memperbarui PIN secara mandiri melalui Profil Saya.'
+      );
+
+      sendJson(res, 200, {
+        success: true,
+        message: 'PIN Superadmin berhasil diperbarui dan disimpan dengan aman.',
+        user: {
+          ...sanitizePublicUser(created),
+          isStoredAccount: true,
+          canChangePin: true,
+          storageMode: storage.mode,
+        },
+      });
+      return true;
+    }
+
+    // Fallback dev account (verified against active dev PIN)
+    const activeDevPin = getActiveDevPin();
+    if (!activeDevPin) {
+      sendJson(res, 400, {
+        success: false,
+        message: 'Perubahan PIN mandiri tidak tersedia untuk sesi ini.',
+      });
+      return true;
+    }
+    if (!constantTimeCompare(currentPin, activeDevPin)) {
+      const nextDevAttempts = (runtimeState.devFailedAttempts[userKey] || 0) + 1;
+      runtimeState.devFailedAttempts[userKey] = nextDevAttempts;
+      if (nextDevAttempts >= MAX_FAILED_PIN_ATTEMPTS) {
+        if (!runtimeState.lockedDevUserIds.includes(userKey)) {
+          runtimeState.lockedDevUserIds.push(userKey);
+        }
+        await saveRuntimeState(runtimeState);
+        await appendPinMaintenanceLog(
+          'FAILED_LOGIN_ALERT',
+          session.userId,
+          'SYSTEM',
+          `${MAX_FAILED_PIN_ATTEMPTS}x verifikasi PIN lama gagal saat ganti PIN untuk "${session.userId}".`
+        );
+        sendJson(res, 423, {
+          success: false,
+          locked: true,
+          message: 'Terlalu banyak percobaan salah. Akun ditandai untuk dicek Manager / Owner.',
+        });
+        return true;
+      }
+      await saveRuntimeState(runtimeState);
+      const remaining = MAX_FAILED_PIN_ATTEMPTS - nextDevAttempts;
+      sendJson(res, 401, {
+        success: false,
+        remainingAttempts: remaining,
+        message: `PIN saat ini salah. Sisa percobaan: ${remaining}x.`,
+      });
+      return true;
+    }
+
+    const { salt, hash } = hashPassword(newPin);
+    const created: StoredAuthRecord = {
+      userId: session.userId,
+      fullName: session.userId,
+      role: session.role,
+      salt,
+      hash,
+      status: 'ACTIVE',
+      failedAttempts: 0,
+      needsReview: false,
+      createdAt: nowIso,
+      lastPinUpdatedAt: nowIso,
+    };
+    await saveAuthUser(created);
+    delete runtimeState.devFailedAttempts[userKey];
+    runtimeState.lockedDevUserIds = runtimeState.lockedDevUserIds.filter((id) => id !== userKey);
+    await saveRuntimeState(runtimeState);
+    await appendPinMaintenanceLog(
+      'REVISE_PIN',
+      created.userId,
+      session.userId,
+      `Pengguna "${created.userId}" memperbarui PIN secara mandiri melalui Profil Saya.`
+    );
+
+    sendJson(res, 200, {
+      success: true,
+      message: 'PIN berhasil diperbarui dan disimpan dengan aman.',
       user: {
-        userId: session.userId,
-        role: session.role,
+        ...sanitizePublicUser(created),
+        isStoredAccount: true,
+        canChangePin: true,
+        storageMode: storage.mode,
       },
     });
     return true;

@@ -80,6 +80,13 @@ CREATE TABLE IF NOT EXISTS public.app_auth_runtime_state (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 5. Tabel Foto Profil Pengguna (data URL terkompresi JPG/PNG/WebP, privat per user)
+CREATE TABLE IF NOT EXISTS public.app_user_avatars (
+  user_id_key TEXT PRIMARY KEY,
+  avatar_data_url TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ============================================================================
 -- AKTIFKAN ROW LEVEL SECURITY (SERVER-ONLY VIA SERVICE ROLE KEY)
 -- ============================================================================
@@ -87,6 +94,7 @@ ALTER TABLE public.app_auth_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_pin_maintenance_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_revoked_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_auth_runtime_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_user_avatars ENABLE ROW LEVEL SECURITY;
 
 -- Hapus policy publik jika ada sebelumnya agar tabel benar-benar privat
 DROP POLICY IF EXISTS "public_read_app_auth_users" ON public.app_auth_users;
@@ -97,3 +105,5 @@ DROP POLICY IF EXISTS "public_read_app_revoked_tokens" ON public.app_revoked_tok
 DROP POLICY IF EXISTS "public_write_app_revoked_tokens" ON public.app_revoked_tokens;
 DROP POLICY IF EXISTS "public_read_app_auth_runtime_state" ON public.app_auth_runtime_state;
 DROP POLICY IF EXISTS "public_write_app_auth_runtime_state" ON public.app_auth_runtime_state;
+DROP POLICY IF EXISTS "public_read_app_user_avatars" ON public.app_user_avatars;
+DROP POLICY IF EXISTS "public_write_app_user_avatars" ON public.app_user_avatars;
