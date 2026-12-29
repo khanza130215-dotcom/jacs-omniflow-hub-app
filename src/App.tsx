@@ -30,6 +30,8 @@ import { useOmniFlow } from './context/OmniFlowContext';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { MyProfileModal } from './components/MyProfileModal';
+import { WarpTunnelScreensaver } from './components/WarpTunnelScreensaver';
+import { useIdleTimer } from './hooks/useIdleTimer';
 import { DashboardView } from './components/DashboardView';
 import { OrderView } from './components/OrderView';
 import { MapsPelangganView } from './components/MapsPelangganView';
@@ -91,6 +93,7 @@ const applyThemeToDom = (dark: boolean) => {
 };
 
 export default function App() {
+  const { isIdle, resetIdle } = useIdleTimer(180000);
   const [authSession, setAuthSession] = useState<AuthenticatedSession | null>(null);
   const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'accounts-pin'>('general');
   const [currentRole, setCurrentRoleState] = useState<UserRole>(() => getCurrentRole());
@@ -1340,6 +1343,7 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onLoginSuccess={handleLoginSuccess}
         />
+        {isIdle && <WarpTunnelScreensaver onDismiss={resetIdle} />}
       </LanguageProvider>
     );
   }
@@ -1989,6 +1993,8 @@ export default function App() {
         }
         onShowToast={showToast}
       />
+
+      {isIdle && <WarpTunnelScreensaver onDismiss={resetIdle} />}
     </div>
     </LanguageProvider>
   );
