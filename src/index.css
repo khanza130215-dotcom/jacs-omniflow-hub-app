@@ -836,13 +836,47 @@ input, textarea, select, [contenteditable="true"] {
   animation: omniflowSlideUpFade 0.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
+@keyframes warpIdentityFloat {
+  0%,
+  100% {
+    transform: translateY(4px) scale(0.985);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.02);
+  }
+}
+
+@keyframes warpAmbientGlow {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.06);
+  }
+}
+
+.animate-warp-identity {
+  animation: warpIdentityFloat 7.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-warp-glow {
+  animation: warpAmbientGlow 7.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fadeIn,
   .animate-fade-in,
   .animate-in.fade-in,
   .animate-in.fade-in.slide-in-from-bottom-2,
   .page-transition-fade,
-  .tab-content-enter {
+  .tab-content-enter,
+  .animate-warp-identity,
+  .animate-warp-glow {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transform: none !important;

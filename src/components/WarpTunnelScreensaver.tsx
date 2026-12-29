@@ -1,7 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { Zap } from 'lucide-react';
 
 export interface WarpTunnelScreensaverProps {
+  logoUrl?: string;
   onDismiss?: () => void;
 }
 
@@ -9,6 +11,7 @@ const STREAK_COUNT = 400;
 const TUNNEL_MIN_Z = -92;
 const TUNNEL_MAX_Z = 18;
 const BG_COLOR_HEX = 0x09090b;
+const SPEED_FACTOR = 0.4; // Calm, serene cruise speed (0.35 - 0.45)
 
 // Pre-allocated color helpers (zero GC inside animation loop)
 const COLOR_WHITE = new THREE.Color('#fafafa');
@@ -33,13 +36,21 @@ function detectSoftwareWebGL(): boolean {
 
 /**
  * Fullscreen Three.js Warp Tunnel idle screensaver.
- * Renders 400 additive-blended white-blue (#fafafa -> #3b82f6) streaks racing toward the camera
- * over a #09090b backdrop, with complete WebGL disposal on unmount.
+ * Renders 400 slow, additive-blended white-blue (#fafafa -> #3b82f6) streaks racing toward the camera
+ * over a #09090b backdrop, with a gently breathing centered logo and complete WebGL disposal on unmount.
  */
-export const WarpTunnelScreensaver: React.FC<WarpTunnelScreensaverProps> = ({ onDismiss }) => {
+export const WarpTunnelScreensaver: React.FC<WarpTunnelScreensaverProps> = ({
+  logoUrl = '/assets/logo-jacs-enterprise.png',
+  onDismiss,
+}) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
+  const [logoError, setLogoError] = useState(false);
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [logoUrl]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -88,14 +99,14 @@ export const WarpTunnelScreensaver: React.FC<WarpTunnelScreensaverProps> = ({ on
 
     const seedStreak = (i: number, randomZ: boolean) => {
       const angle = Math.random() * Math.PI * 2;
-      // Leave a subtle clear corridor in the center for the brand title
-      const radius = 1.75 + Math.pow(Math.random(), 0.72) * 20.5;
+      // Leave a subtle clear corridor in the center for the vanishing-point identity
+      const radius = 1.85 + Math.pow(Math.random(), 0.72) * 20.5;
       baseX[i] = Math.cos(angle) * radius;
       baseY[i] = Math.sin(angle) * radius * 0.78;
       zPos[i] = randomZ
         ? TUNNEL_MIN_Z + Math.random() * (TUNNEL_MAX_Z - TUNNEL_MIN_Z)
         : TUNNEL_MIN_Z - Math.random() * 18;
-      speed[i] = 32 + Math.random() * 44;
+      speed[i] = (32 + Math.random() * 44) * SPEED_FACTOR;
       streakLength[i] = 3.2 + Math.random() * 7.8;
       blueMix[i] = Math.random();
     };
@@ -137,7 +148,7 @@ export const WarpTunnelScreensaver: React.FC<WarpTunnelScreensaverProps> = ({ on
     const material = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -199,8 +210,8 @@ export const WarpTunnelScreensaver: React.FC<WarpTunnelScreensaverProps> = ({ on
       lastTime = now;
       elapsed += dt;
 
-      // Subtle tunnel roll for depth sensation
-      streaks.rotation.z = elapsed * 0.08;
+      // Calm, slow tunnel rotation synchronized with the relaxed warp speed
+      streaks.rotation.z = elapsed * (0.08 * SPEED_FACTOR);
 
       for (let i = 0; i < STREAK_COUNT; i += 1) {
         let nextZ = zPos[i] + speed[i] * dt;
@@ -253,30 +264,53 @@ export const WarpTunnelScreensaver: React.FC<WarpTunnelScreensaverProps> = ({ on
     };
   }, []);
 
+  const showImageLogo = Boolean(logoUrl && logoUrl.trim() && !logoError);
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Screensaver OmniFlow Hub"
       onClick={() => onDismissRef.current?.()}
-      className="fixed inset-0 z-50 bg-[#09090b] overflow-hidden select-none cursor-pointer flex items-center justify-center"
+      className="force-dark-bg fixed inset-0 z-50 bg-[#09090b] overflow-hidden select-none cursor-pointer flex items-center justify-center"
     >
       {/* Dedicated WebGL canvas container */}
-      <div ref={mountRef} className="absolute inset-0 pointer-events-none" />
+      <div ref={mountRef} className="absolute inset-0 z-0 pointer-events-none" />
 
       {/* Subtle radial contrast veil (no backdrop-blur over WebGL) */}
-      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_center,rgba(9,9,11,0.72)_0%,rgba(9,9,11,0.28)_38%,transparent_70%)]" />
+      <div className="absolute inset-0 z-0 pointer-events-none bg-[radial-gradient(circle_at_center,rgba(9,9,11,0.72)_0%,rgba(9,9,11,0.28)_38%,transparent_70%)]" />
 
-      {/* Centered identity & dismiss hint */}
-      <div className="relative z-10 flex flex-col items-center text-center px-6 pointer-events-none max-w-xl">
-        <div className="w-12 h-0.5 bg-gradient-to-r from-transparent via-[#3b82f6] to-transparent mb-5" />
-        <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.28em] text-[#3b82f6] mb-2">
-          Idle Mode
-        </p>
-        <h1 className="text-lg sm:text-2xl md:text-3xl font-bold tracking-tight text-[#fafafa]">
-          PT CAKRAWALA HALILINTAR • OmniFlow Hub
+      {/* Vanishing-point centered brand identity with synchronized gentle breathing & vertical drift */}
+      <div className="relative z-10 flex flex-col items-center justify-center text-center pointer-events-none px-6 max-w-xl animate-warp-identity">
+        <div className="relative flex items-center justify-center mb-4 sm:mb-5">
+          {/* Soft ambient radial glow behind logo */}
+          <div className="force-dark-bg absolute -inset-7 sm:-inset-9 rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.42)_0%,rgba(59,130,246,0.12)_45%,transparent_72%)] animate-warp-glow pointer-events-none" />
+
+          <div className="force-dark-bg relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border border-[#3b82f6]/40 bg-[#09090b]/85 flex items-center justify-center overflow-hidden shadow-[0_0_40px_rgba(59,130,246,0.28)] p-2">
+            {showImageLogo ? (
+              <img
+                src={logoUrl}
+                alt="Logo PT CAKRAWALA HALILINTAR"
+                onError={() => setLogoError(true)}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <Zap className="w-8 h-8 sm:w-10 sm:h-10 text-[#3b82f6]" strokeWidth={1.75} />
+            )}
+          </div>
+        </div>
+
+        <h1 className="force-text-white text-lg sm:text-2xl md:text-3xl font-bold tracking-[0.12em] text-[#fafafa] uppercase leading-snug drop-shadow-[0_2px_16px_rgba(59,130,246,0.35)]">
+          PT CAKRAWALA HALILINTAR
         </h1>
-        <p className="mt-4 text-xs sm:text-sm font-medium text-zinc-400 tracking-wide">
+
+        <div className="w-16 h-px bg-gradient-to-r from-transparent via-[#3b82f6]/80 to-transparent my-3" />
+
+        <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.28em] text-[#60a5fa]">
+          OmniFlow Hub
+        </p>
+
+        <p className="mt-5 text-[11px] sm:text-xs font-medium text-zinc-400 tracking-wide">
           Sentuh atau gerakkan kursor untuk melanjutkan
         </p>
       </div>

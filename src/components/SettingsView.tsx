@@ -18,6 +18,8 @@ import {
   AlertTriangle,
   Image as ImageIcon,
   ShieldCheck,
+  MonitorPlay,
+  Play,
 } from 'lucide-react';
 import {
   getDepoProfile,
@@ -29,6 +31,12 @@ import {
 import { useLanguage, Language } from '../utils/i18n';
 import { UserRole } from '../utils/rbac';
 import { AccountPinManagementPanel } from './AccountPinManagementPanel';
+import {
+  SCREENSAVER_TIMEOUT_OPTIONS,
+  ScreensaverTimeoutOption,
+  readScreensaverTimeoutOption,
+  saveScreensaverTimeoutOption,
+} from '../hooks/useIdleTimer';
 
 export interface SettingsViewProps {
   logoUrl?: string;
@@ -39,6 +47,9 @@ export interface SettingsViewProps {
   currentRole?: UserRole;
   loggedInUserId?: string;
   initialTab?: 'general' | 'accounts-pin';
+  screensaverTimeout?: ScreensaverTimeoutOption;
+  onChangeScreensaverTimeout?: (option: ScreensaverTimeoutOption) => void;
+  onTestScreensaver?: () => void;
 }
 
 const PRIVILEGED_ACCOUNT_MANAGER_ROLES: ReadonlySet<UserRole> = new Set([
@@ -116,6 +127,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   currentRole,
   loggedInUserId,
   initialTab = 'general',
+  screensaverTimeout,
+  onChangeScreensaverTimeout,
+  onTestScreensaver,
 }) => {
   const { language, setLanguage, t } = useLanguage();
   const canManageAccounts = Boolean(
@@ -175,6 +189,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         autoPrint: localStorage.getItem('jacs_auto_print') === 'true',
         waNotification: localStorage.getItem('jacs_wa_notif') !== 'false',
         scannerBeep: localStorage.getItem('jacs_scanner_beep') !== 'false',
+        screensaverTimeout: screensaverTimeout ?? readScreensaverTimeoutOption(),
       };
     } catch {
       return {
@@ -186,6 +201,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         autoPrint: false,
         waNotification: true,
         scannerBeep: true,
+        screensaverTimeout: screensaverTimeout ?? ('120000' as ScreensaverTimeoutOption),
       };
     }
   });
@@ -229,6 +245,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const applyLanguageImmediate = (nextLang: Language) => {
     setSettingsState((prev) => ({ ...prev, language: nextLang }));
     setLanguage(nextLang);
+  };
+
+  React.useEffect(() => {
+    if (screensaverTimeout !== undefined) {
+      setSettingsState((prev) =>
+        prev.screensaverTimeout === screensaverTimeout
+          ? prev
+          : { ...prev, screensaverTimeout }
+      );
+    }
+  }, [screensaverTimeout]);
+
+  const applyScreensaverTimeoutImmediate = (nextOption: ScreensaverTimeoutOption) => {
+    setSettingsState((prev) => ({ ...prev, screensaverTimeout: nextOption }));
+    saveScreensaverTimeoutOption(nextOption);
+    onChangeScreensaverTimeout?.(nextOption);
   };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -357,11 +389,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       localStorage.setItem('jacs_auto_print', settingsState.autoPrint ? 'true' : 'false');
       localStorage.setItem('jacs_wa_notif', settingsState.waNotification ? 'true' : 'false');
       localStorage.setItem('jacs_scanner_beep', settingsState.scannerBeep ? 'true' : 'false');
+      saveScreensaverTimeoutOption(settingsState.screensaverTimeout);
     } catch {
       // ignore
     }
     applyThemeImmediate(themeMode);
     setLanguage(langMode);
+    onChangeScreensaverTimeout?.(settingsState.screensaverTimeout);
     showToast(t('settings_toast_prefs_saved', '✓ Preferensi Aplikasi Berhasil Disimpan!'));
   };
 
@@ -708,6 +742,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <option value="id">Bahasa Indonesia (ID)</option>
                   <option value="en">English (EN)</option>
                 </select>
+              </div>
+
+              <div className="space-y-1 pt-1 border-t border-slate-800/80 [body.light-theme_&]:border-slate-200">
+                <label className="text-[11px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 flex items-center gap-1.5">
+                  <MonitorPlay className="w-3.5 h-3.5 text-cyan-400 [body.light-theme_&]:text-cyan-600" />
+                  <span>Screensaver / Mode Idle (Warp Tunnel):</span>
+                </label>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <select
+                    value={settingsState.screensaverTimeout}
+                    onChange={(e) =>
+                      applyScreensaverTimeoutImmediate(e.target.value as ScreensaverTimeoutOption)
+                    }
+                    className="flex-1 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                  >
+                    {SCREENSAVER_TIMEOUT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => onTestScreensaver?.()}
+                    className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/40 text-blue-300 [body.light-theme_&]:bg-blue-50 [body.light-theme_&]:border-blue-300 [body.light-theme_&]:text-blue-700 font-bold text-[11px] flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition active:scale-95"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>Uji Screensaver</span>
+                  </button>
+                </div>
               </div>
             </div>
 
