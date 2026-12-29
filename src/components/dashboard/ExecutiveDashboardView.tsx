@@ -24,6 +24,8 @@ import {
   ShieldCheck,
   AlertTriangle,
   PackageOpen,
+  Plus,
+  ArrowRight,
 } from 'lucide-react';
 
 export interface ExecutiveDashboardViewProps {
@@ -240,6 +242,83 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
     });
   }, [allProducts]);
 
+  // G2. FEFO Batch Expiry Alerts (H-30 & H-60) dari Master SKU & Inbound Drops
+  const fefoExpiryAlerts = useMemo(() => {
+    const now = new Date();
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const seenKeys = new Set<string>();
+    let h30 = 0;
+    let h60 = 0;
+
+    const inspectDate = (key: string, expiredDate?: string) => {
+      if (!expiredDate || seenKeys.has(key)) return;
+      const clean = expiredDate.trim();
+      const parsed = new Date(clean.includes('T') ? clean : `${clean}T00:00:00`);
+      if (Number.isNaN(parsed.getTime())) return;
+      seenKeys.add(key);
+      const diffDays = Math.ceil((parsed.getTime() - todayMs) / DAY_MS);
+      if (diffDays <= 30) {
+        h30 += 1;
+      } else if (diffDays <= 60) {
+        h60 += 1;
+      }
+    };
+
+    allProducts.forEach((p) => {
+      const stock = p.stock ?? p.stock_warehouse ?? 0;
+      if (stock <= 0 || !p.expiredDate) return;
+      const batchKey = `${p.batchNumber || p.id}|${p.expiredDate.trim()}`;
+      inspectDate(batchKey, p.expiredDate);
+    });
+
+    (state.purchaseOrders || []).forEach((po) => {
+      (po.inboundLogs || []).forEach((log) => {
+        if (!log.expiredDate) return;
+        const batchKey = `${log.batchNumber || log.id}|${log.expiredDate.trim()}`;
+        inspectDate(batchKey, log.expiredDate);
+      });
+    });
+
+    return { h30, h60 };
+  }, [allProducts, state.purchaseOrders]);
+
+  // G3. Aging AR Summary (0-30 / 31-60 / >60 hari) dari Piutang Aktif
+  const agingArBuckets = useMemo(() => {
+    const now = new Date();
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const buckets = {
+      d0_30: { count: 0, amount: 0 },
+      d31_60: { count: 0, amount: 0 },
+      dOver60: { count: 0, amount: 0 },
+    };
+
+    activeReceivables.forEach((r) => {
+      const amt = Math.max(0, Number(r.amount) || 0);
+      const rawDate = (r.transactionDate || r.dueDate || '').trim();
+      let ageDays = 0;
+      if (rawDate) {
+        const parsed = new Date(rawDate.includes('T') ? rawDate : `${rawDate}T00:00:00`);
+        if (!Number.isNaN(parsed.getTime())) {
+          ageDays = Math.max(0, Math.floor((todayMs - parsed.getTime()) / DAY_MS));
+        }
+      }
+      if (ageDays > 60) {
+        buckets.dOver60.count += 1;
+        buckets.dOver60.amount += amt;
+      } else if (ageDays > 30) {
+        buckets.d31_60.count += 1;
+        buckets.d31_60.amount += amt;
+      } else {
+        buckets.d0_30.count += 1;
+        buckets.d0_30.amount += amt;
+      }
+    });
+
+    return buckets;
+  }, [activeReceivables]);
+
   const prioritizedBufferProducts = useMemo(() => {
     return [...allProducts].sort((a, b) => {
       const stockA = a.stock ?? a.stock_warehouse ?? 0;
@@ -328,71 +407,65 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
   ]);
 
   return (
-    <div className="w-full space-y-6 pb-12 animate-fadeIn text-slate-900 dark:text-slate-100">
+    <div className="w-full space-y-3 pb-6 animate-fadeIn text-slate-900 dark:text-slate-100">
+      {/* Header Title Section (Compact) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 px-0.5">
+        <div>
+          <div className="flex items-center gap-2">
+            <div className="w-2 h-5 rounded-full bg-gradient-to-b from-amber-400 via-cyan-400 to-purple-500 shadow-xs dark:shadow-[0_0_12px_rgba(6,182,212,0.6)]" />
+            <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-wide leading-tight">
+              {companyName}
+            </h1>
+          </div>
+          <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 pl-4">
+            Ringkasan operasional &amp; performa distribusi real-time.
+          </p>
+        </div>
+      </div>
+
       {/* ===================================================================== */}
-      {/* 1. RUNNING TEXT MARQUEE (HEADER ATAS) */}
+      {/* 1. BAR STATUS GABUNGAN RINGKAS (MAKS 36PX, SCROLL HORIZONTAL DI MOBILE) */}
       {/* ===================================================================== */}
-      <div className="w-full relative overflow-hidden rounded-2xl [body.light-theme_&]:rounded-full bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 shadow-sm dark:shadow-[0_0_25px_rgba(15,23,42,0.9)] backdrop-blur-xl p-2 sm:p-2.5 flex items-center gap-3">
-        {/* Static Left Indicator with Glowing Green Pulse Dot */}
-        <div className="flex items-center gap-2 shrink-0 px-3 py-1.5 rounded-full bg-slate-900 text-white border border-slate-900 shadow-sm light-pill-slate dark:rounded-xl dark:bg-cyan-950/80 dark:border-cyan-500 dark:shadow-[0_0_15px_rgba(6,182,212,0.3)]">
-          <span className="relative flex h-2.5 w-2.5">
+      <div className="w-full h-9 max-h-9 rounded-full bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 shadow-sm backdrop-blur-xl px-1.5 flex items-center flex-nowrap gap-2 overflow-x-auto no-scrollbar">
+        {/* Static Left Indicator: LIVE HUB RADAR */}
+        <div className="flex items-center gap-1.5 shrink-0 h-6 px-2.5 rounded-full bg-slate-900 text-white border border-slate-900 shadow-xs light-pill-slate dark:bg-cyan-950/80 dark:border-cyan-500/70 whitespace-nowrap">
+          <span className="relative flex h-1.5 w-1.5 shrink-0">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
           </span>
-          <span className="text-[10px] sm:text-xs font-mono font-extrabold tracking-wider text-white dark:text-cyan-300 uppercase">
+          <span className="text-[9.5px] font-mono font-extrabold tracking-wider text-white dark:text-cyan-300 uppercase">
             LIVE HUB RADAR
           </span>
         </div>
 
-        {/* Dynamic Running Marquee Track with Smooth CSS Loop */}
-        <div className="flex-1 overflow-hidden relative group">
-          <div className="animate-cyber-marquee">
+        {/* Dynamic Running Marquee Track */}
+        <div className="flex-1 min-w-[200px] overflow-hidden relative group">
+          <div className="animate-cyber-marquee flex items-center whitespace-nowrap">
             {marqueeItems.concat(marqueeItems).map((item, idx) => (
-              <div key={idx} className="flex items-center gap-2.5 shrink-0 text-xs font-sans px-4">
+              <div key={idx} className="flex items-center gap-2 shrink-0 text-[11px] font-sans px-3">
                 <span
-                  className={`text-[9.5px] font-mono font-extrabold uppercase px-2.5 py-0.5 border ${item.badgeBg}`}
+                  className={`text-[9px] font-mono font-extrabold uppercase px-2 py-0.5 rounded-full border leading-none ${item.badgeBg}`}
                 >
                   {item.tag}
                 </span>
                 <span className={`font-semibold ${item.color}`}>{item.text}</span>
-                <span className="text-slate-400 dark:text-slate-600 font-bold mx-2">•</span>
+                <span className="text-slate-400 dark:text-slate-600 font-bold mx-1">•</span>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Quick Action Hint with Green Pulse Dot */}
-        <div className="hidden lg:flex items-center gap-2 text-[10px] font-mono text-slate-700 dark:text-slate-300 shrink-0 px-3 py-1.5 rounded-full bg-emerald-50 dark:rounded-lg dark:bg-slate-800/90 border border-emerald-200 dark:border-slate-700/80">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+        {/* Merged Right Indicator: PEMANTAUAN AKTIF OPERASIONAL · 07:00 - 17:00 WITA */}
+        <div className="flex items-center gap-1.5 shrink-0 h-6 px-2.5 rounded-full bg-emerald-600 border border-emerald-600 text-white shadow-xs light-pill-emerald dark:bg-slate-950/90 dark:border-emerald-500/40 whitespace-nowrap">
+          <span className="relative flex h-1.5 w-1.5 shrink-0">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white/80 dark:bg-emerald-400 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white dark:bg-emerald-500"></span>
           </span>
-          <span className="font-semibold text-emerald-700 dark:text-emerald-300">Real-time Sync</span>
-        </div>
-      </div>
-
-      {/* Header Title Section with Active Operational Status */}
-      <div className="pt-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="w-2.5 h-6 rounded-full bg-gradient-to-b from-amber-400 via-cyan-400 to-purple-500 shadow-xs dark:shadow-[0_0_12px_rgba(6,182,212,0.6)]" />
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-wide">
-              {companyName}
-            </h1>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 pl-4.5">
-            Ringkasan operasional &amp; performa distribusi real-time.
-          </p>
-        </div>
-
-        {/* Operational Status Badge with Green Pulse */}
-        <div className="flex items-center gap-2 self-start sm:self-auto px-3.5 py-1.5 rounded-full bg-emerald-600 border border-emerald-600 text-white shadow-sm light-pill-emerald dark:rounded-xl dark:bg-slate-900/90 dark:border-slate-700 dark:shadow-lg">
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white/75 dark:bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white dark:bg-emerald-500"></span>
-          </span>
-          <span className="text-[10px] font-mono font-extrabold tracking-wider text-white dark:text-emerald-400 uppercase">
+          <span className="text-[9.5px] font-mono font-extrabold tracking-wider text-white dark:text-emerald-400 uppercase">
             PEMANTAUAN AKTIF OPERASIONAL
+          </span>
+          <span className="text-[9px] font-mono text-white/90 light-pill-sub dark:text-slate-300">
+            · 07:00 - 17:00 WITA
           </span>
         </div>
       </div>
@@ -720,81 +793,130 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
             </div>
 
             <div className="space-y-2 mt-3">
-              {prioritizedArmada.slice(0, 4).map((armada) => {
-                const loadKoli = armada.currentLoadKoli ?? armada.currentLoad ?? 0;
-                const isMoving = armada.status === 'Sedang Jalan' || armada.status === 'Dalam Pengantaran';
-                return (
-                  <div
-                    key={armada.id}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 text-xs transition-all duration-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                          isMoving ? 'bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]' : 'bg-slate-400 dark:bg-slate-500'
-                        }`}
-                      />
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900 dark:text-slate-200 truncate">
-                          {armada.plateNumber || armada.vehicleType}
-                        </p>
-                        <p className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
-                          Supir: {armada.driverName || 'Tim Pengiriman'} • {isMoving ? 'Sedang Jalan' : armada.status}
-                        </p>
+              {prioritizedArmada.length === 0 ? (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 text-center">
+                  <p className="text-xs text-slate-700 dark:text-slate-300 font-semibold">
+                    Belum ada armada pengiriman aktif hari ini.
+                  </p>
+                </div>
+              ) : (
+                prioritizedArmada.slice(0, 4).map((armada) => {
+                  const loadKoli = armada.currentLoadKoli ?? armada.currentLoad ?? 0;
+                  const isMoving = armada.status === 'Sedang Jalan' || armada.status === 'Dalam Pengantaran';
+                  return (
+                    <div
+                      key={armada.id}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 text-xs transition-all duration-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                            isMoving ? 'bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]' : 'bg-slate-400 dark:bg-slate-500'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 dark:text-slate-200 truncate">
+                            {armada.plateNumber || armada.vehicleType}
+                          </p>
+                          <p className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
+                            Supir: {armada.driverName || 'Tim Pengiriman'} • {isMoving ? 'Sedang Jalan' : armada.status}
+                          </p>
+                        </div>
                       </div>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-cyan-300 border border-slate-200 dark:border-slate-700 shrink-0 font-bold">
+                        {loadKoli} Koli
+                      </span>
                     </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-cyan-300 border border-slate-200 dark:border-slate-700 shrink-0 font-bold">
-                      {loadKoli} Koli
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
               <div className="flex items-center justify-between px-2 pt-1 text-[10px] font-mono text-slate-600 dark:text-slate-400">
                 <span>Total Muatan Seluruh Armada ({state.armada.length} Unit):</span>
                 <span className="font-bold text-emerald-700 dark:text-emerald-400">{totalKoliLoaded} Koli</span>
               </div>
             </div>
           </div>
+
+          {onNavigateTab && (
+            <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800/80">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('kepala-toko')}
+                className="w-full min-h-[36px] px-3.5 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white force-text-white light-pill-slate dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-200 dark:border dark:border-emerald-500/35 text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+              >
+                <span>Buka Sales Order</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Card B: Telemetri Buffer Stok & Peringatan SKU */}
         <div className="rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 border-t-4 border-t-amber-500 p-4 shadow-sm dark:shadow-lg flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
           <div>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-cyan-100 dark:bg-cyan-500/20 text-cyan-800 dark:text-cyan-400 flex items-center justify-center border border-cyan-300 dark:border-cyan-500/40">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-cyan-100 dark:bg-cyan-500/20 text-cyan-800 dark:text-cyan-400 flex items-center justify-center border border-cyan-300 dark:border-cyan-500/40 shrink-0">
                   <Layers className="w-4 h-4" />
                 </div>
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">Inventarisasi Buffer Gudang</h4>
-                  <p className="text-[10px] text-slate-600 dark:text-slate-400">Ambang batas keamanan stok B2B</p>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">Inventarisasi Buffer Gudang</h4>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-400 truncate">Ambang batas stok &amp; FEFO batch</p>
                 </div>
               </div>
-              <div
-                className={`flex items-center gap-1.5 px-2 py-0.5 rounded-lg border text-[10px] font-mono font-bold ${
-                  allProducts.length === 0
-                    ? 'text-slate-700 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                    : lowStockItems.length > 0
-                    ? 'text-rose-800 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30'
-                    : 'text-emerald-800 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30'
-                }`}
-              >
-                <span className="relative flex h-2 w-2">
-                  <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${lowStockItems.length > 0 ? 'bg-rose-400' : 'bg-emerald-400'} opacity-75`}></span>
-                  <span className={`relative inline-flex rounded-full h-2 w-2 ${lowStockItems.length > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`}></span>
-                </span>
-                <span>{allProducts.length === 0 ? '0 Menipis' : lowStockItems.length > 0 ? `${lowStockItems.length} Menipis` : '100% Buffer Aman'}</span>
+              <div className="flex items-center gap-1 shrink-0">
+                <div
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded-lg border text-[9.5px] font-mono font-bold whitespace-nowrap ${
+                    allProducts.length === 0
+                      ? 'text-slate-700 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                      : lowStockItems.length > 0
+                      ? 'text-rose-800 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30'
+                      : 'text-emerald-800 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30'
+                  }`}
+                >
+                  <span className="relative flex h-1.5 w-1.5 shrink-0">
+                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${lowStockItems.length > 0 ? 'bg-rose-400' : 'bg-emerald-400'} opacity-75`}></span>
+                    <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${lowStockItems.length > 0 ? 'bg-rose-500' : 'bg-emerald-500'}`}></span>
+                  </span>
+                  <span>{allProducts.length === 0 ? '0 Menipis' : lowStockItems.length > 0 ? `${lowStockItems.length} Menipis` : 'Aman'}</span>
+                </div>
+                <div
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded-lg border text-[9.5px] font-mono font-bold whitespace-nowrap ${
+                    fefoExpiryAlerts.h30 > 0
+                      ? 'text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30'
+                      : fefoExpiryAlerts.h60 > 0
+                      ? 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30'
+                      : 'text-slate-700 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                  }`}
+                  title={`Peringatan Kedaluwarsa Batch (FEFO): ${fefoExpiryAlerts.h30} batch <= 30 hari, ${fefoExpiryAlerts.h60} batch 31-60 hari`}
+                >
+                  <span>H-30:{fefoExpiryAlerts.h30}</span>
+                  <span className="opacity-40">/</span>
+                  <span>H-60:{fefoExpiryAlerts.h60}</span>
+                </div>
               </div>
             </div>
 
             <div className="space-y-2 mt-3">
               {prioritizedBufferProducts.length === 0 ? (
-                <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 text-center flex flex-col items-center justify-center space-y-2">
+                <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 text-center flex flex-col items-center justify-center space-y-2.5">
                   <div className="w-10 h-10 rounded-2xl bg-cyan-50 dark:bg-cyan-500/10 border border-cyan-200 dark:border-cyan-500/30 text-cyan-700 dark:text-cyan-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(6,182,212,0.2)]">
                     <PackageOpen className="w-5 h-5" />
                   </div>
-                  <p className="text-xs text-slate-800 dark:text-slate-300 font-semibold">Belum ada data SKU aktif di Master Produk.</p>
-                  <p className="text-[10px] text-slate-600 dark:text-slate-500">Telemetri gudang akan otomatis aktif saat katalog SKU ditambahkan.</p>
+                  <div className="space-y-0.5">
+                    <p className="text-xs text-slate-800 dark:text-slate-300 font-semibold">Belum ada data SKU aktif di Master Produk.</p>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-500">Telemetri gudang akan otomatis aktif saat katalog SKU ditambahkan.</p>
+                  </div>
+                  {onNavigateTab && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('master-data')}
+                      className="w-full sm:w-auto min-h-[36px] px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 text-white force-text-white light-pill-blue text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Tambah SKU Pertama</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 prioritizedBufferProducts.slice(0, 4).map((prod) => {
@@ -859,7 +981,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="mt-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-2.5">
+            <div className="mt-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-1.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-600 dark:text-slate-400">Piutang Aktif Terdata:</span>
                 <span className="font-mono font-bold text-slate-900 dark:text-amber-300">
@@ -878,8 +1000,64 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
                   Non-Tunai {nonCashRatio}% • Tunai {cashRatio}%
                 </span>
               </div>
+
+              {/* Aging AR Ringkas (0-30 / 31-60 / >60 hari) */}
+              <div className="pt-2 mt-1 border-t border-slate-200 dark:border-slate-700/60">
+                <div className="flex items-center justify-between text-[9.5px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                  <span>Aging AR (Umur Piutang)</span>
+                  <span>{activeReceivables.length} Nota</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div
+                    className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 text-center"
+                    title={`0-30 Hari: ${agingArBuckets.d0_30.count} nota (Rp ${agingArBuckets.d0_30.amount.toLocaleString('id-ID')})`}
+                  >
+                    <span className="block text-[9px] font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                      0-30 hr
+                    </span>
+                    <span className="block text-[10.5px] font-mono font-black text-emerald-800 dark:text-emerald-300 tabular-nums">
+                      {agingArBuckets.d0_30.count}
+                    </span>
+                  </div>
+                  <div
+                    className="px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 text-center"
+                    title={`31-60 Hari: ${agingArBuckets.d31_60.count} nota (Rp ${agingArBuckets.d31_60.amount.toLocaleString('id-ID')})`}
+                  >
+                    <span className="block text-[9px] font-mono font-bold text-amber-700 dark:text-amber-400">
+                      31-60 hr
+                    </span>
+                    <span className="block text-[10.5px] font-mono font-black text-amber-800 dark:text-amber-300 tabular-nums">
+                      {agingArBuckets.d31_60.count}
+                    </span>
+                  </div>
+                  <div
+                    className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-center"
+                    title={`>60 Hari: ${agingArBuckets.dOver60.count} nota (Rp ${agingArBuckets.dOver60.amount.toLocaleString('id-ID')})`}
+                  >
+                    <span className="block text-[9px] font-mono font-bold text-rose-700 dark:text-rose-400">
+                      &gt;60 hr
+                    </span>
+                    <span className="block text-[10.5px] font-mono font-black text-rose-800 dark:text-rose-300 tabular-nums">
+                      {agingArBuckets.dOver60.count}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
+
+          {onNavigateTab && (
+            <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800/80">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('kasir')}
+                className="w-full min-h-[36px] px-3.5 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white force-text-white light-pill-slate dark:bg-purple-500/15 dark:hover:bg-purple-500/25 dark:text-purple-200 dark:border dark:border-purple-500/35 text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+              >
+                <span>Buka AR &amp; Penagihan</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

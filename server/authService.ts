@@ -135,7 +135,7 @@ function isPlaceholderValue(val: string): boolean {
   );
 }
 
-function getSupabaseAdmin(): SupabaseClient | null {
+export function getSupabaseAdmin(): SupabaseClient | null {
   if (supabaseAdminClient !== undefined) return supabaseAdminClient;
 
   const rawUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
@@ -764,7 +764,7 @@ async function signSessionToken(userId: string, role: ServerUserRole): Promise<s
   return `${payloadB64}.${sigB64}`;
 }
 
-async function verifySessionToken(token: string): Promise<SessionPayload | null> {
+export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
   try {
     if (!token) return null;
     if (await isTokenRevoked(token)) return null;
@@ -860,7 +860,7 @@ function sanitizePublicUser(u: StoredAuthRecord) {
   };
 }
 
-function extractBearerToken(req: IncomingMessage): string | null {
+export function extractBearerToken(req: IncomingMessage): string | null {
   const raw = req.headers.authorization;
   const authHeader = Array.isArray(raw) ? raw[0] : raw;
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
@@ -868,14 +868,14 @@ function extractBearerToken(req: IncomingMessage): string | null {
   return token || null;
 }
 
-function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
+export function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(body));
 }
 
-async function readJsonBody(req: IncomingMessage & { body?: unknown }): Promise<Record<string, any>> {
+export async function readJsonBody(req: IncomingMessage & { body?: unknown }): Promise<Record<string, any>> {
   if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
     return req.body as Record<string, any>;
   }

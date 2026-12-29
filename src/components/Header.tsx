@@ -224,10 +224,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* 1. Jam Ringkas Digital ("00:48 WITA") */}
+        {/* 1. Jam Ringkas Digital ("00:48 WITA") — sembunyi di mobile/tablet agar subjudul & status Online tidak terpotong */}
         <div
           id="header-clock"
-          className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-700/80 text-[10.5px] font-mono font-semibold text-slate-200 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-800 shadow-xs shrink-0"
+          className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/90 border border-slate-700/80 text-[10.5px] font-mono font-semibold text-slate-200 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-800 shadow-xs shrink-0"
           title={t('header_clock_tooltip', 'Waktu Depo Makassar (WITA)')}
         >
           <Clock className="w-3.5 h-3.5 text-cyan-400 [body.light-theme_&]:text-blue-600" />

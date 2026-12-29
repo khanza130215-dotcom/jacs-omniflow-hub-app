@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { handleAuthRoute, handleHealthRoute } from './server/authService.ts';
+import { handleSkuRoute } from './server/skuService.ts';
 
 dotenv.config();
 
@@ -56,6 +57,24 @@ async function startServer() {
         res.status(500).json({
           success: false,
           message: 'Terjadi kesalahan pada server autentikasi.',
+        });
+      }
+    }
+  });
+
+  // MASTER SKU & BATCH ENDPOINTS (shared with Vercel Serverless Function & Supabase-backed)
+  app.all(['/api/sku', '/api/sku/*'], async (req, res) => {
+    try {
+      const handled = await handleSkuRoute(req, res, req.path);
+      if (!handled && !res.headersSent) {
+        res.status(404).json({ success: false, message: 'Endpoint SKU tidak ditemukan.' });
+      }
+    } catch (err) {
+      console.error('SKU route error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({
+          success: false,
+          message: 'Terjadi kesalahan pada server Master SKU.',
         });
       }
     }

@@ -479,20 +479,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="sm:hidden">Cockpit</span>
             </button>
           </div>
-
-          {/* Status Penyelarasan: PEMANTAUAN AKTIF DEPO · 07:00 - 17:00 WITA */}
-          <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 [body.light-theme_&]:bg-emerald-600 border border-slate-700/80 [body.light-theme_&]:border-emerald-600 backdrop-blur-md shadow-sm shrink-0 light-pill-emerald">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 [body.light-theme_&]:bg-white/80 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 [body.light-theme_&]:bg-white"></span>
-            </span>
-            <span className="text-[10px] font-mono font-bold text-emerald-400 [body.light-theme_&]:text-white tracking-wider">
-              ● {t('live_monitoring', 'PEMANTAUAN AKTIF DEPO')}
-            </span>
-            <span className="text-[9.5px] text-slate-400 [body.light-theme_&]:text-white/90 light-pill-sub font-mono">
-              · 07:00 - 17:00 WITA
-            </span>
-          </div>
         </div>
       </div>
 
@@ -512,14 +498,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       ) : (
         <>
 
-      {/* 1.5 CYBER-WARNING TELEMETRY ALERT BAR (RUNNING TEXT MARQUEE BERSIH & TERPADU) */}
+      {/* 1.5 BAR STATUS & TELEMETRI RINGKAS (SATU BARIS, MAKS 36PX, SCROLL HORIZONTAL DI MOBILE) */}
       <div
-        className="shrink-0 rounded-xl [body.light-theme_&]:rounded-full p-2 sm:p-2.5 px-3.5 bg-slate-900/80 [body.light-theme_&]:bg-white border border-slate-700/60 [body.light-theme_&]:border-slate-200 backdrop-blur-md flex items-center gap-3 overflow-hidden shadow-sm mx-1 sm:mx-0"
+        className="shrink-0 h-9 max-h-9 rounded-full px-2 bg-slate-900/80 [body.light-theme_&]:bg-white border border-slate-700/60 [body.light-theme_&]:border-slate-200 backdrop-blur-md flex items-center flex-nowrap gap-2 overflow-x-auto no-scrollbar shadow-sm mx-1 sm:mx-0"
       >
         {/* LEFT: Aksen Icon & Label Statis E-WARNING / TELEMETRI */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <div
-            className={`w-7 h-7 rounded-lg [body.light-theme_&]:rounded-full flex items-center justify-center shrink-0 ${
+            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
               marqueeData.hasCriticalAlerts
                 ? 'bg-rose-500/20 border border-rose-500/50 text-rose-400 [body.light-theme_&]:bg-rose-50 [body.light-theme_&]:text-rose-600 [body.light-theme_&]:border-rose-300'
                 : pendingStoreSubmissionsCount > 0
@@ -528,15 +514,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             }`}
           >
             {marqueeData.hasCriticalAlerts ? (
-              <AlertTriangle className="w-4 h-4 animate-pulse" />
+              <AlertTriangle className="w-3.5 h-3.5 animate-pulse" />
             ) : pendingStoreSubmissionsCount > 0 ? (
-              <span className="text-xs">🔔</span>
+              <span className="text-[10px]">🔔</span>
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 [body.light-theme_&]:text-emerald-600" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 [body.light-theme_&]:text-emerald-600" />
             )}
           </div>
           <span
-            className={`text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider px-2 [body.light-theme_&]:px-3 py-0.5 [body.light-theme_&]:py-1 rounded [body.light-theme_&]:rounded-full shrink-0 shadow-xs ${
+            className={`text-[9.5px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full shrink-0 shadow-xs whitespace-nowrap ${
               marqueeData.hasCriticalAlerts
                 ? 'bg-rose-500/25 text-rose-300 border border-rose-500/40 [body.light-theme_&]:bg-rose-600 [body.light-theme_&]:text-white [body.light-theme_&]:border-rose-600 light-pill-rose'
                 : pendingStoreSubmissionsCount > 0
@@ -555,7 +541,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onOpenStoreSubmissions();
             }
           }}
-          className={`flex-1 min-w-0 overflow-hidden relative py-0.5 ${
+          className={`flex-1 min-w-[160px] overflow-hidden relative py-0.5 ${
             pendingStoreSubmissionsCount > 0 ? 'cursor-pointer' : ''
           }`}
           title={
@@ -604,6 +590,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ))}
             </span>
           </div>
+        </div>
+
+        {/* RIGHT: Status Penyelarasan Ringkas (tergabung dalam 1 baris status) */}
+        <div className="flex items-center gap-1.5 px-2.5 py-0.5 h-6 rounded-full bg-slate-950/80 [body.light-theme_&]:bg-emerald-600 border border-slate-700/80 [body.light-theme_&]:border-emerald-600 shrink-0 whitespace-nowrap light-pill-emerald">
+          <span className="relative flex h-1.5 w-1.5 shrink-0">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 [body.light-theme_&]:bg-white/80 opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500 [body.light-theme_&]:bg-white"></span>
+          </span>
+          <span className="text-[9.5px] font-mono font-bold text-emerald-400 [body.light-theme_&]:text-white tracking-wider uppercase">
+            {t('live_monitoring', 'PEMANTAUAN AKTIF OPERASIONAL')}
+          </span>
+          <span className="text-[9px] text-slate-400 [body.light-theme_&]:text-white/90 light-pill-sub font-mono">
+            · 07:00 - 17:00 WITA
+          </span>
         </div>
       </div>
 

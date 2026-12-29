@@ -704,6 +704,124 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  // Sinkronisasi Master SKU & Batch dengan backend server (/api/sku/* → Supabase)
+  const skuHydratedTokenRef = useRef<string | null>(null);
+  const skuSkipNextSyncRef = useRef(false);
+  const skuLastSyncedJsonRef = useRef<string>('');
+  const skuSyncTimerRef = useRef<number | null>(null);
+  const skuLastErrorToastRef = useRef<string>('');
+  const productsRef = useRef<ProductMasterItem[]>(products);
+  productsRef.current = products;
+
+  useEffect(() => {
+    const token = authSession?.token;
+    if (!token) {
+      skuHydratedTokenRef.current = null;
+      skuSkipNextSyncRef.current = false;
+      skuLastSyncedJsonRef.current = '';
+      skuLastErrorToastRef.current = '';
+      if (skuSyncTimerRef.current !== null) {
+        window.clearTimeout(skuSyncTimerRef.current);
+        skuSyncTimerRef.current = null;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    fetch('/api/sku', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => res.json().then((data) => ({ ok: res.ok, status: res.status, data })))
+      .then(({ ok, data }) => {
+        if (cancelled) return;
+        if (!ok || !data?.success || !Array.isArray(data.products)) return;
+
+        if (data.products.length > 0) {
+          skuSkipNextSyncRef.current = true;
+          skuHydratedTokenRef.current = token;
+          dispatch({ type: 'SET_PRODUCTS', payload: data.products as ProductMasterItem[] });
+        } else {
+          skuLastSyncedJsonRef.current = JSON.stringify(productsRef.current);
+          skuHydratedTokenRef.current = token;
+        }
+      })
+      .catch(() => {
+        // Offline / server sementara tidak dapat dijangkau — tetap pakai cache lokal
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession?.token, dispatch]);
+
+  useEffect(() => {
+    const token = authSession?.token;
+    const role = authSession?.role;
+    if (!token || !role || skuHydratedTokenRef.current !== token) return;
+
+    const currentJson = JSON.stringify(products);
+    if (skuSkipNextSyncRef.current) {
+      skuSkipNextSyncRef.current = false;
+      skuLastSyncedJsonRef.current = currentJson;
+      return;
+    }
+
+    const canWriteSku =
+      role === 'DEVELOPER' ||
+      role === 'SUPER_ADMIN' ||
+      role === 'OWNER' ||
+      role === 'MANAGER' ||
+      role === 'GUDANG';
+    if (!canWriteSku) return;
+
+    if (currentJson === skuLastSyncedJsonRef.current) return;
+
+    if (skuSyncTimerRef.current !== null) {
+      window.clearTimeout(skuSyncTimerRef.current);
+    }
+
+    skuSyncTimerRef.current = window.setTimeout(() => {
+      fetch('/api/sku/sync', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ products }),
+      })
+        .then((res) => res.json().then((data) => ({ ok: res.ok, status: res.status, data })))
+        .then(({ ok, status, data }) => {
+          if (ok && data?.success) {
+            skuLastSyncedJsonRef.current = currentJson;
+            skuLastErrorToastRef.current = '';
+          } else if (status !== 403) {
+            const msg =
+              typeof data?.message === 'string' && data.message.trim()
+                ? data.message.trim()
+                : 'Gagal menyinkronkan data SKU ke server.';
+            if (skuLastErrorToastRef.current !== msg) {
+              skuLastErrorToastRef.current = msg;
+              showToast(`⚠️ ${msg}`);
+            }
+          }
+        })
+        .catch(() => {
+          const msg = 'Koneksi server SKU terputus. Perubahan tersimpan lokal sementara.';
+          if (skuLastErrorToastRef.current !== msg) {
+            skuLastErrorToastRef.current = msg;
+            showToast(`⚠️ ${msg}`);
+          }
+        });
+    }, 450);
+
+    return () => {
+      if (skuSyncTimerRef.current !== null) {
+        window.clearTimeout(skuSyncTimerRef.current);
+        skuSyncTimerRef.current = null;
+      }
+    };
+  }, [products, authSession?.token, authSession?.role]);
+
   const handleAddOrder = (newOrder: OrderItem, andTransferToKasir = false) => {
     dispatch({ type: 'ADD_DELIVERY_NOTE', payload: newOrder });
 

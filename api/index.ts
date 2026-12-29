@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { handleAuthRoute, handleHealthRoute } from '../server/authService.ts';
+import { handleSkuRoute } from '../server/skuService.ts';
 
 function resolvePathname(req: IncomingMessage): string {
   const rawUrl = req.url || '/';
@@ -25,6 +26,11 @@ export default async function handler(
 
     if (pathname.startsWith('/api/auth')) {
       const handled = await handleAuthRoute(req, res, pathname);
+      if (handled) return;
+    }
+
+    if (pathname === '/api/sku' || pathname.startsWith('/api/sku/')) {
+      const handled = await handleSkuRoute(req, res, pathname);
       if (handled) return;
     }
 
