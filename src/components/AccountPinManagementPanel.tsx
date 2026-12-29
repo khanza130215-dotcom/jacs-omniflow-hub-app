@@ -59,18 +59,18 @@ interface AccountPinManagementPanelProps {
 
 const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: 'MANAGER', label: 'Manager / Owner' },
-  { value: 'OWNER', label: 'Owner' },
-  { value: 'CASHIER', label: 'Admin Sales' },
-  { value: 'KANVASER', label: 'Sales & Kanvaser' },
   { value: 'GUDANG', label: 'Kepala Gudang' },
+  { value: 'CASHIER', label: 'Admin Sales' },
   { value: 'FINANCE', label: 'Finance & AR' },
   { value: 'HRD', label: 'Staf HRD' },
-  { value: 'SUPER_ADMIN', label: 'Super Admin' },
 ];
 
 function getRoleLabel(role: UserRole): string {
   const matched = ROLE_OPTIONS.find((item) => item.value === role);
   if (matched) return matched.label;
+  if (role === 'OWNER') return 'Owner';
+  if (role === 'KANVASER') return 'Sales & Kanvaser';
+  if (role === 'SUPER_ADMIN') return 'Super Admin';
   if (role === 'DEVELOPER') return 'Developer';
   return role;
 }

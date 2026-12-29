@@ -1376,8 +1376,22 @@ export async function handleAuthRoute(
       });
       return true;
     }
+    if (role === 'SUPER_ADMIN' || role === 'DEVELOPER') {
+      sendJson(res, 403, {
+        success: false,
+        message: 'Pembuatan akun dengan role Super Admin hanya diizinkan melalui setup awal.',
+      });
+      return true;
+    }
 
     const existing = await findAuthUser(rawUserId);
+    if (existing && (existing.role === 'SUPER_ADMIN' || existing.role === 'DEVELOPER')) {
+      sendJson(res, 403, {
+        success: false,
+        message: 'Akun Super Admin tidak dapat diubah atau ditimpa melalui pembuatan akun baru.',
+      });
+      return true;
+    }
     const nowIso = new Date().toISOString();
     const { salt, hash } = hashPassword(rawPin);
     const nextRecord: StoredAuthRecord = {
