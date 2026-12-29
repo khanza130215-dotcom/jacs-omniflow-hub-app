@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { handleAuthRoute, handleHealthRoute } from '../server/authService';
+import { handleAuthRoute, handleHealthRoute } from '../server/authService.ts';
 
 function resolvePathname(req: IncomingMessage): string {
   const rawUrl = req.url || '/';

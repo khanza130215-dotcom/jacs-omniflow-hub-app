@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
-import { handleAuthRoute, handleHealthRoute } from './server/authService';
+import { handleAuthRoute, handleHealthRoute } from './server/authService.ts';
 
 dotenv.config();
 
