@@ -868,6 +868,127 @@ input, textarea, select, [contenteditable="true"] {
   will-change: transform, opacity;
 }
 
+/* ========================================================
+   MODERN PILLOWY / GLOSSY SURFACES (ADAPTIVE LIGHT / DARK)
+   ======================================================== */
+.pillow {
+  background: linear-gradient(180deg, #7695FF 0%, #4468F5 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    0 10px 22px -8px rgba(68, 104, 245, 0.62),
+    0 2px 6px -1px rgba(68, 104, 245, 0.35) !important;
+  transition:
+    transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.18s ease;
+}
+
+.pillow:hover {
+  filter: brightness(1.045);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.56),
+    0 12px 26px -8px rgba(68, 104, 245, 0.72),
+    0 4px 10px -2px rgba(68, 104, 245, 0.4) !important;
+}
+
+.pillow:active {
+  filter: brightness(0.98);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 4px 12px -4px rgba(68, 104, 245, 0.52) !important;
+}
+
+body.light-theme .pillow {
+  background: linear-gradient(180deg, #7695FF 0%, #4468F5 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.38) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    0 8px 18px -6px rgba(68, 104, 245, 0.48),
+    0 2px 5px -1px rgba(68, 104, 245, 0.24) !important;
+}
+
+body.light-theme .pillow:hover {
+  filter: brightness(1.035);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 10px 22px -6px rgba(68, 104, 245, 0.55),
+    0 3px 8px -2px rgba(68, 104, 245, 0.28) !important;
+}
+
+.hero-pillow {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: linear-gradient(145deg, #5679FF 0%, #3656D6 55%, #233B9F 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.25),
+    0 20px 44px -16px rgba(37, 71, 208, 0.58),
+    0 6px 16px -6px rgba(2, 6, 23, 0.45);
+}
+
+.hero-pillow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.03) 36%,
+    rgba(255, 255, 255, 0) 60%
+  );
+  pointer-events: none;
+}
+
+body.light-theme .hero-pillow {
+  background: linear-gradient(145deg, #7695FF 0%, #4468F5 55%, #3354DB 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.42) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    inset 0 -1px 0 rgba(30, 58, 138, 0.18),
+    0 18px 36px -14px rgba(68, 104, 245, 0.48),
+    0 6px 14px -6px rgba(68, 104, 245, 0.22) !important;
+}
+
+.card-lift {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 8px 20px -10px rgba(2, 6, 23, 0.55);
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.22s ease;
+}
+
+.card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 16px 32px -12px rgba(2, 6, 23, 0.68),
+    0 0 0 1px rgba(118, 149, 255, 0.24);
+}
+
+body.light-theme .card-lift {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 6px 18px -8px rgba(15, 23, 42, 0.1),
+    0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+body.light-theme .card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 14px 28px -10px rgba(68, 104, 245, 0.18),
+    0 4px 10px -4px rgba(15, 23, 42, 0.08);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fadeIn,
   .animate-fade-in,
@@ -876,7 +997,11 @@ input, textarea, select, [contenteditable="true"] {
   .page-transition-fade,
   .tab-content-enter,
   .animate-warp-identity,
-  .animate-warp-glow {
+  .animate-warp-glow,
+  .pillow,
+  .hero-pillow,
+  .card-lift,
+  .card-lift:hover {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transform: none !important;

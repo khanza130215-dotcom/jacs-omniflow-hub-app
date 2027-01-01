@@ -862,9 +862,14 @@ export interface PettyCashItem {
   amount: number;
   description: string;
   recipientName: string;
-  status: 'DISETUJUI' | 'MENUNGGU_PERSETUJUAN' | 'DITOLAK';
+  status: 'DISETUJUI' | 'MENUNGGU_VERIFIKASI_FINANCE' | 'MENUNGGU_PERSETUJUAN' | 'DITOLAK';
+  coaCode?: string;
+  evidencePhotoUrl?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
   approvedBy?: string;
   approvedAt?: string;
+  rejectionReason?: string;
 }
 
 export * from './types/nexaHubDistribution';

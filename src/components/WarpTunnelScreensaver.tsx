@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { Zap } from 'lucide-react';
 
@@ -266,13 +267,13 @@ export const WarpTunnelScreensaver: React.FC<WarpTunnelScreensaverProps> = ({
 
   const showImageLogo = Boolean(logoUrl && logoUrl.trim() && !logoError);
 
-  return (
+  const overlay = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Screensaver OmniFlow Hub"
       onClick={() => onDismissRef.current?.()}
-      className="force-dark-bg fixed inset-0 z-50 bg-[#09090b] overflow-hidden select-none cursor-pointer flex items-center justify-center"
+      className="force-dark-bg fixed inset-0 z-[100000] bg-[#09090b] overflow-hidden select-none cursor-pointer flex items-center justify-center"
     >
       {/* Dedicated WebGL canvas container */}
       <div ref={mountRef} className="absolute inset-0 z-0 pointer-events-none" />
@@ -316,6 +317,8 @@ export const WarpTunnelScreensaver: React.FC<WarpTunnelScreensaverProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(overlay, document.body) : overlay;
 };
 
 export default WarpTunnelScreensaver;

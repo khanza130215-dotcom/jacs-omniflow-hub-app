@@ -17,6 +17,7 @@ import {
   Check,
   X,
   Printer,
+  ZoomIn,
 } from 'lucide-react';
 import { useOmniFlow } from '../../context/OmniFlowContext';
 import {
@@ -25,6 +26,7 @@ import {
   createJournalVoucher,
   getTodayIsoDate,
   isJournalEffective,
+  mapPettyCashCategoryToExpenseAccount,
   resolveAccountName,
 } from '../../utils/accounting';
 import {
@@ -40,6 +42,7 @@ import {
   computeTreasuryTotalBalance,
   isApBillEffective,
   isClosedPeriodLocked,
+  syncFleetStatusFromPaidBill,
 } from '../../services/financeApprovalStore';
 
 import { createPdfReportPayload, PdfReportPayload } from '../../utils/financeExport';
@@ -88,6 +91,14 @@ const nowLabel = (): string =>
   });
 
 const renderStatusBadge = (status: FinanceApprovalStatus) => {
+  if (status === 'MENUNGGU_VERIFIKASI_FINANCE') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-sky-500/20 text-sky-300 [body.light-theme_&]:bg-sky-50 [body.light-theme_&]:text-sky-800 border border-sky-500/40 whitespace-nowrap">
+        <Clock className="w-3 h-3 shrink-0" />
+        <span>MENUNGGU VERIFIKASI FINANCE</span>
+      </span>
+    );
+  }
   if (status === 'MENUNGGU_APPROVAL_MANAGER') {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-500/20 text-amber-300 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:text-amber-800 border border-amber-500/40 whitespace-nowrap">
@@ -107,7 +118,7 @@ const renderStatusBadge = (status: FinanceApprovalStatus) => {
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800 border border-emerald-500/40 whitespace-nowrap">
       <CheckCircle2 className="w-3 h-3 shrink-0" />
-      <span>DISETUJUI MANAGER</span>
+      <span>DISETUJUI / LUNAS</span>
     </span>
   );
 };
@@ -142,6 +153,20 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
   const [salaryAdjustments, setSalaryAdjustments] = useState<SalaryAdjustmentRecord[]>(() =>
     loadFinanceArray<SalaryAdjustmentRecord>('omniflow_hrd_salary_adjustments_v1')
   );
+  const [hrdPayrolls, setHrdPayrolls] = useState<Array<{
+    id: string;
+    period: string;
+    employeeId: string;
+    employeeName: string;
+    role: string;
+    takeHomePay: number;
+    status: FinanceApprovalStatus | 'DICAIRKAN';
+    verifiedBy?: string;
+    verifiedAt?: string;
+    approvedBy?: string;
+    approvedAt?: string;
+  }>>(() => loadFinanceArray('omniflow_hrd_payrolls_v1'));
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [reviewingClosePeriodId, setReviewingClosePeriodId] = useState<string | null>(null);
   const [clauseChecked, setClauseChecked] = useState(false);
   const [managerDispositionNotes, setManagerDispositionNotes] = useState('');
@@ -154,6 +179,7 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
       setApBills(loadFinanceArray<ManualApBill>(FINANCE_STORAGE_KEYS.apBills));
       setClosedPeriods(loadFinanceArray<ClosedPeriodRecord>(FINANCE_STORAGE_KEYS.closedPeriods));
       setSalaryAdjustments(loadFinanceArray<SalaryAdjustmentRecord>('omniflow_hrd_salary_adjustments_v1'));
+      setHrdPayrolls(loadFinanceArray('omniflow_hrd_payrolls_v1'));
     };
     window.addEventListener(FINANCE_STORE_UPDATED_EVENT, sync);
     window.addEventListener('storage', sync);
@@ -253,7 +279,7 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
   // ==================== UNIFIED APPROVAL QUEUE ====================
   type QueueItem = {
     uid: string;
-    kind: 'KAS_KECIL' | 'JURNAL' | 'AP_NEW' | 'AP_PAY' | 'TUTUP_BUKU' | 'GAJI_HRD';
+    kind: 'KAS_KECIL' | 'JURNAL' | 'AP_NEW' | 'AP_PAY' | 'TUTUP_BUKU' | 'GAJI_HRD' | 'PAYROLL_BATCH';
     moduleGroup: Exclude<ModuleFilter, 'ALL'>;
     refId: string;
     title: string;
@@ -261,32 +287,41 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
     meta: string;
     amount: number;
     status: FinanceApprovalStatus;
+    coaCode?: string;
+    evidencePhotoUrl?: string;
+    receiptPhotoUrl?: string;
     approvedInfo?: string;
   };
 
   const queueItems = useMemo<QueueItem[]>(() => {
     const items: QueueItem[] = [];
 
-    pettyCashList.forEach((pc) => {
-      const st: FinanceApprovalStatus =
-        pc.status === 'DISETUJUI'
-          ? 'DISETUJUI_MANAGER'
-          : pc.status === 'DITOLAK'
-          ? 'DITOLAK_MANAGER'
-          : 'MENUNGGU_APPROVAL_MANAGER';
-      items.push({
-        uid: `PC-${pc.id}`,
-        kind: 'KAS_KECIL',
-        moduleGroup: 'KAS_KECIL',
-        refId: pc.id,
-        title: `Pengajuan Kas Kecil • ${pc.category}`,
-        subtitle: pc.description || '-',
-        meta: `${pc.date} • Penerima: ${pc.recipientName || '-'}`,
-        amount: Number(pc.amount) || 0,
-        status: st,
-        approvedInfo: pc.approvedAt ? `${pc.approvedBy || 'Manager'} (${pc.approvedAt})` : undefined,
+    // Only include items that have passed Finance (Checker) — exclude MENUNGGU_VERIFIKASI_FINANCE
+    pettyCashList
+      .filter((pc) => pc.status !== 'MENUNGGU_VERIFIKASI_FINANCE')
+      .forEach((pc) => {
+        const st: FinanceApprovalStatus =
+          pc.status === 'DISETUJUI'
+            ? 'DISETUJUI_MANAGER'
+            : pc.status === 'DITOLAK'
+            ? 'DITOLAK_MANAGER'
+            : 'MENUNGGU_APPROVAL_MANAGER';
+        const coaCode = pc.coaCode || mapPettyCashCategoryToExpenseAccount(pc.category || '');
+        items.push({
+          uid: `PC-${pc.id}`,
+          kind: 'KAS_KECIL',
+          moduleGroup: 'KAS_KECIL',
+          refId: pc.id,
+          title: `Pengajuan Kas Kecil • ${pc.category}`,
+          subtitle: pc.description || '-',
+          meta: `${pc.date} • Penerima: ${pc.recipientName || '-'}${pc.verifiedBy ? ` • Diverifikasi Finance` : ''}`,
+          amount: Number(pc.amount) || 0,
+          status: st,
+          coaCode,
+          evidencePhotoUrl: pc.evidencePhotoUrl,
+          approvedInfo: pc.approvedAt ? `${pc.approvedBy || 'Manager'} (${pc.approvedAt})` : undefined,
+        });
       });
-    });
 
     journalEntries
       .filter((j) => !j.isAuto)
@@ -306,39 +341,53 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
         });
       });
 
-    apBills.forEach((b) => {
-      const createStatus: FinanceApprovalStatus = b.approvalStatus || 'DISETUJUI_MANAGER';
-      items.push({
-        uid: `APNEW-${b.id}`,
-        kind: 'AP_NEW',
-        moduleGroup: 'AP',
-        refId: b.id,
-        title: `Tagihan AP Baru • ${b.billNumber}`,
-        subtitle: `${b.supplierName} — ${b.description}`,
-        meta: `Terbit: ${b.issueDate} • Jatuh Tempo: ${b.dueDate}`,
-        amount: Number(b.amount) || 0,
-        status: createStatus,
-        approvedInfo: b.approvedAt ? `${b.approvedBy || 'Manager'} (${b.approvedAt})` : undefined,
-      });
-
-      if (b.paymentRequestStatus) {
+    apBills
+      .filter((b) => b.approvalStatus !== 'MENUNGGU_VERIFIKASI_FINANCE')
+      .forEach((b) => {
+        const createStatus: FinanceApprovalStatus = b.approvalStatus || 'DISETUJUI_MANAGER';
+        const mappedCoa = b.coaCode || b.fleetLink?.coaCode;
+        const fleetPosMeta = b.fleetLink
+          ? ` • Pos ${b.fleetLink.coaCode}: ${b.fleetLink.coaLabel}`
+          : mappedCoa
+          ? ` • Pos COA ${mappedCoa}`
+          : '';
         items.push({
-          uid: `APPAY-${b.id}`,
-          kind: 'AP_PAY',
+          uid: `APNEW-${b.id}`,
+          kind: 'AP_NEW',
           moduleGroup: 'AP',
           refId: b.id,
-          title: `Pelunasan AP • ${b.billNumber}`,
-          subtitle: `Pengajuan bayar ke ${b.supplierName}`,
-          meta: `Diajukan: ${b.requestedPayAt || b.issueDate}`,
-          amount: Number(b.requestedPayAmount ?? (b.amount - b.paidAmount)) || 0,
-          status: b.paymentRequestStatus,
-          approvedInfo:
-            b.paymentRequestStatus === 'DISETUJUI_MANAGER' && b.approvedAt
-              ? `${b.approvedBy || 'Manager'} (${b.approvedAt})`
-              : undefined,
+          title: b.fleetLink
+            ? `Beban Armada • ${b.billNumber}`
+            : `Tagihan AP / Biaya • ${b.billNumber}`,
+          subtitle: `${b.supplierName} — ${b.description}`,
+          meta: `Terbit: ${b.issueDate} • Jatuh Tempo: ${b.dueDate}${fleetPosMeta}${b.verifiedAt ? ` • Terverifikasi Checker` : ''}`,
+          amount: Number(b.amount) || 0,
+          status: b.status === 'LUNAS' ? 'DISETUJUI_MANAGER' : createStatus,
+          coaCode: mappedCoa,
+          evidencePhotoUrl: b.evidencePhotoUrl || b.fleetLink?.damagePhotoUrl,
+          receiptPhotoUrl: b.receiptPhotoUrl || b.fleetLink?.receiptPhotoUrl,
+          approvedInfo: b.approvedAt ? `${b.approvedBy || 'Manager'} (${b.approvedAt})` : undefined,
         });
-      }
-    });
+
+        if (b.paymentRequestStatus && !b.fleetLink) {
+          items.push({
+            uid: `APPAY-${b.id}`,
+            kind: 'AP_PAY',
+            moduleGroup: 'AP',
+            refId: b.id,
+            title: `Pelunasan AP • ${b.billNumber}`,
+            subtitle: `Pengajuan bayar ke ${b.supplierName}`,
+            meta: `Diajukan: ${b.requestedPayAt || b.issueDate}${fleetPosMeta}`,
+            amount: Number(b.requestedPayAmount ?? (b.amount - b.paidAmount)) || 0,
+            status: b.paymentRequestStatus,
+            coaCode: mappedCoa,
+            approvedInfo:
+              b.paymentRequestStatus === 'DISETUJUI_MANAGER' && b.approvedAt
+                ? `${b.approvedBy || 'Manager'} (${b.approvedAt})`
+                : undefined,
+          });
+        }
+      });
 
     closedPeriods.forEach((p) => {
       const st: FinanceApprovalStatus =
@@ -362,18 +411,57 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
       });
     });
 
-    salaryAdjustments.forEach((adj) => {
+    salaryAdjustments
+      .filter((adj) => adj.status !== 'MENUNGGU_VERIFIKASI_FINANCE')
+      .forEach((adj) => {
+        items.push({
+          uid: `ADJ-${adj.id}`,
+          kind: 'GAJI_HRD',
+          moduleGroup: 'GAJI_HRD',
+          refId: adj.id,
+          title: `Penyesuaian Gaji Karyawan • ${adj.employeeName}`,
+          subtitle: `${adj.role} — Alasan: ${adj.reason}`,
+          meta: `Efektif: ${adj.effectiveDate} • Lama: ${formatRp(adj.currentSalary)} → Baru: ${formatRp(adj.proposedSalary)} (${adj.differencePercent > 0 ? '+' : ''}${adj.differencePercent}%)`,
+          amount: Math.abs(adj.differenceAmount),
+          status: adj.status,
+          coaCode: '6103',
+          approvedInfo: adj.approvedAt ? `${adj.approvedBy || 'Manager'} (${adj.approvedAt})` : undefined,
+        });
+      });
+
+    // HRD Payroll batches verified by Finance
+    const payrollPeriods = Array.from(
+      new Set(
+        hrdPayrolls
+          .filter((p) => p.status !== 'MENUNGGU_VERIFIKASI_FINANCE')
+          .map((p) => p.period)
+      )
+    );
+    payrollPeriods.forEach((period) => {
+      const batch = hrdPayrolls.filter(
+        (p) => p.period === period && p.status !== 'MENUNGGU_VERIFIKASI_FINANCE'
+      );
+      if (batch.length === 0) return;
+      const totalThp = batch.reduce((s, p) => s + (Number(p.takeHomePay) || 0), 0);
+      const anyPending = batch.some((p) => p.status === 'MENUNGGU_APPROVAL_MANAGER');
+      const allRejected = batch.every((p) => p.status === 'DITOLAK_MANAGER');
+      const st: FinanceApprovalStatus = anyPending
+        ? 'MENUNGGU_APPROVAL_MANAGER'
+        : allRejected
+        ? 'DITOLAK_MANAGER'
+        : 'DISETUJUI_MANAGER';
       items.push({
-        uid: `ADJ-${adj.id}`,
-        kind: 'GAJI_HRD',
+        uid: `PAYBATCH-${period}`,
+        kind: 'PAYROLL_BATCH',
         moduleGroup: 'GAJI_HRD',
-        refId: adj.id,
-        title: `Penyesuaian Gaji Karyawan • ${adj.employeeName}`,
-        subtitle: `${adj.role} — Alasan: ${adj.reason}`,
-        meta: `Efektif: ${adj.effectiveDate} • Lama: ${formatRp(adj.currentSalary)} → Baru: ${formatRp(adj.proposedSalary)} (${adj.differencePercent > 0 ? '+' : ''}${adj.differencePercent}%)`,
-        amount: Math.abs(adj.differenceAmount),
-        status: adj.status,
-        approvedInfo: adj.approvedAt ? `${adj.approvedBy || 'Manager'} (${adj.approvedAt})` : undefined,
+        refId: period,
+        title: `Batch Payroll HRD • Periode ${period}`,
+        subtitle: `Penggajian ${batch.length} staf aktif (Pos 6103 Beban Gaji & Komisi Penjualan)`,
+        meta: `Diverifikasi Finance (Checker) • Siap posting jurnal otomatis saat disetujui`,
+        amount: totalThp,
+        status: st,
+        coaCode: '6103',
+        approvedInfo: batch[0]?.approvedAt ? `${batch[0].approvedBy || 'Manager'} (${batch[0].approvedAt})` : undefined,
       });
     });
 
@@ -383,7 +471,7 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
       const bP = b.status === 'MENUNGGU_APPROVAL_MANAGER' ? 0 : 1;
       return aP - bP;
     });
-  }, [pettyCashList, journalEntries, apBills, closedPeriods, salaryAdjustments]);
+  }, [pettyCashList, journalEntries, apBills, closedPeriods, salaryAdjustments, hrdPayrolls]);
 
   const pendingTotal = queueItems.filter((i) => i.status === 'MENUNGGU_APPROVAL_MANAGER').length;
   const approvedTotal = queueItems.filter((i) => i.status === 'DISETUJUI_MANAGER').length;
@@ -479,6 +567,7 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
     const approver = 'Executive Manager';
 
     if (item.kind === 'KAS_KECIL') {
+      const targetPc = pettyCashList.find((pc) => pc.id === item.refId);
       const updated = pettyCashList.map((pc) =>
         pc.id === item.refId
           ? {
@@ -490,15 +579,47 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
           : pc
       );
       dispatch({ type: 'SET_PETTY_CASH_LIST', payload: updated });
+
+      if (approve && targetPc && item.amount > 0) {
+        const expCode = targetPc.coaCode || mapPettyCashCategoryToExpenseAccount(targetPc.category || '');
+        const pcEntry = createJournalVoucher({
+          id: `AUTO-PC-${targetPc.id}`,
+          voucherNumber: `JV-PC-${targetPc.id}`,
+          date: getTodayIsoDate(),
+          source: 'PETTY_CASH',
+          reference: targetPc.id,
+          description: `Beban Kas Kecil: ${targetPc.description || targetPc.category}`,
+          isAuto: true,
+          approvalStatus: 'DISETUJUI_MANAGER',
+          lines: [
+            {
+              accountCode: expCode,
+              accountName: resolveAccountName(expCode, coaAccounts),
+              debit: item.amount,
+              credit: 0,
+            },
+            {
+              accountCode: '1101',
+              accountName: resolveAccountName('1101', coaAccounts),
+              debit: 0,
+              credit: item.amount,
+            },
+          ],
+        });
+        if (pcEntry) {
+          dispatch({ type: 'ADD_JOURNAL_ENTRY', payload: pcEntry });
+        }
+      }
+
       appendFinanceAuditLog(
         approve ? 'APPROVE_KAS_KECIL' : 'TOLAK_KAS_KECIL',
         'Kas Kecil',
-        `${item.refId} (${formatRp(item.amount)}) → ${nextStatus}`,
+        `${item.refId} (${formatRp(item.amount)}) → ${approve ? 'DISETUJUI / LUNAS' : nextStatus}`,
         approver
       );
       notify(
         approve
-          ? `✓ Pengajuan Kas Kecil ${item.refId} DISETUJUI MANAGER & otomatis terjurnal.`
+          ? `✓ Pengajuan Kas Kecil ${item.refId} DISETUJUI / LUNAS & jurnal otomatis diposting.`
           : `Pengajuan Kas Kecil ${item.refId} DITOLAK MANAGER.`
       );
       return;
@@ -529,22 +650,84 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
     }
 
     if (item.kind === 'AP_NEW') {
+      const target = apBills.find((b) => b.id === item.refId);
+      const isDirectSettleExpense =
+        Boolean(target?.fleetLink) ||
+        Boolean(target?.coaCode && target.coaCode.startsWith('61'));
+      const paidAtIso = new Date().toISOString();
+
       const nextBills = apBills.map((b) =>
         b.id === item.refId
-          ? { ...b, approvalStatus: nextStatus, approvedBy: approver, approvedAt: stamp }
+          ? {
+              ...b,
+              approvalStatus: nextStatus,
+              approvedBy: approver,
+              approvedAt: stamp,
+              ...(approve && isDirectSettleExpense
+                ? {
+                    paidAmount: b.amount,
+                    status: 'LUNAS' as const,
+                    isDraft: false,
+                    paymentRequestStatus: 'DISETUJUI_MANAGER' as const,
+                  }
+                : {}),
+            }
           : b
       );
       setApBills(nextBills);
       saveFinanceArray(FINANCE_STORAGE_KEYS.apBills, nextBills, true);
+
+      if (approve && target && isDirectSettleExpense && item.amount > 0) {
+        const fl = target.fleetLink;
+        const debitCode = target.coaCode || fl?.coaCode || '6106';
+        const voucher = createJournalVoucher({
+          id: `AUTO-FLT-${target.id}`,
+          voucherNumber: `JV-EXP-${target.billNumber}`,
+          date: getTodayIsoDate(),
+          source: fl ? 'FLEET_COST' : 'MANUAL',
+          reference: target.billNumber,
+          description: fl
+            ? `${fl.coaLabel} • ${fl.plateNumber} (${target.billNumber})`
+            : `${resolveAccountName(debitCode, coaAccounts)} • ${target.supplierName} (${target.billNumber})`,
+          isAuto: true,
+          approvalStatus: 'DISETUJUI_MANAGER',
+          lines: [
+            {
+              accountCode: debitCode,
+              accountName: resolveAccountName(debitCode, coaAccounts),
+              debit: item.amount,
+              credit: 0,
+            },
+            {
+              accountCode: '1102',
+              accountName: resolveAccountName('1102', coaAccounts),
+              debit: 0,
+              credit: item.amount,
+            },
+          ],
+        });
+        if (voucher) {
+          dispatch({ type: 'ADD_JOURNAL_ENTRY', payload: voucher });
+        }
+        if (fl) {
+          syncFleetStatusFromPaidBill(
+            { ...target, paidAmount: target.amount, status: 'LUNAS', isDraft: false },
+            paidAtIso
+          );
+        }
+      }
+
       appendFinanceAuditLog(
         approve ? 'APPROVE_TAGIHAN_AP' : 'TOLAK_TAGIHAN_AP',
         'AP & AR',
-        `${item.title} (${formatRp(item.amount)}) → ${nextStatus}`,
+        `${item.title} (${formatRp(item.amount)}) → ${approve && isDirectSettleExpense ? 'DISETUJUI / LUNAS' : nextStatus}`,
         approver
       );
       notify(
         approve
-          ? `✓ ${item.title} DISETUJUI MANAGER — masuk ke posisi Hutang (AP).`
+          ? isDirectSettleExpense
+            ? `✓ ${item.title} DISETUJUI / LUNAS — jurnal otomatis diposting & status disinkronkan.`
+            : `✓ ${item.title} DISETUJUI MANAGER — masuk ke posisi Hutang (AP).`
           : `${item.title} DITOLAK MANAGER.`
       );
       return;
@@ -576,19 +759,23 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
 
       // Auto-post balanced double-entry journal upon Manager approval of AP payment
       if (approve && target && item.amount > 0) {
+        const fl = target.fleetLink;
+        const debitCode = fl ? fl.coaCode : '2101';
         const payEntry = createJournalVoucher({
           id: `AUTO-APPAY-${target.id}`,
           voucherNumber: `JV-AP-${target.billNumber}`,
           date: getTodayIsoDate(),
-          source: 'PO_GRN',
+          source: fl ? 'FLEET_COST' : 'PO_GRN',
           reference: target.billNumber,
-          description: `Pelunasan AP ${target.supplierName} (${target.billNumber})`,
+          description: fl
+            ? `${fl.coaLabel} • ${fl.plateNumber} (${target.billNumber})`
+            : `Pelunasan AP ${target.supplierName} (${target.billNumber})`,
           isAuto: true,
           approvalStatus: 'DISETUJUI_MANAGER',
           lines: [
             {
-              accountCode: '2101',
-              accountName: resolveAccountName('2101', coaAccounts),
+              accountCode: debitCode,
+              accountName: resolveAccountName(debitCode, coaAccounts),
               debit: item.amount,
               credit: 0,
             },
@@ -602,6 +789,9 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
         });
         if (payEntry) {
           dispatch({ type: 'ADD_JOURNAL_ENTRY', payload: payEntry });
+        }
+        if (fl) {
+          syncFleetStatusFromPaidBill(target, new Date().toISOString());
         }
       }
 
@@ -683,8 +873,66 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
 
       notify(
         approve
-          ? `✓ Penyesuaian Gaji ${target?.employeeName || item.refId} DISETUJUI MANAGER & Gaji Pokok diperbarui.`
+          ? `✓ Penyesuaian Gaji ${target?.employeeName || item.refId} DISETUJUI / LUNAS & Gaji Pokok diperbarui.`
           : `Penyesuaian Gaji ${item.refId} DITOLAK MANAGER.`
+      );
+      return;
+    }
+
+    if (item.kind === 'PAYROLL_BATCH') {
+      const updatedPayrolls = hrdPayrolls.map((p) =>
+        p.period === item.refId && p.status === 'MENUNGGU_APPROVAL_MANAGER'
+          ? {
+              ...p,
+              status: nextStatus,
+              approvedBy: approver,
+              approvedAt: stamp,
+            }
+          : p
+      );
+      setHrdPayrolls(updatedPayrolls);
+      saveFinanceArray('omniflow_hrd_payrolls_v1', updatedPayrolls, true);
+
+      if (approve && item.amount > 0) {
+        const payJournal = createJournalVoucher({
+          id: `AUTO-PAYROLL-${item.refId}`,
+          voucherNumber: `JV-PAY-${item.refId}`,
+          date: getTodayIsoDate(),
+          source: 'MANUAL',
+          reference: `PAYROLL-${item.refId}`,
+          description: `Beban Gaji & Payroll Periode ${item.refId} (${item.subtitle})`,
+          isAuto: true,
+          approvalStatus: 'DISETUJUI_MANAGER',
+          lines: [
+            {
+              accountCode: '6103',
+              accountName: resolveAccountName('6103', coaAccounts),
+              debit: item.amount,
+              credit: 0,
+            },
+            {
+              accountCode: '1102',
+              accountName: resolveAccountName('1102', coaAccounts),
+              debit: 0,
+              credit: item.amount,
+            },
+          ],
+        });
+        if (payJournal) {
+          dispatch({ type: 'ADD_JOURNAL_ENTRY', payload: payJournal });
+        }
+      }
+
+      appendFinanceAuditLog(
+        approve ? 'APPROVE_PAYROLL_HRD' : 'TOLAK_PAYROLL_HRD',
+        'SDM & Gaji',
+        `Batch Payroll ${item.refId} (${formatRp(item.amount)}) → ${approve ? 'DISETUJUI / LUNAS' : nextStatus}`,
+        approver
+      );
+      notify(
+        approve
+          ? `✓ Batch Payroll ${item.refId} DISETUJUI / LUNAS & jurnal 6103 otomatis diposting.`
+          : `Batch Payroll ${item.refId} DITOLAK MANAGER.`
       );
     }
   };
@@ -843,19 +1091,66 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
                       isClosePeriodRow ? 'cursor-pointer' : ''
                     }`}
                   >
-                    <td className="px-3 py-2.5 space-y-0.5">
-                      <div className="font-bold text-white [body.light-theme_&]:text-slate-900 flex items-center gap-1.5 flex-wrap">
-                        <span>{item.title}</span>
-                        {isClosePeriodRow && (
-                          <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 [body.light-theme_&]:bg-indigo-50 [body.light-theme_&]:text-indigo-700 border border-indigo-500/30">
-                            Berita Acara
-                          </span>
+                    <td className="px-3 py-2.5 space-y-1">
+                      <div className="flex items-start gap-2">
+                        {(item.evidencePhotoUrl || item.receiptPhotoUrl) && (
+                          <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                            {item.evidencePhotoUrl && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setLightboxImage({
+                                    url: item.evidencePhotoUrl!,
+                                    title: `Bukti Foto · ${item.title}`,
+                                  });
+                                }}
+                                className="relative w-9 h-9 rounded-lg overflow-hidden border border-rose-500/50 cursor-pointer hover:scale-105 transition-transform"
+                                title="Perbesar Bukti Foto"
+                              >
+                                <img src={item.evidencePhotoUrl} alt="Bukti" className="w-full h-full object-cover" />
+                                <ZoomIn className="w-2.5 h-2.5 text-white force-text-white absolute bottom-0.5 right-0.5 drop-shadow" />
+                              </button>
+                            )}
+                            {item.receiptPhotoUrl && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setLightboxImage({
+                                    url: item.receiptPhotoUrl!,
+                                    title: `Foto Nota / Struk · ${item.title}`,
+                                  });
+                                }}
+                                className="relative w-9 h-9 rounded-lg overflow-hidden border border-cyan-500/50 cursor-pointer hover:scale-105 transition-transform"
+                                title="Perbesar Foto Nota / Struk"
+                              >
+                                <img src={item.receiptPhotoUrl} alt="Nota" className="w-full h-full object-cover" />
+                                <ZoomIn className="w-2.5 h-2.5 text-white force-text-white absolute bottom-0.5 right-0.5 drop-shadow" />
+                              </button>
+                            )}
+                          </div>
                         )}
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="font-bold text-white [body.light-theme_&]:text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            <span>{item.title}</span>
+                            {item.coaCode && (
+                              <span className="text-[9px] font-mono font-black px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 [body.light-theme_&]:bg-indigo-50 [body.light-theme_&]:text-indigo-700 border border-indigo-500/35">
+                                COA {item.coaCode}
+                              </span>
+                            )}
+                            {isClosePeriodRow && (
+                              <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 [body.light-theme_&]:bg-indigo-50 [body.light-theme_&]:text-indigo-700 border border-indigo-500/30">
+                                Berita Acara
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-300 [body.light-theme_&]:text-slate-700">
+                            {item.subtitle}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-400">{item.meta}</div>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-300 [body.light-theme_&]:text-slate-700">
-                        {item.subtitle}
-                      </div>
-                      <div className="text-[10px] font-mono text-slate-400">{item.meta}</div>
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono font-black text-cyan-400 [body.light-theme_&]:text-cyan-700 whitespace-nowrap">
                       {formatRp(item.amount)}
@@ -1246,6 +1541,42 @@ export const FinanceApprovalPanel: React.FC<FinanceApprovalPanelProps> = ({ onNo
           document.body
         );
       })()}
+
+      {lightboxImage && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-[10000] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-2xl w-full rounded-2xl bg-slate-900 border border-slate-700 overflow-hidden shadow-2xl"
+          >
+            <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+              <span className="text-xs font-bold text-white force-text-white truncate">
+                {lightboxImage.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                className="p-1 rounded-full bg-slate-800 text-slate-200 cursor-pointer"
+                aria-label="Tutup preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 flex items-center justify-center bg-black/50 max-h-[75vh] overflow-auto">
+              <img
+                src={lightboxImage.url}
+                alt={lightboxImage.title}
+                className="max-h-[68vh] w-auto rounded-xl object-contain"
+              />
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {printReport && (
         <FinancePrintPreview report={printReport} onClose={() => setPrintReport(null)} />

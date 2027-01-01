@@ -1,4 +1,5 @@
 import { ArmadaItem, CustomerMasterItem, EmployeeItem } from '../types';
+import { isFleetPlateInService } from '../services/financeApprovalStore';
 
 export interface ActiveDriverArmadaOption {
   id: string;
@@ -10,6 +11,8 @@ export interface ActiveDriverArmadaOption {
   label: string;
   isViarOrMotor: boolean;
   capacityKoli: number;
+  isDisabled?: boolean;
+  disabledReason?: string;
 }
 
 /**
@@ -60,10 +63,13 @@ export const getActiveHrdDriverEmployees = (employees: EmployeeItem[]): Employee
  * Builds dropdown options for drivers/armada strictly backed by employees with
  * attendanceStatus === 'Hadir' in HRD. Matches them to their Armada entry when available,
  * and includes newly added HRD drivers even if they don't have a separate ArmadaItem yet.
+ * When includeServiceUnits is true, workshop ("Servis / Bengkel") units are returned with
+ * isDisabled=true so dropdowns display them non-selectable with an explicit status label.
  */
 export const getActiveHrdArmadaOptions = (
   employees: EmployeeItem[],
-  armadaList: ArmadaItem[]
+  armadaList: ArmadaItem[],
+  includeServiceUnits = false
 ): ActiveDriverArmadaOption[] => {
   const activeDrivers = getActiveHrdDriverEmployees(employees);
   const options: ActiveDriverArmadaOption[] = [];
@@ -71,15 +77,18 @@ export const getActiveHrdArmadaOptions = (
 
   // 1. Pair active armada units with active 'Hadir' HRD drivers
   armadaList.forEach((arm) => {
-    if (arm.status === 'Servis') return;
+    const inService = arm.status === 'Servis' || isFleetPlateInService(arm.plateNumber);
+    if (inService && !includeServiceUnits) return;
+
     const matchedEmp = activeDrivers.find((emp) =>
       namesMatchDriver(arm.driverName, emp.name)
     );
-    if (!matchedEmp) return;
+    if (!matchedEmp && !inService) return;
+    if (matchedEmp) usedEmployeeIds.add(matchedEmp.id);
 
-    usedEmployeeIds.add(matchedEmp.id);
-    const vType = arm.vehicleType || matchedEmp.assignedArmada || 'Armada Distribusi';
+    const vType = arm.vehicleType || matchedEmp?.assignedArmada || 'Armada Distribusi';
     const plate = arm.plateNumber || '-';
+    const driverLabel = matchedEmp?.name || arm.driverName || 'Supir Armada';
     const isViarOrMotor =
       vType.toLowerCase().includes('viar') ||
       vType.toLowerCase().includes('motor') ||
@@ -87,14 +96,16 @@ export const getActiveHrdArmadaOptions = (
 
     options.push({
       id: arm.id,
-      employeeId: matchedEmp.id,
-      driverName: matchedEmp.name,
+      employeeId: matchedEmp?.id || arm.id,
+      driverName: driverLabel,
       armadaId: arm.id,
       plateNumber: plate,
       vehicleType: vType,
-      label: `${matchedEmp.name} · ${plate} (${vType})`,
+      label: `${driverLabel} · ${plate} (${vType})`,
       isViarOrMotor,
       capacityKoli: arm.capacityKoli || arm.capacityGalon || (isViarOrMotor ? 25 : 100),
+      isDisabled: inService,
+      disabledReason: inService ? 'Servis / Bengkel' : undefined,
     });
   });
 
@@ -102,6 +113,9 @@ export const getActiveHrdArmadaOptions = (
   activeDrivers.forEach((emp) => {
     if (usedEmployeeIds.has(emp.id)) return;
     const assignedStr = emp.assignedArmada || 'Standby Depo';
+    const inService = isFleetPlateInService(assignedStr);
+    if (inService && !includeServiceUnits) return;
+
     const isViarOrMotor =
       emp.role.toLowerCase().includes('viar') ||
       emp.role.toLowerCase().includes('roda 3') ||
@@ -117,6 +131,8 @@ export const getActiveHrdArmadaOptions = (
       label: `${emp.name} · ${assignedStr}`,
       isViarOrMotor,
       capacityKoli: isViarOrMotor ? 25 : 100,
+      isDisabled: inService,
+      disabledReason: inService ? 'Servis / Bengkel' : undefined,
     });
   });
 

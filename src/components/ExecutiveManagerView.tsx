@@ -21,6 +21,12 @@ import { DbProductsImportPanel } from './shared/DbProductsImportPanel';
 import { NooApprovalPanel } from './shared/NooApprovalPanel';
 import { FinanceApprovalPanel } from './executive/FinanceApprovalPanel';
 import {
+  FleetMaintenanceCostPanel,
+  loadFleetFixedCosts,
+  normalizePlate,
+  FLEET_COSTS_UPDATED_EVENT,
+} from './executive/FleetMaintenanceCostPanel';
+import {
   FINANCE_STORAGE_KEYS,
   FINANCE_STORE_UPDATED_EVENT,
   ManualApBill,
@@ -81,6 +87,8 @@ import {
   Sliders,
   Scale,
   Store,
+  Wrench,
+  ArrowLeft,
 } from 'lucide-react';
 
 export interface ExecutiveManagerViewProps {
@@ -123,38 +131,39 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
   const purchaseOrders = propPurchaseOrders ?? state.purchaseOrders;
   const inboundDrops = propInboundDrops ?? state.inboundDrops;
 
-  type ManagerTab = 'charts' | 'asset' | 'performance' | 'procurement' | 'promo_engine' | 'price_revisions' | 'opname_reconciliation' | 'sales_targets' | 'noo_approval' | 'finance_approval';
-  type ManagerNavGroup = 'monitoring' | 'operasional' | 'sales';
+  type ManagerTab =
+    | 'charts'
+    | 'sla'
+    | 'asset'
+    | 'performance'
+    | 'procurement'
+    | 'promo_engine'
+    | 'price_revisions'
+    | 'opname_reconciliation'
+    | 'sales_targets'
+    | 'noo_approval'
+    | 'finance_approval';
   const [activeTab, setActiveTab] = useState<ManagerTab>('charts');
-  const [openDropdownGroup, setOpenDropdownGroup] = useState<ManagerNavGroup | null>(null);
-  const navDropdownRef = useRef<HTMLDivElement>(null);
+  const [performanceSubView, setPerformanceSubView] = useState<'matrix' | 'maintenance'>('maintenance');
+  const [fleetFixedCosts, setFleetFixedCosts] = useState(() => loadFleetFixedCosts());
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAiAdvisorModalOpen, setIsAiAdvisorModalOpen] = useState<boolean>(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncFleetCosts = () => setFleetFixedCosts(loadFleetFixedCosts());
+    window.addEventListener(FLEET_COSTS_UPDATED_EVENT, syncFleetCosts);
+    window.addEventListener('storage', syncFleetCosts);
+    return () => {
+      window.removeEventListener(FLEET_COSTS_UPDATED_EVENT, syncFleetCosts);
+      window.removeEventListener('storage', syncFleetCosts);
+    };
+  }, []);
 
   const [stockOpnameRecords, setStockOpnameRecords] = useState<StockOpnameRecord[]>([]);
   const [salesTargets, setSalesTargets] = useState<SalesTargetRecord[]>([]);
   const [pendingNooCount, setPendingNooCount] = useState<number>(0);
   const [financeStoreRev, setFinanceStoreRev] = useState<number>(0);
-
-  useEffect(() => {
-    const handlePointerDown = (ev: MouseEvent | TouchEvent) => {
-      if (navDropdownRef.current && !navDropdownRef.current.contains(ev.target as Node)) {
-        setOpenDropdownGroup(null);
-      }
-    };
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setOpenDropdownGroup(null);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('touchstart', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('touchstart', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
 
   useEffect(() => {
     const bump = () => setFinanceStoreRev((n) => n + 1);
@@ -598,6 +607,7 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
       const inRouteOrders = driverOrders.filter(
         (o) => o.deliveryStatus === 'Dalam Pengiriman' || o.deliveryStatus === 'DIANTAR'
       );
+      const queuedOrdersCount = Math.max(0, driverOrders.length - deliveredOrders.length - inRouteOrders.length);
       const gallonsDelivered = deliveredOrders.reduce((s, o) => s + (o.totalGalon || 0), 0);
       const casesDelivered = deliveredOrders.reduce((s, o) => s + (o.totalKoli || 0), 0);
       const ritase = emp.totalTripsToday || 0;
@@ -606,8 +616,20 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
         ? `${matchedArmada.vehicleType} (${matchedArmada.plateNumber})`
         : emp.assignedArmada || 'Armada Depo';
 
+      const matchedFixedCost = fleetFixedCosts.find(
+        (f) =>
+          (matchedArmada?.plateNumber &&
+            normalizePlate(f.plateNumber) === normalizePlate(matchedArmada.plateNumber)) ||
+          (emp.assignedArmada &&
+            normalizePlate(emp.assignedArmada).includes(normalizePlate(f.plateNumber)))
+      );
+      const isWorkshopUnit =
+        matchedArmada?.status === 'Servis' || matchedFixedCost?.operationalStatus === 'Servis';
+
       let liveStatus = 'Standby Depo';
-      if (emp.attendanceStatus !== 'Hadir') {
+      if (isWorkshopUnit) {
+        liveStatus = 'Tidak Aktif / Bengkel';
+      } else if (emp.attendanceStatus !== 'Hadir') {
         liveStatus = `Off / ${emp.attendanceStatus}`;
       } else if (inRouteOrders.length > 0) {
         liveStatus = `Sedang Mengantar (${inRouteOrders.length} SJ • ${matchedArmada?.currentLoadKoli ?? matchedArmada?.currentLoad ?? 0} Koli)`;
@@ -615,24 +637,60 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
         liveStatus = `Siap Muat (${ritase} Rit Selesai)`;
       }
 
+      const realSuccessRate =
+        driverOrders.length > 0
+          ? Math.round((deliveredOrders.length / driverOrders.length) * 100)
+          : 0;
+
       return {
         driverId: emp.id,
         name: emp.name,
         role: emp.role,
         vehicle: vehicleLabel,
         ritase,
+        totalOrders: driverOrders.length,
+        deliveredCount: deliveredOrders.length,
+        inRouteCount: inRouteOrders.length,
+        queuedCount: queuedOrdersCount,
         gallonsDelivered,
         casesDelivered,
         avgDropSpeedMinutes: matchedArmada?.vehicleType?.toLowerCase().includes('viar') ? 14 : 20,
-        successRatePct: driverOrders.length > 0 ? Math.min(100, Math.round((deliveredOrders.length / Math.max(1, deliveredOrders.length)) * 100)) : 100,
+        successRatePct: realSuccessRate,
         totalCommissionToday,
         fuelCostToday: ritase > 0 ? ritase * 35000 : 0,
         fuelEfficiency: matchedArmada?.vehicleType?.toLowerCase().includes('viar') ? '3.1 Koli/Km' : '2.6 Koli/Km',
         status: liveStatus,
+        isWorkshopUnit,
         rating: ritase >= 2 ? 4.9 : ritase === 1 ? 4.8 : 4.7,
       };
     });
-  }, [employees, armadaList, orders]);
+  }, [employees, armadaList, orders, fleetFixedCosts]);
+
+  const slaSummary = useMemo(() => {
+    const totalOrders = orders.length;
+    const deliveredOrders = orders.filter(
+      (o) => o.deliveryStatus === 'Terkirim' || o.deliveryStatus === 'SELESAI'
+    ).length;
+    const inRouteOrders = orders.filter(
+      (o) => o.deliveryStatus === 'Dalam Pengiriman' || o.deliveryStatus === 'DIANTAR'
+    ).length;
+    const queuedOrders = Math.max(0, totalOrders - deliveredOrders - inRouteOrders);
+    const slaPct = totalOrders > 0 ? Math.round((deliveredOrders / totalOrders) * 100) : 0;
+    const workshopUnits = armadaList.filter((a) => {
+      const fixedMatch = fleetFixedCosts.find(
+        (f) => normalizePlate(f.plateNumber) === normalizePlate(a.plateNumber)
+      );
+      return a.status === 'Servis' || fixedMatch?.operationalStatus === 'Servis';
+    });
+    return {
+      totalOrders,
+      deliveredOrders,
+      inRouteOrders,
+      queuedOrders,
+      slaPct,
+      workshopUnits,
+    };
+  }, [orders, armadaList, fleetFixedCosts]);
 
   const updatePOs = (updated: PurchaseOrderItem[]) => {
     if (onUpdatePurchaseOrders) {
@@ -1077,351 +1135,516 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
         </div>
       )}
 
-      {/* Header Bar Executive Manager */}
-      <div className="glass-panel p-3 sm:p-4 rounded-xl border border-rose-900/60 [body.light-theme_&]:bg-white [body.light-theme_&]:border-rose-300 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-md">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-600 to-pink-700 flex items-center justify-center text-white shadow-[0_0_16px_rgba(244,63,94,0.45)] border border-rose-400/50">
-            <ShieldAlert className="w-5 h-5" />
+      {/* Header Bar Executive Manager — LAJU Fleet Hero Pillow */}
+      <div className="hero-pillow px-4 py-3 sm:px-5 sm:py-3.5 rounded-2xl flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 relative z-10 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center border border-white/30 shrink-0">
+            <ShieldAlert className="w-5 h-5 text-white force-text-white" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm sm:text-base font-black text-white [body.light-theme_&]:text-slate-900 uppercase tracking-wider">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-sm sm:text-base font-black text-white force-text-white tracking-tight truncate">
                 Executive Manager • Deep Monitoring
               </h2>
-              <span className="text-[9px] font-mono font-black px-2 py-0.5 rounded bg-rose-600 text-white shadow-xs">
-                AUDIT DETAIL
+              <span className="text-[9px] font-mono font-black px-2 py-0.5 rounded-full bg-white/20 border border-white/30 text-white force-text-white">
+                LIVE
               </span>
             </div>
-            <p className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600 mt-0.5">
-              Audit Operasional, Sirkulasi Aset, Kinerja Armada &amp; Pengadaan Distributor
+            <p className="text-[11px] text-white/85 force-text-white truncate mt-0.5">
+              Ringkasan Bisnis, Armada &amp; Maintenance, SLA Pengiriman, dan Approval Biaya
             </p>
           </div>
         </div>
 
-        {/* AI Advisor Button & Lock Session */}
-        <div className="flex items-center gap-2">
+        {/* AI Advisor & Lock Session */}
+        <div className="flex items-center gap-2 relative z-10 shrink-0">
           <button
             type="button"
             onClick={() => setIsAiAdvisorModalOpen(true)}
-            className="px-3.5 py-2 rounded-xl bg-slate-800/80 [body.light-theme_&]:bg-slate-100 hover:bg-slate-700 [body.light-theme_&]:hover:bg-slate-200 text-slate-200 [body.light-theme_&]:text-slate-800 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 border border-indigo-500/40 [body.light-theme_&]:border-indigo-300"
+            className="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 border border-white/35 text-white force-text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 backdrop-blur-sm"
             title="Buka panel konsultasi AI Financial & Operational Advisor"
           >
-            <Sparkles className="w-3.5 h-3.5 text-indigo-400 [body.light-theme_&]:text-indigo-600" />
-            <span>✨ AI Advisor</span>
+            <Sparkles className="w-3.5 h-3.5 text-white force-text-white" />
+            <span>AI Advisor</span>
           </button>
-
-          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-mono font-bold">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>SESI MONITORING AKTIF</span>
-          </div>
 
           <button
             type="button"
             onClick={onLockSession}
-            className="px-3.5 py-2 rounded-xl bg-transparent hover:bg-rose-500/10 text-slate-300 [body.light-theme_&]:text-slate-700 hover:text-rose-400 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 border border-slate-700 [body.light-theme_&]:border-slate-300"
+            className="px-3.5 py-2 rounded-full bg-slate-950/25 hover:bg-slate-950/40 border border-white/30 text-white force-text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 backdrop-blur-sm"
             title="Kunci sesi manajer dan kembali ke tampilan Beranda"
           >
-            <Lock className="w-3.5 h-3.5" />
-            <span>Kunci Sesi Manajer</span>
+            <Lock className="w-3.5 h-3.5 text-white force-text-white" />
+            <span className="hidden sm:inline">Kunci Sesi</span>
           </button>
         </div>
       </div>
 
-      {/* 1-Row Grouped Dropdown Navbar (Zero-scroll Desktop / Tablet / Mobile) */}
+      {/* 1-Row Pillowy Capsule Sub-Navigation (4 Compact Tabs, Zero-Scroll) */}
       {(() => {
         const pendingOpnameCount = stockOpnameRecords.filter(
           (r) => r.status === 'MENUNGGU_REKONSILIASI'
         ).length;
 
-        const navGroups: Array<{
-          id: ManagerNavGroup;
+        const secondaryTabIds: ManagerTab[] = [
+          'asset',
+          'procurement',
+          'promo_engine',
+          'price_revisions',
+          'opname_reconciliation',
+          'sales_targets',
+          'noo_approval',
+        ];
+        const isSecondaryTab = secondaryTabIds.includes(activeTab);
+
+        const primaryTabs: Array<{
+          id: ManagerTab;
           label: string;
           shortLabel: string;
           icon: React.ComponentType<{ className?: string }>;
-          alignClass: string;
-          badgeCount: number;
-          items: Array<{
-            id: ManagerTab;
-            label: string;
-            shortLabel: string;
-            icon: React.ComponentType<{ className?: string }>;
-            badgeCount?: number;
-          }>;
+          isActive: boolean;
+          badgeCount?: number;
         }> = [
           {
-            id: 'monitoring',
-            label: 'Monitoring & Aset',
-            shortLabel: 'Monitoring',
+            id: 'charts',
+            label: 'Ringkasan',
+            shortLabel: 'Ringkasan',
             icon: BarChart3,
-            alignClass: 'left-0',
-            badgeCount: 0,
-            items: [
-              { id: 'charts', label: 'Visual Chart & KPI Eksekutif', shortLabel: 'Chart & KPI', icon: BarChart3 },
-              { id: 'asset', label: 'Susut & Sirkulasi Aset', shortLabel: 'Sirkulasi Aset', icon: Boxes },
-              { id: 'performance', label: 'Kinerja Armada', shortLabel: 'Kinerja Armada', icon: Truck },
-            ],
+            isActive: activeTab === 'charts' || isSecondaryTab,
           },
           {
-            id: 'operasional',
-            label: 'Operasional & Harga',
-            shortLabel: 'Operasional',
-            icon: Package,
-            alignClass: 'left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0',
-            badgeCount: pendingApprovalCount + pendingOpnameCount,
-            items: [
-              { id: 'procurement', label: 'Pengadaan & Approval PO', shortLabel: 'Pengadaan PO', icon: Package, badgeCount: pendingApprovalCount },
-              { id: 'promo_engine', label: 'Trade Promo Engine', shortLabel: 'Trade Promo', icon: Tags },
-              { id: 'price_revisions', label: 'Revisi Harga Terkontrol', shortLabel: 'Revisi Harga', icon: Sliders },
-              { id: 'opname_reconciliation', label: 'Rekonsiliasi Stock Opname', shortLabel: 'Stock Opname', icon: Scale, badgeCount: pendingOpnameCount },
-            ],
+            id: 'performance',
+            label: 'Armada & Maintenance',
+            shortLabel: 'Armada',
+            icon: Wrench,
+            isActive: activeTab === 'performance',
+            badgeCount: slaSummary.workshopUnits.length > 0 ? slaSummary.workshopUnits.length : 0,
           },
           {
-            id: 'sales',
-            label: 'Sales & Mitra',
-            shortLabel: 'Sales',
-            icon: Store,
-            alignClass: 'right-0',
-            badgeCount: pendingNooCount,
-            items: [
-              { id: 'sales_targets', label: 'Target & Insentif Sales', shortLabel: 'Target Sales', icon: TrendingUp },
-              { id: 'noo_approval', label: 'Approval Mitra Baru (NOO)', shortLabel: 'Approval NOO', icon: Store, badgeCount: pendingNooCount },
-            ],
+            id: 'sla',
+            label: 'SLA Pengiriman',
+            shortLabel: 'SLA',
+            icon: Truck,
+            isActive: activeTab === 'sla',
+          },
+          {
+            id: 'finance_approval',
+            label: 'Approval Biaya',
+            shortLabel: 'Approval',
+            icon: Wallet,
+            isActive: activeTab === 'finance_approval',
+            badgeCount: pendingFinanceCount,
           },
         ];
 
-        const isFinanceActive = activeTab === 'finance_approval';
+        const secondaryTabMeta: Array<{
+          id: ManagerTab;
+          label: string;
+          icon: React.ComponentType<{ className?: string }>;
+          badgeCount?: number;
+        }> = [
+          { id: 'asset', label: 'Sirkulasi Aset', icon: Boxes },
+          { id: 'procurement', label: 'Pengadaan PO', icon: Package, badgeCount: pendingApprovalCount },
+          { id: 'promo_engine', label: 'Trade Promo', icon: Tags },
+          { id: 'price_revisions', label: 'Revisi Harga', icon: Sliders },
+          { id: 'opname_reconciliation', label: 'Stock Opname', icon: Scale, badgeCount: pendingOpnameCount },
+          { id: 'sales_targets', label: 'Target Sales', icon: TrendingUp },
+          { id: 'noo_approval', label: 'Approval NOO', icon: Store, badgeCount: pendingNooCount },
+        ];
+
+        const activeSecondaryMeta = secondaryTabMeta.find((item) => item.id === activeTab);
 
         return (
-          <div
-            ref={navDropdownRef}
-            role="navigation"
-            aria-label="Navigasi Executive Manager"
-            className="relative z-30 flex flex-nowrap items-stretch gap-1.5 p-1 bg-slate-100 dark:bg-slate-950/80 border border-slate-300 dark:border-slate-800 rounded-xl shrink-0"
-          >
-            {navGroups.map((group) => {
-              const GroupIcon = group.icon;
-              const activeChild = group.items.find((it) => it.id === activeTab);
-              const isGroupActive = Boolean(activeChild);
-              const isOpen = openDropdownGroup === group.id;
-
-              return (
-                <div key={group.id} className="relative flex-1 min-w-0">
+          <>
+            <div
+              role="tablist"
+              aria-label="Navigasi Executive Manager"
+              className="shrink-0 flex items-center gap-1 p-1 rounded-full bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto no-scrollbar"
+            >
+              {primaryTabs.map((tab) => {
+                const TabIcon = tab.icon;
+                return (
                   <button
+                    key={tab.id}
                     type="button"
-                    aria-haspopup="menu"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpenDropdownGroup(isOpen ? null : group.id)}
-                    className={`w-full h-full min-h-[42px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[10.5px] sm:text-xs font-bold transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center justify-between gap-1 border ${
-                      isGroupActive
-                        ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 border-indigo-400/70 text-white font-bold force-text-white shadow-[0_0_12px_rgba(99,102,241,0.35)]'
-                        : isOpen
-                        ? 'bg-slate-200 dark:bg-slate-800 border-indigo-400/60 text-slate-900 dark:text-white'
-                        : 'bg-white/80 dark:bg-slate-900/80 border-slate-300/80 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-indigo-400/50 hover:text-indigo-700 dark:hover:text-white'
+                    role="tab"
+                    aria-selected={tab.isActive}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`flex-1 min-w-fit px-3 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-bold transition-all duration-200 active:scale-[0.98] cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                      tab.isActive
+                        ? 'pillow text-white force-text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1e293b]/80 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    <div className="flex items-center gap-1 sm:gap-2 min-w-0 flex-1 text-left">
-                      <GroupIcon className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate leading-tight flex items-center gap-1">
-                          <span className="sm:hidden">{group.shortLabel}</span>
-                          <span className="hidden sm:inline">{group.label}</span>
-                          {group.badgeCount > 0 && (
-                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-amber-400 text-slate-950 font-black shrink-0">
-                              {group.badgeCount}
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          className={`text-[9px] sm:text-[10px] truncate leading-tight mt-0.5 ${
-                            isGroupActive
-                              ? 'text-white/90 font-semibold force-text-white'
-                              : 'text-slate-500 dark:text-slate-400 font-normal'
-                          }`}
-                        >
-                          {activeChild ? (
-                            <>
-                              <span className="sm:hidden">{activeChild.shortLabel}</span>
-                              <span className="hidden sm:inline">{activeChild.label}</span>
-                            </>
-                          ) : (
-                            <span className="hidden sm:inline">{group.items.length} menu</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
-                        isOpen ? 'rotate-180' : ''
+                    <TabIcon
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        tab.isActive ? 'text-white force-text-white' : ''
                       }`}
                     />
+                    <span className={tab.isActive ? 'text-white force-text-white' : ''}>
+                      <span className="sm:hidden">{tab.shortLabel}</span>
+                      <span className="hidden sm:inline">{tab.label}</span>
+                    </span>
+                    {Boolean(tab.badgeCount && tab.badgeCount > 0) && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-mono font-black leading-none shrink-0 ${
+                          tab.id === 'performance'
+                            ? tab.isActive
+                              ? 'bg-rose-500 text-white force-text-white'
+                              : 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                            : tab.isActive
+                            ? 'bg-white text-blue-700'
+                            : 'bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {tab.badgeCount}
+                      </span>
+                    )}
                   </button>
+                );
+              })}
+            </div>
 
-                  {isOpen && (
-                    <div
-                      role="menu"
-                      className={`absolute top-[calc(100%+6px)] ${group.alignClass} z-[60] w-[min(280px,calc(100vw-2rem))] rounded-xl border-2 border-indigo-500/60 bg-slate-950/95 [body.light-theme_&]:bg-white shadow-[0_14px_38px_rgba(0,0,0,0.55)] [body.light-theme_&]:shadow-xl p-1.5 space-y-1 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-200`}
+            {/* Content Area */}
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pr-1 min-h-0">
+              <div key={activeTab} className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
+                {/* Back pill when inside secondary module */}
+                {isSecondaryTab && activeSecondaryMeta && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800 shadow-xs">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('charts')}
+                      className="px-3 py-1 rounded-full bg-slate-100 dark:bg-[#1e293b]/90 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
                     >
-                      <div className="px-2.5 py-1 text-[9.5px] font-black uppercase tracking-wider text-slate-400 [body.light-theme_&]:text-slate-500 border-b border-slate-800 [body.light-theme_&]:border-slate-200">
-                        {group.label}
-                      </div>
-                      {group.items.map((item) => {
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Kembali ke Ringkasan</span>
+                    </button>
+                    <span className="text-xs font-black text-slate-800 dark:text-white flex items-center gap-1.5">
+                      <activeSecondaryMeta.icon className="w-3.5 h-3.5 text-blue-500" />
+                      <span>{activeSecondaryMeta.label}</span>
+                    </span>
+                  </div>
+                )}
+
+                {/* Pemilah Omzet compact bar — hanya saat di Ringkasan atau modul terkait omzet */}
+                {!['sla', 'performance', 'sales_targets', 'noo_approval', 'finance_approval'].includes(activeTab) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800 shadow-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CircleDollarSign className="w-4 h-4 text-blue-500 shrink-0" />
+                      <span className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wide truncate">
+                        Omzet Segmen:
+                      </span>
+                      <span className="text-[11px] font-mono text-blue-700 dark:text-cyan-300 font-bold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/30">
+                        Rp {currentExecOmzet.toLocaleString('id-ID')}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-[#020617]/70 p-0.5 rounded-full border border-slate-200 dark:border-slate-800 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setExecOmzetFilter('SEMUA')}
+                        className={`px-3 py-1 rounded-full transition-all duration-200 active:scale-95 cursor-pointer ${
+                          execOmzetFilter === 'SEMUA'
+                            ? 'pillow text-white force-text-white font-black'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        Semua
+                      </button>
+                      {dynamicSegmentCategories.map((cat) => (
+                        <button
+                          key={cat.key}
+                          type="button"
+                          onClick={() => setExecOmzetFilter(cat.key)}
+                          className={`px-3 py-1 rounded-full transition-all duration-200 active:scale-95 cursor-pointer ${
+                            execOmzetFilter === cat.key
+                              ? 'pillow text-white force-text-white font-black'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* ========================================================
+                    TAB 11: APPROVAL MITRA BARU (NOO)
+                    ======================================================== */}
+                {activeTab === 'noo_approval' && (
+                  <NooApprovalPanel onNotify={showToast} />
+                )}
+
+                {/* ========================================================
+                    TAB 10: APPROVAL KEUANGAN (MAKER-CHECKER)
+                    ======================================================== */}
+                {activeTab === 'finance_approval' && (
+                  <FinanceApprovalPanel onNotify={showToast} />
+                )}
+
+                {/* ========================================================
+                    TAB 1: RINGKASAN & MODUL LANJUTAN
+                    ======================================================== */}
+                {activeTab === 'charts' && (
+                  <div className="space-y-3">
+                    {/* Quick Access Secondary Modules Strip */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {secondaryTabMeta.map((item) => {
                         const ItemIcon = item.icon;
-                        const isItemActive = activeTab === item.id;
                         return (
                           <button
                             key={item.id}
                             type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setActiveTab(item.id);
-                              setOpenDropdownGroup(null);
-                            }}
-                            className={`w-full px-2.5 py-2 rounded-lg text-xs font-bold flex items-center justify-between gap-2 text-left transition-all duration-200 ease-out active:scale-[0.98] cursor-pointer ${
-                              isItemActive
-                                ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white font-bold force-text-white shadow-sm'
-                                : 'text-slate-200 hover:bg-slate-800/90 hover:text-white [body.light-theme_&]:text-slate-800 [body.light-theme_&]:hover:bg-indigo-50'
-                            }`}
+                            onClick={() => setActiveTab(item.id)}
+                            className="card-lift px-3 py-1.5 rounded-full bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-500/60 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all shrink-0"
                           >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <ItemIcon className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">{item.label}</span>
-                            </span>
-                            <span className="flex items-center gap-1.5 shrink-0">
-                              {Boolean(item.badgeCount && item.badgeCount > 0) && (
-                                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-amber-400 text-slate-950 font-black">
-                                  {item.badgeCount}
-                                </span>
-                              )}
-                              {isItemActive && <Check className="w-3.5 h-3.5 shrink-0" />}
-                            </span>
+                            <ItemIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                            <span>{item.label}</span>
+                            {Boolean(item.badgeCount && item.badgeCount > 0) && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-black bg-amber-400 text-slate-950 leading-none">
+                                {item.badgeCount}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
                     </div>
-                  )}
-                </div>
-              );
-            })}
 
-            {/* Item 4: Direct Button (No Dropdown) — Approval Keuangan */}
-            <div className="flex-1 min-w-0">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={isFinanceActive}
-                onClick={() => {
-                  setActiveTab('finance_approval');
-                  setOpenDropdownGroup(null);
-                }}
-                className={`w-full h-full min-h-[42px] px-1.5 sm:px-3 py-1.5 rounded-lg text-[10.5px] sm:text-xs font-bold transition-all duration-200 ease-out active:scale-95 cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 border ${
-                  isFinanceActive
-                    ? 'bg-gradient-to-r from-amber-600 to-orange-600 border-amber-400/80 text-white font-bold force-text-white shadow-[0_0_14px_rgba(245,158,11,0.45)]'
-                    : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/50 text-amber-200 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:border-amber-400 [body.light-theme_&]:text-amber-900'
-                }`}
-              >
-                <Wallet className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
-                <span className="truncate">
-                  <span className="sm:hidden">Keuangan</span>
-                  <span className="hidden sm:inline">Pusat Approval</span>
-                </span>
-                {pendingFinanceCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-amber-400 text-slate-950 font-black animate-pulse shrink-0">
-                    {pendingFinanceCount}
-                  </span>
+                    <GlowingChartsPanel
+                      grossRevenue={pnlData.grossRevenue}
+                      totalHpp={pnlData.totalHpp}
+                      pettyCashCost={pnlData.pettyCashBreakdown.totalPettyCash}
+                      netProfit={pnlData.netProfit}
+                      assetStats={{
+                        total: assetData.totalPopulation,
+                        filled: assetData.totalFilled,
+                        emptyInDepo: assetData.totalEmptyDepo,
+                        loanedToStores: assetData.totalLoaned,
+                        damaged: assetData.totalDamaged,
+                        estimatedLossRp: assetData.estimatedLossRp,
+                      }}
+                    />
+                  </div>
                 )}
-              </button>
-            </div>
-          </div>
-        );
-      })()}
 
-      {/* TOGGLE PEMILAH OMZET EKSEKUTIF (Hanya di tab analisis/keuangan) */}
-      {activeTab !== 'sales_targets' && activeTab !== 'noo_approval' && activeTab !== 'finance_approval' && (
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 [body.light-theme_&]:bg-white border border-rose-900/60 [body.light-theme_&]:border-rose-200 shadow-sm">
-          <div className="flex items-center gap-2">
-            <CircleDollarSign className="w-4 h-4 text-rose-400" />
-            <span className="text-xs font-black text-white [body.light-theme_&]:text-slate-900 uppercase tracking-wide">
-              Pemilah Omzet & Analisis Segmen:
-            </span>
-            <span className="text-[10px] font-mono text-rose-300 [body.light-theme_&]:text-rose-800 font-bold px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30">
-              Rp {currentExecOmzet.toLocaleString('id-ID')}
-            </span>
-          </div>
+                {/* ========================================================
+                    TAB SLA: SLA PENGIRIMAN REAL-DATA
+                    ======================================================== */}
+                {activeTab === 'sla' && (
+                  <div className="space-y-3">
+                    {/* 4 KPI Cards */}
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="card-lift p-3.5 rounded-2xl bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Total Sales Order
+                            </span>
+                            <div className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-0.5">
+                              {slaSummary.totalOrders}
+                            </div>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                              {slaSummary.queuedOrders} menunggu muat
+                            </span>
+                          </div>
+                          <div className="w-9 h-9 rounded-full bg-blue-500/10 ring-4 ring-blue-500/5 flex items-center justify-center shrink-0">
+                            <Package className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                          </div>
+                        </div>
+                      </div>
 
-          <div className="flex flex-wrap items-center gap-1 bg-slate-950/80 [body.light-theme_&]:bg-slate-100 p-0.5 rounded-lg border border-slate-800 [body.light-theme_&]:border-slate-300 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => setExecOmzetFilter('SEMUA')}
-              className={`px-3 py-1 rounded-md transition-all duration-200 ease-out active:scale-95 cursor-pointer ${
-                execOmzetFilter === 'SEMUA'
-                  ? 'dark:bg-indigo-500/15 dark:border-indigo-400/40 dark:text-indigo-200 bg-indigo-50 border border-indigo-200 text-indigo-700 font-black shadow-sm'
-                  : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
-              }`}
-            >
-              [Semua]
-            </button>
-            {dynamicSegmentCategories.length === 0 ? (
-              <span className="px-2.5 py-1 text-[10.5px] font-normal text-slate-400 [body.light-theme_&]:text-slate-500">
-                Kategori dinamis dari Master SKU (Elektronik, Fashion, FMCG, dll.)
-              </span>
-            ) : (
-              dynamicSegmentCategories.map((cat) => (
-                <button
-                  key={cat.key}
-                  type="button"
-                  onClick={() => setExecOmzetFilter(cat.key)}
-                  className={`px-3 py-1 rounded-md transition-all duration-200 ease-out active:scale-95 cursor-pointer ${
-                    execOmzetFilter === cat.key
-                      ? 'bg-cyan-600 text-white font-black shadow-sm'
-                      : 'text-slate-400 [body.light-theme_&]:text-slate-600 hover:text-white'
-                  }`}
-                >
-                  [{cat.label}]
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      )}
+                      <div className="card-lift p-3.5 rounded-2xl bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Terkirim / Selesai
+                            </span>
+                            <div className="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+                              {slaSummary.deliveredOrders}
+                            </div>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                              Terverifikasi tiba
+                            </span>
+                          </div>
+                          <div className="w-9 h-9 rounded-full bg-emerald-500/10 ring-4 ring-emerald-500/5 flex items-center justify-center shrink-0">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          </div>
+                        </div>
+                      </div>
 
-      {/* Content Area */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pr-1 min-h-0">
-        <div key={activeTab} className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
-        
+                      <div className="card-lift p-3.5 rounded-2xl bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Dalam Pengiriman
+                            </span>
+                            <div className="text-xl sm:text-2xl font-black font-mono text-blue-600 dark:text-cyan-400 mt-0.5">
+                              {slaSummary.inRouteOrders}
+                            </div>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                              Aktif di rute hari ini
+                            </span>
+                          </div>
+                          <div className="w-9 h-9 rounded-full bg-cyan-500/10 ring-4 ring-cyan-500/5 flex items-center justify-center shrink-0">
+                            <Truck className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                          </div>
+                        </div>
+                      </div>
 
-        {/* ========================================================
-            TAB 11: APPROVAL MITRA BARU (NOO)
-            ======================================================== */}
-        {activeTab === 'noo_approval' && (
-          <NooApprovalPanel onNotify={showToast} />
-        )}
+                      <div className="card-lift p-3.5 rounded-2xl bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Rasio SLA Pengiriman
+                            </span>
+                            <div className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-0.5">
+                              {slaSummary.slaPct}%
+                            </div>
+                          </div>
+                          <div className="w-9 h-9 rounded-full bg-indigo-500/10 ring-4 ring-indigo-500/5 flex items-center justify-center shrink-0">
+                            <Clock className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                          </div>
+                        </div>
+                        {/* 20-Block Segmented Progress Bar */}
+                        <div className="flex items-center gap-0.5 mt-2.5" aria-label={`SLA ${slaSummary.slaPct}%`}>
+                          {Array.from({ length: 20 }).map((_, idx) => {
+                            const filled = idx < Math.round((slaSummary.slaPct / 100) * 20);
+                            return (
+                              <span
+                                key={idx}
+                                className={`flex-1 h-2 rounded-[2px] ${
+                                  filled
+                                    ? slaSummary.slaPct >= 80
+                                      ? 'bg-emerald-500'
+                                      : 'bg-blue-500'
+                                    : 'bg-slate-200 dark:bg-[#1e293b]/90'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
 
-        {/* ========================================================
-            TAB 10: APPROVAL KEUANGAN (MAKER-CHECKER)
-            ======================================================== */}
-        {activeTab === 'finance_approval' && (
-          <FinanceApprovalPanel onNotify={showToast} />
-        )}
+                    {/* Alert banner when any armada unit is in workshop */}
+                    {slaSummary.workshopUnits.length > 0 && (
+                      <div className="px-3.5 py-2.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-bold">
+                          <Wrench className="w-4 h-4 shrink-0" />
+                          <span>
+                            {slaSummary.workshopUnits.length} unit berstatus Servis / Bengkel otomatis dinonaktifkan di dropdown penugasan SO &amp; Surat Jalan.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('performance');
+                            setPerformanceSubView('maintenance');
+                          }}
+                          className="px-3 py-1 rounded-full bg-rose-600 text-white force-text-white text-[11px] font-bold cursor-pointer hover:bg-rose-500 transition-colors"
+                        >
+                          Lihat Armada
+                        </button>
+                      </div>
+                    )}
 
-        {/* ========================================================
-            TAB 1: VISUAL CHART & KPI NEON
-            ======================================================== */}
-        {activeTab === 'charts' && (
-          <GlowingChartsPanel
-            grossRevenue={pnlData.grossRevenue}
-            totalHpp={pnlData.totalHpp}
-            pettyCashCost={pnlData.pettyCashBreakdown.totalPettyCash}
-            netProfit={pnlData.netProfit}
-            assetStats={{
-              total: assetData.totalPopulation,
-              filled: assetData.totalFilled,
-              emptyInDepo: assetData.totalEmptyDepo,
-              loanedToStores: assetData.totalLoaned,
-              damaged: assetData.totalDamaged,
-              estimatedLossRp: assetData.estimatedLossRp,
-            }}
-          />
-        )}
+                    {/* SLA per Supir & Armada Table */}
+                    <div className="card-lift rounded-2xl bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800 overflow-hidden">
+                      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                            Kepatuhan SLA per Supir &amp; Armada
+                          </h3>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Sinkron real-time dengan Sales Order, Surat Jalan, dan status bengkel armada
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-[#1e293b]/90 text-slate-700 dark:text-slate-300">
+                          {employeePerformance.length} Personel
+                        </span>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-left">
+                          <thead className="bg-slate-50 dark:bg-[#020617]/60 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            <tr>
+                              <th className="px-4 py-2.5">Supir &amp; Armada</th>
+                              <th className="px-3 py-2.5 text-center">Total SO</th>
+                              <th className="px-3 py-2.5 text-center">Terkirim</th>
+                              <th className="px-3 py-2.5 text-center">Dalam Rute</th>
+                              <th className="px-3 py-2.5 text-center">Antre</th>
+                              <th className="px-3 py-2.5 text-center">SLA %</th>
+                              <th className="px-4 py-2.5 text-right">Status Operasional</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                            {employeePerformance.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
+                                  Belum ada data supir / armada aktif terdaftar.
+                                </td>
+                              </tr>
+                            ) : (
+                              employeePerformance.map((emp) => (
+                                <tr
+                                  key={emp.driverId}
+                                  className="hover:bg-slate-50/80 dark:hover:bg-[#1e293b]/50 transition-colors"
+                                >
+                                  <td className="px-4 py-2.5">
+                                    <div className="font-bold text-slate-900 dark:text-white">{emp.name}</div>
+                                    <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400">
+                                      {emp.vehicle}
+                                    </div>
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center font-mono font-bold text-slate-800 dark:text-slate-200">
+                                    {emp.totalOrders}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                    {emp.deliveredCount}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center font-mono font-bold text-blue-600 dark:text-cyan-400">
+                                    {emp.inRouteCount}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center font-mono font-bold text-amber-600 dark:text-amber-400">
+                                    {emp.queuedCount}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center">
+                                    <span
+                                      className={`inline-flex items-center px-2 py-0.5 rounded-full font-mono text-[11px] font-black ${
+                                        emp.totalOrders === 0
+                                          ? 'bg-slate-100 dark:bg-[#1e293b]/90 text-slate-500 dark:text-slate-400'
+                                          : emp.successRatePct >= 80
+                                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                      }`}
+                                    >
+                                      {emp.totalOrders === 0 ? '—' : `${emp.successRatePct}%`}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-2.5 text-right">
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
+                                        emp.isWorkshopUnit
+                                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
+                                          : emp.inRouteCount > 0
+                                          ? 'bg-blue-500/15 text-blue-700 dark:text-cyan-300 border border-blue-500/30'
+                                          : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                                      }`}
+                                    >
+                                      {emp.isWorkshopUnit && <Wrench className="w-3 h-3" />}
+                                      <span>{emp.status}</span>
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
         {/* Kas Kecil & Laporan Keuangan telah dipindahkan ke menu Finance & Akuntansi */}
         {/* ========================================================
@@ -1577,108 +1800,162 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
             ======================================================== */}
         {activeTab === 'performance' && (
           <div className="space-y-3">
-            {/* Top Employee Overview */}
-            {(() => {
-              const totalVehicles = armadaList.length;
-              const totalTrips = employees.reduce((s, e) => s + (e.totalTripsToday || 0), 0);
-              const totalComm = employees.reduce((s, e) => s + (e.dailyCommission || 0), 0);
-              return (
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-                  <div className="glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
-                    <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Total Armada Operasional</span>
-                    <span className="text-base sm:text-lg font-black text-cyan-400 [body.light-theme_&]:text-cyan-700 font-mono">
-                      {totalVehicles} Kendaraan
+            {/* Compact Sub-Navigation Switcher */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white dark:bg-[#0f172a]/90 border border-slate-200 dark:border-slate-800 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setPerformanceSubView('maintenance')}
+                  className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+                    performanceSubView === 'maintenance'
+                      ? 'pillow text-white force-text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Wrench className={`w-3.5 h-3.5 shrink-0 ${performanceSubView === 'maintenance' ? 'text-white force-text-white' : ''}`} />
+                  <span className={performanceSubView === 'maintenance' ? 'text-white force-text-white' : ''}>
+                    Maintenance &amp; Biaya Armada
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPerformanceSubView('matrix')}
+                  className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+                    performanceSubView === 'matrix'
+                      ? 'pillow text-white force-text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Users className={`w-3.5 h-3.5 shrink-0 ${performanceSubView === 'matrix' ? 'text-white force-text-white' : ''}`} />
+                  <span className={performanceSubView === 'matrix' ? 'text-white force-text-white' : ''}>
+                    Matriks Produktivitas Supir
+                  </span>
+                </button>
+              </div>
+              <span className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 hidden sm:inline">
+                Status Servis otomatis nonaktif di dropdown SO / Surat Jalan
+              </span>
+            </div>
+
+            {performanceSubView === 'maintenance' ? (
+              <FleetMaintenanceCostPanel
+                armadaList={armadaList}
+                employees={employees}
+                onUpdateArmada={(updated) => dispatch({ type: 'UPDATE_ARMADA', payload: updated })}
+                onShowToast={showToast}
+              />
+            ) : (
+              <>
+                {/* Top Employee Overview */}
+                {(() => {
+                  const totalVehicles = armadaList.length;
+                  const totalTrips = employees.reduce((s, e) => s + (e.totalTripsToday || 0), 0);
+                  const totalComm = employees.reduce((s, e) => s + (e.dailyCommission || 0), 0);
+                  return (
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                      <div className="glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
+                        <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Total Armada Operasional</span>
+                        <span className="text-base sm:text-lg font-black text-cyan-400 [body.light-theme_&]:text-cyan-700 font-mono">
+                          {totalVehicles} Kendaraan
+                        </span>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">Armada Terdaftar</span>
+                      </div>
+
+                      <div className="glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
+                        <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Total Ritase Selesai</span>
+                        <span className="text-base sm:text-lg font-black text-emerald-400 [body.light-theme_&]:text-emerald-700 font-mono">
+                          {totalTrips} Trip
+                        </span>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">Akumulasi Harian</span>
+                      </div>
+
+                      <div className="glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
+                        <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Rata-rata Durasi Drop</span>
+                        <span className="text-base sm:text-lg font-black text-amber-400 [body.light-theme_&]:text-amber-700 font-mono">
+                          {totalTrips > 0 ? '15.0' : '0.0'} Menit
+                        </span>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">Per Outlet / Pelanggan B2B</span>
+                      </div>
+
+                      <div className="glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
+                        <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Total Komisi Supir Dibukukan</span>
+                        <span className="text-base sm:text-lg font-black text-rose-400 [body.light-theme_&]:text-rose-700 font-mono">
+                          Rp {totalComm.toLocaleString('id-ID')}
+                        </span>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">Komisi Pengantaran &amp; Sales</span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Driver Performance Table */}
+                <div className="glass-panel rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200 overflow-hidden shadow-sm">
+                  <div className="p-3 bg-slate-950/80 [body.light-theme_&]:bg-slate-100 border-b border-slate-800 [body.light-theme_&]:border-slate-200 flex justify-between items-center">
+                    <span className="text-xs font-black text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2">
+                      <Users className="w-4 h-4 text-rose-400" />
+                      <span>Matriks Produktivitas & Efisiensi Supir Pengiriman</span>
                     </span>
-                    <span className="text-[10px] text-slate-500 block mt-0.5">Armada Terdaftar</span>
+                    <span className="text-[10px] text-slate-400 font-mono">Audit Kinerja Shift 07:00 - 17:00 WITA</span>
                   </div>
 
-                  <div className="glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
-                    <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Total Ritase Selesai</span>
-                    <span className="text-base sm:text-lg font-black text-emerald-400 [body.light-theme_&]:text-emerald-700 font-mono">
-                      {totalTrips} Trip
-                    </span>
-                    <span className="text-[10px] text-slate-500 block mt-0.5">Akumulasi Harian</span>
-                  </div>
-
-                  <div className="glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
-                    <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Rata-rata Durasi Drop</span>
-                    <span className="text-base sm:text-lg font-black text-amber-400 [body.light-theme_&]:text-amber-700 font-mono">
-                      {totalTrips > 0 ? '15.0' : '0.0'} Menit
-                    </span>
-                    <span className="text-[10px] text-slate-500 block mt-0.5">Per Outlet / Pelanggan B2B</span>
-                  </div>
-
-                  <div className="glass-panel p-3 rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
-                    <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Total Komisi Supir Dibukukan</span>
-                    <span className="text-base sm:text-lg font-black text-rose-400 [body.light-theme_&]:text-rose-700 font-mono">
-                      Rp {totalComm.toLocaleString('id-ID')}
-                    </span>
-                    <span className="text-[10px] text-slate-500 block mt-0.5">Komisi Pengantaran &amp; Sales</span>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-950 [body.light-theme_&]:bg-slate-200 text-[10px] font-black uppercase text-slate-400 [body.light-theme_&]:text-slate-700 border-b border-slate-800">
+                        <tr>
+                          <th className="py-2.5 px-3">Nama Supir & Armada</th>
+                          <th className="py-2.5 px-3 text-center">Ritase Hari Ini</th>
+                          <th className="py-2.5 px-3 text-right">Volume Diantar</th>
+                          <th className="py-2.5 px-3 text-center">Kecepatan Drop</th>
+                          <th className="py-2.5 px-3 text-center">Rasio Sukses</th>
+                          <th className="py-2.5 px-3 text-right">Komisi Harian</th>
+                          <th className="py-2.5 px-3 text-center">Status Operasional</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/60 [body.light-theme_&]:divide-slate-200 font-mono text-[11px]">
+                        {employeePerformance.map((emp) => (
+                          <tr key={emp.driverId} className="hover:bg-slate-900/40 [body.light-theme_&]:hover:bg-slate-50">
+                            <td className="py-2.5 px-3 font-sans">
+                              <strong className="text-white [body.light-theme_&]:text-slate-900 block leading-tight">{emp.name}</strong>
+                              <span className="text-[10px] text-cyan-400 font-mono">{emp.vehicle}</span>
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span className="px-2 py-0.5 rounded bg-slate-800 text-white font-bold text-xs">
+                                {emp.ritase} Trip
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <strong className="text-emerald-400">{emp.gallonsDelivered} Unit</strong>
+                              <span className="text-[10px] text-slate-400 block">{emp.casesDelivered} Dus</span>
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-bold text-amber-300">
+                              {emp.avgDropSpeedMinutes} Menit
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span className="text-emerald-400 font-black">{emp.successRatePct}%</span>
+                              <span className="text-[9.5px] text-slate-500 block">★ {emp.rating}</span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right text-rose-400 font-black">
+                              Rp {emp.totalCommissionToday.toLocaleString('id-ID')}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-sans">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold border ${
+                                  emp.isWorkshopUnit
+                                    ? 'bg-rose-500/15 text-rose-300 border-rose-500/40 [body.light-theme_&]:bg-rose-50 [body.light-theme_&]:text-rose-700 [body.light-theme_&]:border-rose-300'
+                                    : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30 [body.light-theme_&]:bg-cyan-50 [body.light-theme_&]:text-cyan-800 [body.light-theme_&]:border-cyan-200'
+                                }`}
+                              >
+                                {emp.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
-              );
-            })()}
-
-            {/* Driver Performance Table */}
-            <div className="glass-panel rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200 overflow-hidden shadow-sm">
-              <div className="p-3 bg-slate-950/80 [body.light-theme_&]:bg-slate-100 border-b border-slate-800 [body.light-theme_&]:border-slate-200 flex justify-between items-center">
-                <span className="text-xs font-black text-white [body.light-theme_&]:text-slate-900 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-rose-400" />
-                  <span>Matriks Produktivitas & Efisiensi Supir Pengiriman</span>
-                </span>
-                <span className="text-[10px] text-slate-400 font-mono">Audit Kinerja Shift 07:00 - 17:00 WITA</span>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-950 [body.light-theme_&]:bg-slate-200 text-[10px] font-black uppercase text-slate-400 [body.light-theme_&]:text-slate-700 border-b border-slate-800">
-                    <tr>
-                      <th className="py-2.5 px-3">Nama Supir & Armada</th>
-                      <th className="py-2.5 px-3 text-center">Ritase Hari Ini</th>
-                      <th className="py-2.5 px-3 text-right">Volume Diantar</th>
-                      <th className="py-2.5 px-3 text-center">Kecepatan Drop</th>
-                      <th className="py-2.5 px-3 text-center">Rasio Sukses</th>
-                      <th className="py-2.5 px-3 text-right">Komisi Harian</th>
-                      <th className="py-2.5 px-3 text-center">Status Operasional</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60 [body.light-theme_&]:divide-slate-200 font-mono text-[11px]">
-                    {employeePerformance.map((emp) => (
-                      <tr key={emp.driverId} className="hover:bg-slate-900/40 [body.light-theme_&]:hover:bg-slate-50">
-                        <td className="py-2.5 px-3 font-sans">
-                          <strong className="text-white [body.light-theme_&]:text-slate-900 block leading-tight">{emp.name}</strong>
-                          <span className="text-[10px] text-cyan-400 font-mono">{emp.vehicle}</span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className="px-2 py-0.5 rounded bg-slate-800 text-white font-bold text-xs">
-                            {emp.ritase} Trip
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <strong className="text-emerald-400">{emp.gallonsDelivered} Unit</strong>
-                          <span className="text-[10px] text-slate-400 block">{emp.casesDelivered} Dus</span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-bold text-amber-300">
-                          {emp.avgDropSpeedMinutes} Menit
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className="text-emerald-400 font-black">{emp.successRatePct}%</span>
-                          <span className="text-[9.5px] text-slate-500 block">★ {emp.rating}</span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right text-rose-400 font-black">
-                          Rp {emp.totalCommissionToday.toLocaleString('id-ID')}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-sans">
-                          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                            {emp.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+              </>
+            )}
           </div>
         )}
 
@@ -3208,6 +3485,9 @@ export const ExecutiveManagerView: React.FC<ExecutiveManagerViewProps> = ({
         </div>
       )}
     </div>
+          </>
+        );
+      })()}
     </div>
   );
 };

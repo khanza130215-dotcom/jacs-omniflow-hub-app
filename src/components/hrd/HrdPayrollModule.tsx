@@ -70,7 +70,16 @@ export interface HrdPayrollRecord {
   loanDeduction: number;
   punishmentDeduction: number;
   takeHomePay: number;
-  status: 'MENUNGGU_APPROVAL_MANAGER' | 'DISETUJUI_MANAGER' | 'DITOLAK_MANAGER' | 'DICAIRKAN';
+  status:
+    | 'MENUNGGU_VERIFIKASI_FINANCE'
+    | 'MENUNGGU_APPROVAL_MANAGER'
+    | 'DISETUJUI_MANAGER'
+    | 'DITOLAK_MANAGER'
+    | 'DICAIRKAN';
+  verifiedBy?: string;
+  verifiedAt?: string;
+  approvedBy?: string;
+  approvedAt?: string;
 }
 
 export interface SalaryAdjustmentRecord {
@@ -86,7 +95,13 @@ export interface SalaryAdjustmentRecord {
   effectiveDate: string;
   reason: string;
   supportingNotes?: string;
-  status: 'MENUNGGU_APPROVAL_MANAGER' | 'DISETUJUI_MANAGER' | 'DITOLAK_MANAGER';
+  status:
+    | 'MENUNGGU_VERIFIKASI_FINANCE'
+    | 'MENUNGGU_APPROVAL_MANAGER'
+    | 'DISETUJUI_MANAGER'
+    | 'DITOLAK_MANAGER';
+  verifiedBy?: string;
+  verifiedAt?: string;
   approvedBy?: string;
   approvedAt?: string;
   rejectionReason?: string;
@@ -438,7 +453,7 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
       effectiveDate: cleanDate,
       reason: adjForm.reason.trim(),
       supportingNotes: adjForm.supportingNotes.trim() || '-',
-      status: 'MENUNGGU_APPROVAL_MANAGER',
+      status: 'MENUNGGU_VERIFIKASI_FINANCE',
       createdAt: new Date().toISOString(),
     };
 
@@ -453,7 +468,7 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
       reason: '',
       supportingNotes: '',
     });
-    notify(`Pengajuan penyesuaian gaji untuk ${emp.name} berhasil diajukan — MENUNGGU APPROVAL MANAGER.`);
+    notify(`Pengajuan penyesuaian gaji ${emp.name} masuk antrean Finance — MENUNGGU VERIFIKASI FINANCE.`);
   };
 
   // Fleet Manifests for Trip & OTIF tab
@@ -570,12 +585,12 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
         loanDeduction: 0,
         punishmentDeduction: punDeduction,
         takeHomePay: thp,
-        status: 'MENUNGGU_APPROVAL_MANAGER',
+        status: 'MENUNGGU_VERIFIKASI_FINANCE',
       };
     });
 
     setPayrolls((prev) => [...newRecords, ...prev]);
-    notify(`Payroll ${formatPeriodId(periodTag)} untuk ${newRecords.length} staf berhasil diajukan — MENUNGGU APPROVAL MANAGER.`);
+    notify(`Payroll ${formatPeriodId(periodTag)} (${newRecords.length} staf) masuk antrean Finance — MENUNGGU VERIFIKASI FINANCE.`);
   };
 
   const handleExportPayrollCsv = () => {
@@ -1224,15 +1239,23 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                           </td>
                           <td className="px-3 py-2 text-center">
                             <span
-                              className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                              className={`px-2 py-0.5 rounded-full font-bold text-[9.5px] whitespace-nowrap border ${
                                 adj.status === 'DISETUJUI_MANAGER'
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                                   : adj.status === 'DITOLAK_MANAGER'
-                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                  : adj.status === 'MENUNGGU_VERIFIKASI_FINANCE'
+                                  ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                                  : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                               }`}
                             >
-                              {adj.status}
+                              {adj.status === 'MENUNGGU_VERIFIKASI_FINANCE'
+                                ? 'MENUNGGU VERIFIKASI FINANCE'
+                                : adj.status === 'DISETUJUI_MANAGER'
+                                ? 'DISETUJUI / LUNAS'
+                                : adj.status === 'DITOLAK_MANAGER'
+                                ? 'DITOLAK MANAGER'
+                                : 'MENUNGGU APPROVAL MANAGER'}
                             </span>
                           </td>
                         </tr>
@@ -1291,8 +1314,24 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                             </td>
                             <td className="px-3 py-2 text-center space-y-1 whitespace-nowrap">
                               <div>
-                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                                  {p.status}
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold border whitespace-nowrap ${
+                                    p.status === 'DISETUJUI_MANAGER' || p.status === 'DICAIRKAN'
+                                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                      : p.status === 'DITOLAK_MANAGER'
+                                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                      : p.status === 'MENUNGGU_VERIFIKASI_FINANCE'
+                                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                                      : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                  }`}
+                                >
+                                  {p.status === 'MENUNGGU_VERIFIKASI_FINANCE'
+                                    ? 'MENUNGGU VERIFIKASI FINANCE'
+                                    : p.status === 'DISETUJUI_MANAGER' || p.status === 'DICAIRKAN'
+                                    ? 'DISETUJUI / LUNAS'
+                                    : p.status === 'DITOLAK_MANAGER'
+                                    ? 'DITOLAK MANAGER'
+                                    : 'MENUNGGU APPROVAL MANAGER'}
                                 </span>
                               </div>
                               <button
@@ -1442,9 +1481,9 @@ export const HrdPayrollModule: React.FC<HrdPayrollModuleProps> = ({
                   <button
                     type="submit"
                     disabled={!adjForm.employeeId || !adjForm.reason.trim()}
-                    className="px-5 py-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none text-white font-bold force-text-white text-xs cursor-pointer shadow-[0_0_15px_rgba(245,158,11,0.4)]"
+                    className="px-5 py-2 rounded-full pillow disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold force-text-white text-xs cursor-pointer"
                   >
-                    Kirim Pengajuan ke Manager
+                    <span className="text-white force-text-white">Kirim ke Verifikasi Finance</span>
                   </button>
                 </div>
               </form>

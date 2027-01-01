@@ -26,6 +26,9 @@ import {
   X,
   Layers,
   Clock,
+  Camera,
+  Send,
+  ZoomIn,
 } from 'lucide-react';
 import {
   exportCsv,
@@ -67,6 +70,7 @@ import {
   isApBillEffective,
   isClosedPeriodLocked,
   countPendingFinanceApprovals,
+  syncFleetStatusFromPaidBill,
 } from '../services/financeApprovalStore';
 import { PettyCashPanel } from './executive/PettyCashPanel';
 import { FinancialReportPanel, FinancialReportData } from './executive/FinancialReportPanel';
@@ -110,17 +114,66 @@ const JOURNAL_SOURCES: JournalSourceModule[] = [
   'AR_PAYMENT',
   'PO_GRN',
   'PETTY_CASH',
+  'FLEET_COST',
   'CREDIT_NOTE',
 ];
 
 const loadStoredArray = loadFinanceArray;
 const saveStoredArray = saveFinanceArray;
 
+const FINANCE_EXPENSE_COA_OPTIONS = [
+  { code: '6102', label: '6102 · Beban BBM & Distribusi' },
+  { code: '6106', label: '6106 · Beban Pajak & Perawatan Armada' },
+  { code: '6101', label: '6101 · Beban Operasional Lainnya' },
+  { code: '6103', label: '6103 · Beban Gaji & Komisi Penjualan' },
+  { code: '6104', label: '6104 · Beban Utilitas & Operasional Gudang' },
+  { code: '6105', label: '6105 · Beban Pemasaran & Promosi' },
+  { code: '2101', label: '2101 · Hutang Usaha / Supplier (AP)' },
+  { code: '5101', label: '5101 · Harga Pokok Penjualan (HPP)' },
+];
+
+async function compressApEvidenceImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 800;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(String(reader.result));
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.7));
+      };
+      img.onerror = () => reject(new Error('Gagal membaca gambar'));
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca file'));
+    reader.readAsDataURL(file);
+  });
+}
+
 const renderMakerBadge = (status?: FinanceApprovalStatus) => {
+  if (status === 'MENUNGGU_VERIFIKASI_FINANCE') {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-sky-500/20 text-sky-300 [body.light-theme_&]:bg-sky-50 [body.light-theme_&]:text-sky-800 border border-sky-500/40 whitespace-nowrap">
+        <Clock className="w-2.5 h-2.5 shrink-0" />
+        <span>MENUNGGU VERIFIKASI FINANCE</span>
+      </span>
+    );
+  }
   if (status === 'MENUNGGU_APPROVAL_MANAGER') {
     return (
       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/20 text-amber-300 [body.light-theme_&]:bg-amber-50 [body.light-theme_&]:text-amber-800 border border-amber-500/40 whitespace-nowrap">
-        <Clock className="w-2.5 h-2.5 shrink-0" />
+        <Lock className="w-2.5 h-2.5 shrink-0" />
         <span>MENUNGGU APPROVAL MANAGER</span>
       </span>
     );
@@ -136,7 +189,7 @@ const renderMakerBadge = (status?: FinanceApprovalStatus) => {
   return (
     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800 border border-emerald-500/40 whitespace-nowrap">
       <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
-      <span>DISETUJUI MANAGER</span>
+      <span>DISETUJUI / LUNAS</span>
     </span>
   );
 };
@@ -249,14 +302,18 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
   useEffect(() => saveStoredArray(STORAGE_KEYS.closedPeriods, closedPeriods, true), [closedPeriods]);
   useEffect(() => saveStoredArray(STORAGE_KEYS.auditLogs, auditLogs, false), [auditLogs]);
 
-  // Listen to approvals triggered from Executive Manager
+  // Listen to approvals & fleet draft submissions triggered from other modules (loop-safe)
   useEffect(() => {
+    const syncIfChanged = <T,>(key: string, setter: React.Dispatch<React.SetStateAction<T[]>>) => {
+      const incoming = loadStoredArray<T>(key);
+      setter((prev) => (JSON.stringify(prev) === JSON.stringify(incoming) ? prev : incoming));
+    };
     const syncFromStore = () => {
-      setManualApBills(loadStoredArray<ManualApBill>(STORAGE_KEYS.apBills));
-      setClosedPeriods(loadStoredArray<ClosedPeriodRecord>(STORAGE_KEYS.closedPeriods));
-      setAuditLogs(loadStoredArray<FinanceAuditLog>(STORAGE_KEYS.auditLogs));
-      setTreasuryAccounts(loadStoredArray<TreasuryAccount>(STORAGE_KEYS.treasuryAccounts));
-      setTreasuryMutations(loadStoredArray<TreasuryMutation>(STORAGE_KEYS.treasuryMutations));
+      syncIfChanged<ManualApBill>(STORAGE_KEYS.apBills, setManualApBills);
+      syncIfChanged<ClosedPeriodRecord>(STORAGE_KEYS.closedPeriods, setClosedPeriods);
+      syncIfChanged<FinanceAuditLog>(STORAGE_KEYS.auditLogs, setAuditLogs);
+      syncIfChanged<TreasuryAccount>(STORAGE_KEYS.treasuryAccounts, setTreasuryAccounts);
+      syncIfChanged<TreasuryMutation>(STORAGE_KEYS.treasuryMutations, setTreasuryMutations);
     };
     window.addEventListener(FINANCE_STORE_UPDATED_EVENT, syncFromStore);
     return () => window.removeEventListener(FINANCE_STORE_UPDATED_EVENT, syncFromStore);
@@ -294,7 +351,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
   const [coaSearch, setCoaSearch] = useState('');
   const [coaCategoryFilter, setCoaCategoryFilter] = useState<'ALL' | CoaAccountClass>('ALL');
 
-  const [apArFilter, setApArFilter] = useState<'ALL' | 'AR' | 'AP'>('ALL');
+  const [apArFilter, setApArFilter] = useState<'ALL' | 'AR' | 'AP' | 'FLEET'>('ALL');
   const [reportPeriod, setReportPeriod] = useState<'month' | 'year' | 'all'>('all');
   const [treasuryViewMode, setTreasuryViewMode] = useState<'all' | 'petty' | 'bank'>('all');
   const [treasurySearch, setTreasurySearch] = useState('');
@@ -396,7 +453,49 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
     issueDate: todayIso(),
     dueDate: todayIso(),
     amount: '',
+    coaCode: '2101',
+    evidencePhotoUrl: '',
   });
+  const [isCompressingApEvidence, setIsCompressingApEvidence] = useState(false);
+  const [verifyBill, setVerifyBill] = useState<ManualApBill | null>(null);
+  const [verifyCoaCode, setVerifyCoaCode] = useState<string>('6106');
+  const [verifyNotes, setVerifyNotes] = useState<string>('');
+  const [financeLightbox, setFinanceLightbox] = useState<{ url: string; title: string } | null>(null);
+  const [hrdAdjPending, setHrdAdjPending] = useState<Array<{
+    id: string;
+    employeeName: string;
+    role: string;
+    currentSalary: number;
+    proposedSalary: number;
+    differenceAmount: number;
+    effectiveDate: string;
+    reason: string;
+    status: FinanceApprovalStatus;
+  }>>(() => loadStoredArray('omniflow_hrd_salary_adjustments_v1'));
+  const [hrdPayrollPending, setHrdPayrollPending] = useState<Array<{
+    id: string;
+    period: string;
+    employeeName: string;
+    role: string;
+    takeHomePay: number;
+    status: string;
+  }>>(() => loadStoredArray('omniflow_hrd_payrolls_v1'));
+  const [settleFleetBill, setSettleFleetBill] = useState<ManualApBill | null>(null);
+  const [settleAccountId, setSettleAccountId] = useState<string>('');
+  const [settleDate, setSettleDate] = useState<string>(todayIso());
+
+  useEffect(() => {
+    const syncHrd = () => {
+      setHrdAdjPending(loadStoredArray('omniflow_hrd_salary_adjustments_v1'));
+      setHrdPayrollPending(loadStoredArray('omniflow_hrd_payrolls_v1'));
+    };
+    window.addEventListener(FINANCE_STORE_UPDATED_EVENT, syncHrd);
+    window.addEventListener('storage', syncHrd);
+    return () => {
+      window.removeEventListener(FINANCE_STORE_UPDATED_EVENT, syncHrd);
+      window.removeEventListener('storage', syncHrd);
+    };
+  }, []);
 
   const [closePeriodForm, setClosePeriodForm] = useState({
     period: currentMonthIso(),
@@ -552,11 +651,39 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
         paidAmount: Number(b.paidAmount) || 0,
         remaining: rem,
         status: rem <= 0 ? ('LUNAS' as const) : b.paidAmount > 0 ? ('SEBAGIAN' as const) : ('BELUM_LUNAS' as const),
+        isDraft: b.isDraft,
+        fleetLink: b.fleetLink,
+        coaCode: b.coaCode || b.fleetLink?.coaCode,
+        evidencePhotoUrl: b.evidencePhotoUrl || b.fleetLink?.damagePhotoUrl,
+        receiptPhotoUrl: b.receiptPhotoUrl || b.fleetLink?.receiptPhotoUrl,
+        verifiedBy: b.verifiedBy,
+        verifiedAt: b.verifiedAt,
         approvalStatus: b.approvalStatus,
         paymentRequestStatus: b.paymentRequestStatus,
         isEffective: isApBillEffective(b),
       };
     });
+
+    const fleetExpenseSummary = {
+      taxMaintDraft: manualApBills
+        .filter((b) => b.fleetLink?.expenseCategory === 'BEBAN_PAJAK_PERAWATAN_ARMADA' && b.status !== 'LUNAS')
+        .reduce((s, b) => s + Math.max(0, (Number(b.amount) || 0) - (Number(b.paidAmount) || 0)), 0),
+      taxMaintDraftCount: manualApBills.filter(
+        (b) => b.fleetLink?.expenseCategory === 'BEBAN_PAJAK_PERAWATAN_ARMADA' && b.status !== 'LUNAS'
+      ).length,
+      taxMaintPaid: manualApBills
+        .filter((b) => b.fleetLink?.expenseCategory === 'BEBAN_PAJAK_PERAWATAN_ARMADA' && b.status === 'LUNAS')
+        .reduce((s, b) => s + (Number(b.paidAmount) || Number(b.amount) || 0), 0),
+      fuelDistDraft: manualApBills
+        .filter((b) => b.fleetLink?.expenseCategory === 'BEBAN_BBM_DISTRIBUSI' && b.status !== 'LUNAS')
+        .reduce((s, b) => s + Math.max(0, (Number(b.amount) || 0) - (Number(b.paidAmount) || 0)), 0),
+      fuelDistDraftCount: manualApBills.filter(
+        (b) => b.fleetLink?.expenseCategory === 'BEBAN_BBM_DISTRIBUSI' && b.status !== 'LUNAS'
+      ).length,
+      fuelDistPaid: manualApBills
+        .filter((b) => b.fleetLink?.expenseCategory === 'BEBAN_BBM_DISTRIBUSI' && b.status === 'LUNAS')
+        .reduce((s, b) => s + (Number(b.paidAmount) || Number(b.amount) || 0), 0),
+    };
 
     const allPayables = [...manualPayables, ...poPayables];
     const totalApOutstanding =
@@ -630,6 +757,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
       collectibilityPct,
       overdueAr,
       allPayables,
+      fleetExpenseSummary,
       totalApOutstanding,
       agingBuckets,
       inventoryValue,
@@ -700,7 +828,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
       .forEach((pc) => {
         if (existingIds.has(`AUTO-PC-${pc.id}`)) return;
         const amt = Number(pc.amount) || 0;
-        const expCode = mapPettyCashCategoryToExpenseAccount(pc.category || '');
+        const expCode = pc.coaCode || mapPettyCashCategoryToExpenseAccount(pc.category || '');
         const v = createJournalVoucher({
           id: `AUTO-PC-${pc.id}`,
           voucherNumber: `JV-PC-${pc.id}`,
@@ -1062,6 +1190,19 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
     );
   };
 
+  const handleUploadApEvidence = async (file: File | undefined) => {
+    if (!file) return;
+    setIsCompressingApEvidence(true);
+    try {
+      const url = await compressApEvidenceImage(file);
+      setApForm((prev) => ({ ...prev, evidencePhotoUrl: url }));
+    } catch {
+      notify('Gagal memproses foto bukti invoice/nota.');
+    } finally {
+      setIsCompressingApEvidence(false);
+    }
+  };
+
   const handleAddApBill = (e: React.FormEvent) => {
     e.preventDefault();
     const amount = Number(apForm.amount) || 0;
@@ -1069,34 +1210,152 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
       notify('Nama supplier dan nominal tagihan (> Rp 0) wajib diisi.');
       return;
     }
+    if (!apForm.description.trim()) {
+      notify('Alasan / keterangan tagihan wajib diisi dengan jelas.');
+      return;
+    }
+    if (!apForm.evidencePhotoUrl) {
+      notify('Bukti foto / scan nota tagihan wajib dilampirkan untuk nominal > Rp 0.');
+      return;
+    }
     const bill: ManualApBill = {
       id: `AP-${Date.now()}`,
       billNumber: apForm.billNumber.trim() || `INV-SUP-${Date.now().toString().slice(-5)}`,
       supplierName: apForm.supplierName.trim(),
-      description: apForm.description.trim() || 'Tagihan Pembelian Barang/Jasa',
+      description: apForm.description.trim(),
       issueDate: apForm.issueDate || todayIso(),
       dueDate: apForm.dueDate || todayIso(),
       amount,
       paidAmount: 0,
       status: 'BELUM_LUNAS',
-      approvalStatus: 'MENUNGGU_APPROVAL_MANAGER',
+      coaCode: apForm.coaCode || '2101',
+      evidencePhotoUrl: apForm.evidencePhotoUrl,
+      approvalStatus: 'MENUNGGU_VERIFIKASI_FINANCE',
     };
     setManualApBills((prev) => [bill, ...prev]);
     appendAudit(
       'AJUKAN_TAGIHAN_AP',
       'AP & AR',
-      `Tagihan AP ${bill.billNumber} - ${bill.supplierName} (${formatRp(amount)}) — MENUNGGU APPROVAL MANAGER`
+      `Tagihan AP ${bill.billNumber} - ${bill.supplierName} (${formatRp(amount)}) [COA ${bill.coaCode}] — MENUNGGU VERIFIKASI FINANCE`
     );
-    setApForm({ billNumber: '', supplierName: '', description: '', issueDate: todayIso(), dueDate: todayIso(), amount: '' });
+    setApForm({
+      billNumber: '',
+      supplierName: '',
+      description: '',
+      issueDate: todayIso(),
+      dueDate: todayIso(),
+      amount: '',
+      coaCode: '2101',
+      evidencePhotoUrl: '',
+    });
     setIsAddApOpen(false);
-    notify(`Tagihan AP ${bill.billNumber} diajukan — MENUNGGU APPROVAL MANAGER.`);
+    notify(`Tagihan AP ${bill.billNumber} tersimpan — MENUNGGU VERIFIKASI FINANCE.`);
+  };
+
+  const openVerifyBillModal = (billId: string) => {
+    const target = manualApBills.find((b) => b.id === billId);
+    if (!target) return;
+    setVerifyBill(target);
+    setVerifyCoaCode(target.coaCode || target.fleetLink?.coaCode || '2101');
+    setVerifyNotes(target.description || '');
+  };
+
+  const handleConfirmVerifyBill = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyBill) return;
+    const stamp = new Date().toLocaleString('id-ID');
+    const selectedOpt = FINANCE_EXPENSE_COA_OPTIONS.find((o) => o.code === verifyCoaCode);
+    const updatedCoaLabel =
+      verifyCoaCode === '6102'
+        ? 'Beban BBM & Distribusi'
+        : verifyCoaCode === '6106'
+        ? 'Beban Pajak & Perawatan Armada'
+        : selectedOpt?.label.split(' · ')[1] || resolveAccountName(verifyCoaCode, coaAccounts);
+
+    setManualApBills((prev) =>
+      prev.map((b) => {
+        if (b.id !== verifyBill.id) return b;
+        const nextFleetLink = b.fleetLink
+          ? {
+              ...b.fleetLink,
+              coaCode: (verifyCoaCode === '6102' ? '6102' : '6106') as '6102' | '6106',
+              coaLabel: (verifyCoaCode === '6102'
+                ? 'Beban BBM & Distribusi'
+                : 'Beban Pajak & Perawatan Armada') as
+                | 'Beban BBM & Distribusi'
+                | 'Beban Pajak & Perawatan Armada',
+              expenseCategory: (verifyCoaCode === '6102'
+                ? 'BEBAN_BBM_DISTRIBUSI'
+                : 'BEBAN_PAJAK_PERAWATAN_ARMADA') as
+                | 'BEBAN_BBM_DISTRIBUSI'
+                | 'BEBAN_PAJAK_PERAWATAN_ARMADA',
+            }
+          : undefined;
+        return {
+          ...b,
+          description: verifyNotes.trim() || b.description,
+          coaCode: verifyCoaCode,
+          fleetLink: nextFleetLink,
+          verifiedBy: 'Finance & Akuntansi (Checker)',
+          verifiedAt: stamp,
+          approvalStatus: 'MENUNGGU_APPROVAL_MANAGER',
+        };
+      })
+    );
+    appendAudit(
+      'VERIFIKASI_FINANCE',
+      'AP & AR',
+      `Verifikasi Checker ${verifyBill.billNumber} (${formatRp(verifyBill.amount)}) → COA ${verifyCoaCode} (${updatedCoaLabel}) — diajukan ke Approval Manager`
+    );
+    const bn = verifyBill.billNumber;
+    setVerifyBill(null);
+    notify(`✓ ${bn} terverifikasi (COA ${verifyCoaCode}) & diajukan ke tab Approval Biaya Manager.`);
+  };
+
+  const handleVerifyHrdAdjustment = (adjId: string) => {
+    const stamp = new Date().toLocaleString('id-ID');
+    const updated = hrdAdjPending.map((a) =>
+      a.id === adjId
+        ? {
+            ...a,
+            status: 'MENUNGGU_APPROVAL_MANAGER' as FinanceApprovalStatus,
+            verifiedBy: 'Finance & Akuntansi (Checker)',
+            verifiedAt: stamp,
+          }
+        : a
+    );
+    setHrdAdjPending(updated);
+    saveStoredArray('omniflow_hrd_salary_adjustments_v1', updated, true);
+    appendAudit('VERIFIKASI_FINANCE_HRD', 'SDM & Gaji', `Verifikasi penyesuaian gaji ${adjId} (COA 6103) → diajukan ke Approval Manager`);
+    notify('✓ Pengajuan penyesuaian gaji diverifikasi & diteruskan ke Approval Manager.');
+  };
+
+  const handleVerifyHrdPayrollPeriod = (period: string) => {
+    const stamp = new Date().toLocaleString('id-ID');
+    const updated = hrdPayrollPending.map((p) =>
+      p.period === period && p.status === 'MENUNGGU_VERIFIKASI_FINANCE'
+        ? {
+            ...p,
+            status: 'MENUNGGU_APPROVAL_MANAGER',
+            verifiedBy: 'Finance & Akuntansi (Checker)',
+            verifiedAt: stamp,
+          }
+        : p
+    );
+    setHrdPayrollPending(updated);
+    saveStoredArray('omniflow_hrd_payrolls_v1', updated, true);
+    appendAudit('VERIFIKASI_FINANCE_PAYROLL', 'SDM & Gaji', `Verifikasi Payroll periode ${period} (COA 6103) → diajukan ke Approval Manager`);
+    notify(`✓ Payroll periode ${period} diverifikasi (COA 6103) & diteruskan ke Approval Manager.`);
   };
 
   const handlePayApBill = (billId: string) => {
     const target = manualApBills.find((b) => b.id === billId);
     if (!target) return;
-    if (target.approvalStatus === 'MENUNGGU_APPROVAL_MANAGER') {
-      notify(`Tagihan ${target.billNumber} masih menunggu approval Manager sebelum dapat diajukan pelunasan.`);
+    if (
+      target.approvalStatus === 'MENUNGGU_VERIFIKASI_FINANCE' ||
+      target.approvalStatus === 'MENUNGGU_APPROVAL_MANAGER'
+    ) {
+      notify(`Tagihan ${target.billNumber} belum disetujui Manager.`);
       return;
     }
     if (target.paymentRequestStatus === 'MENUNGGU_APPROVAL_MANAGER') {
@@ -1122,6 +1381,119 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
       `Permintaan pelunasan AP ${target.billNumber} (${target.supplierName}) sebesar ${formatRp(rem)} — MENUNGGU APPROVAL MANAGER`
     );
     notify(`Pengajuan pelunasan ${target.billNumber} dikirim — MENUNGGU APPROVAL MANAGER.`);
+  };
+
+  const openSettleFleetBillModal = (billId: string) => {
+    const target = manualApBills.find((b) => b.id === billId);
+    if (!target || !target.fleetLink) return;
+    setSettleFleetBill(target);
+    setSettleAccountId(treasuryAccounts[0]?.id || 'COA-1102');
+    setSettleDate(todayIso());
+  };
+
+  const handleConfirmSettleFleetBill = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settleFleetBill || !settleFleetBill.fleetLink) return;
+    const fl = settleFleetBill.fleetLink;
+    const rem = Math.max(0, (Number(settleFleetBill.amount) || 0) - (Number(settleFleetBill.paidAmount) || 0));
+    if (rem <= 0) {
+      setSettleFleetBill(null);
+      return;
+    }
+
+    const paidAtIso = new Date().toISOString();
+    const payDate = settleDate || todayIso();
+    const matchedAcc = treasuryAccounts.find((a) => a.id === settleAccountId);
+    const creditAccountCode = matchedAcc
+      ? matchedAcc.type === 'KAS_TUNAI'
+        ? '1101'
+        : '1102'
+      : settleAccountId === 'COA-1101'
+      ? '1101'
+      : '1102';
+    const paidAccountName = matchedAcc
+      ? matchedAcc.name
+      : creditAccountCode === '1101'
+      ? 'Kas Tunai & Kas Kecil (1101)'
+      : 'Bank Operasional Utama (1102)';
+
+    // 1. Cut Treasury Kas/Bank balance when a TreasuryAccount is selected
+    if (matchedAcc) {
+      const newMut: TreasuryMutation = {
+        id: `MUT-FLT-${Date.now()}`,
+        date: payDate,
+        accountId: matchedAcc.id,
+        type: 'KELUAR',
+        category: fl.coaLabel,
+        reference: settleFleetBill.billNumber,
+        description: `${fl.coaLabel} • Plat ${fl.plateNumber}${fl.driverName && fl.driverName !== '-' ? ` (${fl.driverName})` : ''}`,
+        amount: rem,
+      };
+      setTreasuryMutations((prev) => [newMut, ...prev]);
+    }
+
+    // 2. Post balanced Double-Entry Journal -> automatically cuts Kas/Bank & flows into OPEX / Laba Bersih Operasional
+    const journalEntry = createJournalVoucher({
+      id: `AUTO-FLT-${settleFleetBill.id}`,
+      voucherNumber: `JV-FLT-${settleFleetBill.billNumber}`,
+      date: payDate,
+      source: 'FLEET_COST',
+      reference: settleFleetBill.billNumber,
+      description: `${fl.coaLabel} • Plat ${fl.plateNumber}${fl.driverName && fl.driverName !== '-' ? ` • ${fl.driverName}` : ''} (${settleFleetBill.billNumber})`,
+      isAuto: true,
+      approvalStatus: 'DISETUJUI_MANAGER',
+      lines: [
+        {
+          accountCode: fl.coaCode,
+          accountName: resolveAccountName(fl.coaCode, coaAccounts),
+          debit: rem,
+          credit: 0,
+        },
+        {
+          accountCode: creditAccountCode,
+          accountName: resolveAccountName(creditAccountCode, coaAccounts),
+          debit: 0,
+          credit: rem,
+        },
+      ],
+    });
+    if (journalEntry) {
+      dispatch({ type: 'ADD_JOURNAL_ENTRY', payload: journalEntry });
+    }
+
+    // 3. Mark AP Bill as Lunas (Single Source of Truth)
+    const updatedBill: ManualApBill = {
+      ...settleFleetBill,
+      paidAmount: settleFleetBill.amount,
+      status: 'LUNAS',
+      isDraft: false,
+      approvalStatus: 'DISETUJUI_MANAGER',
+      paymentRequestStatus: 'DISETUJUI_MANAGER',
+      approvedBy: 'Finance & Akuntansi',
+      approvedAt: new Date().toLocaleString('id-ID'),
+      fleetLink: {
+        ...fl,
+        paidAccountId: matchedAcc?.id || creditAccountCode,
+        paidAccountName,
+        paidAt: paidAtIso,
+      },
+    };
+    const nextBills = manualApBills.map((b) => (b.id === updatedBill.id ? updatedBill : b));
+    setManualApBills(nextBills);
+    saveStoredArray(STORAGE_KEYS.apBills, nextBills, true);
+
+    // 4. Immediately sync "Lunas" status back to Maintenance & Biaya Armada
+    syncFleetStatusFromPaidBill(updatedBill, paidAtIso);
+
+    appendAudit(
+      'LUNASI_BEBAN_ARMADA',
+      'Armada & Finance',
+      `${updatedBill.billNumber} (${fl.coaLabel}) • Plat ${fl.plateNumber} • ${formatRp(rem)} dibayar via ${paidAccountName} → Laba Bersih & Modul Armada tersinkron.`
+    );
+    setSettleFleetBill(null);
+    notify(
+      `✓ ${updatedBill.billNumber} ditandai Lunas — ${paidAccountName} terpotong, masuk Laba Bersih & status Armada berubah ke Lunas.`
+    );
   };
 
   const handlePayArQuick = (recId: string, amount: number, customerName: string) => {
@@ -1291,6 +1663,8 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
       ['I. LABA RUGI', 'Harga Pokok Penjualan (HPP)', Math.round(financialReportData.totalHpp)],
       ['I. LABA RUGI', 'Laba Kotor', Math.round(financialReportData.grossProfit)],
       ['I. LABA RUGI', 'Beban Gaji & Komisi Penjualan', Math.round(financialReportData.salesCommissionCost)],
+      ['I. LABA RUGI', 'Beban Pajak & Perawatan Armada (6106)', Math.round(financialReportData.fleetTaxMaintenanceCost ?? 0)],
+      ['I. LABA RUGI', 'Beban BBM & Distribusi (6102)', Math.round(financialReportData.fleetFuelDistributionCost ?? 0)],
       ['I. LABA RUGI', 'Kas Kecil Operasional Gudang', Math.round(financialReportData.pettyCashBreakdown.totalPettyCash)],
       ['I. LABA RUGI', 'Utilitas & Overhead Gudang', Math.round(financialReportData.overheadCost)],
       ['I. LABA RUGI', 'Total Beban Operasional (OPEX)', Math.round(financialReportData.totalOpex)],
@@ -1349,6 +1723,8 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
               ['(-) Harga Pokok Penjualan (HPP)', 'Beban Pokok', formatRp(-financialReportData.totalHpp)],
               ['(=) Laba Kotor', `Margin ${financialReportData.grossMarginPct.toFixed(1)}%`, formatRp(financialReportData.grossProfit)],
               ['(-) Gaji & Komisi Penjualan', 'OPEX', formatRp(-financialReportData.salesCommissionCost)],
+              ['(-) Beban Pajak & Perawatan Armada', '6106', formatRp(-(financialReportData.fleetTaxMaintenanceCost ?? 0))],
+              ['(-) Beban BBM & Distribusi', '6102', formatRp(-(financialReportData.fleetFuelDistributionCost ?? 0))],
               ['(-) Kas Kecil Operasional', 'OPEX Disetujui', formatRp(-financialReportData.pettyCashBreakdown.totalPettyCash)],
               ['(-) Utilitas & Overhead Gudang', 'OPEX', formatRp(-financialReportData.overheadCost)],
               ['(-) Total Beban Operasional', 'III. OPEX', formatRp(-financialReportData.totalOpex)],
@@ -1845,6 +2221,8 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
     let revenueAdj = 0;
     let hpp = 0;
     let opex = 0;
+    let fleetTaxMaintOpex = 0;
+    let fleetFuelDistOpex = 0;
     let cashInflow = 0;
     let cashOutflow = 0;
     let cashBalance = 0;
@@ -1879,6 +2257,11 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
           hpp += dr - cr;
         } else if (code.startsWith('6')) {
           opex += dr - cr;
+          if (code === '6106') {
+            fleetTaxMaintOpex += dr - cr;
+          } else if (code === '6102' && j.source !== 'PETTY_CASH') {
+            fleetFuelDistOpex += dr - cr;
+          }
         }
 
         if (code === '1101' || code === '1102' || code === '1103') {
@@ -1927,6 +2310,8 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
       revenueAdj,
       hpp,
       opex,
+      fleetTaxMaintOpex,
+      fleetFuelDistOpex,
       grossProfit,
       netProfit,
       grossMarginPct,
@@ -1991,8 +2376,18 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
         : coreMetrics.totalHpp;
     const revenuePrimary = Math.max(0, totalRevenue - journalMetrics.revenueAdj);
     const grossProfit = totalRevenue - totalHpp;
-    const overheadCost = Math.max(0, journalMetrics.opex - pettyBreakdown.totalPettyCash);
-    const totalOpex = coreMetrics.salaryExpense + pettyBreakdown.totalPettyCash + overheadCost;
+    const fleetTaxMaintenanceCost = journalMetrics.fleetTaxMaintOpex;
+    const fleetFuelDistributionCost = journalMetrics.fleetFuelDistOpex;
+    const overheadCost = Math.max(
+      0,
+      journalMetrics.opex - pettyBreakdown.totalPettyCash - fleetTaxMaintenanceCost - fleetFuelDistributionCost
+    );
+    const totalOpex =
+      coreMetrics.salaryExpense +
+      pettyBreakdown.totalPettyCash +
+      fleetTaxMaintenanceCost +
+      fleetFuelDistributionCost +
+      overheadCost;
     const netProfit = grossProfit - totalOpex;
 
     const currentReceivables = coreMetrics.activeArList
@@ -2012,11 +2407,14 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
     const totalLiabilities = payables + otherLiabilities;
     const totalEquity = totalAssets - totalLiabilities;
 
+    const paidPoApBills = manualApBills
+      .filter((b) => !b.fleetLink)
+      .reduce((s, b) => s + (Number(b.paidAmount) || 0), 0);
     const totalCashInflow = journalMetrics.cashInflow + treasuryBalances.totalInflow;
     const totalCashOutflow =
       journalMetrics.cashOutflow +
       treasuryBalances.totalOutflow +
-      manualApBills.reduce((s, b) => s + (Number(b.paidAmount) || 0), 0);
+      paidPoApBills;
 
     return {
       revenuePrimary,
@@ -2029,6 +2427,8 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
       grossProfit,
       grossMarginPct: totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0,
       salesCommissionCost: coreMetrics.salaryExpense,
+      fleetTaxMaintenanceCost,
+      fleetFuelDistributionCost,
       pettyCashBreakdown: pettyBreakdown,
       overheadCost,
       journalExpenseAdj: 0,
@@ -2042,7 +2442,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
       totalCashInflow,
       cashOutflowPettyCash: journalMetrics.outflowPetty || pettyBreakdown.totalPettyCash,
       cashOutflowCommission: coreMetrics.salaryExpense,
-      cashOutflowPoProcurement: manualApBills.reduce((s, b) => s + (Number(b.paidAmount) || 0), 0),
+      cashOutflowPoProcurement: paidPoApBills,
       cashOutflowOther: journalMetrics.outflowOther + treasuryBalances.totalOutflow,
       totalCashOutflow,
       netCashflow: totalCashInflow - totalCashOutflow,
@@ -2303,15 +2703,20 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
         ]);
       });
     }
-    if (apArFilter === 'ALL' || apArFilter === 'AP') {
-      coreMetrics.allPayables.forEach((b) => {
+    if (apArFilter === 'ALL' || apArFilter === 'AP' || apArFilter === 'FLEET') {
+      const targetPayables =
+        apArFilter === 'FLEET'
+          ? coreMetrics.allPayables.filter((b) => 'fleetLink' in b && Boolean(b.fleetLink))
+          : coreMetrics.allPayables;
+      targetPayables.forEach((b) => {
+        const fl = 'fleetLink' in b ? b.fleetLink : undefined;
         rows.push([
-          'HUTANG (AP)',
+          fl ? fl.coaLabel : 'HUTANG (AP)',
           b.billNumber,
           b.supplierName,
           b.dueDate || '-',
-          b.remaining <= 0 ? 'LUNAS' : 'TERBUKA',
-          Math.round(Number(b.remaining) || 0),
+          b.remaining <= 0 ? 'LUNAS' : 'isDraft' in b && b.isDraft ? 'DRAFT BEBAN' : 'TERBUKA',
+          Math.round(Number(b.remaining <= 0 ? b.amount : b.remaining) || 0),
         ]);
       });
     }
@@ -2345,30 +2750,57 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
         footerRow: ['TOTAL PIUTANG (AR)', '', `${coreMetrics.activeArList.length} Nota`, formatRp(coreMetrics.totalArOutstanding)],
       });
     }
-    if (apArFilter === 'ALL' || apArFilter === 'AP') {
+    if (apArFilter === 'ALL' || apArFilter === 'AP' || apArFilter === 'FLEET') {
+      const targetPayables =
+        apArFilter === 'FLEET'
+          ? coreMetrics.allPayables.filter((b) => 'fleetLink' in b && Boolean(b.fleetLink))
+          : coreMetrics.allPayables;
+      const totalAmt =
+        apArFilter === 'FLEET'
+          ? targetPayables.reduce((s, b) => s + (b.remaining <= 0 ? b.amount : b.remaining), 0)
+          : coreMetrics.totalApOutstanding;
       sections.push({
-        title: `Daftar Hutang Supplier / AP (${coreMetrics.allPayables.length})`,
+        title:
+          apArFilter === 'FLEET'
+            ? `Draft & Realisasi Beban Armada (${targetPayables.length})`
+            : `Daftar Hutang Supplier & Beban Armada / AP (${targetPayables.length})`,
         columns: [
           { label: 'No. Tagihan', align: 'left', width: '115px' },
-          { label: 'Supplier / Prinsipal', align: 'left' },
+          { label: 'Supplier / Armada & Pos', align: 'left' },
           { label: 'Jatuh Tempo', align: 'center', width: '95px' },
-          { label: 'Sisa Hutang (Rp)', align: 'right', width: '140px' },
+          { label: 'Nominal / Sisa (Rp)', align: 'right', width: '140px' },
         ],
-        rows: coreMetrics.allPayables.map((b) => [
+        rows: targetPayables.map((b) => [
           b.billNumber,
           `${b.supplierName} — ${b.description}`,
           b.dueDate || '-',
-          formatRp(b.remaining),
+          formatRp(b.remaining <= 0 ? b.amount : b.remaining),
         ]),
-        emptyText: 'Tidak ada hutang supplier terbuka (Rp 0).',
-        footerRow: ['TOTAL HUTANG (AP)', '', `${coreMetrics.allPayables.length} Tagihan`, formatRp(coreMetrics.totalApOutstanding)],
+        emptyText:
+          apArFilter === 'FLEET'
+            ? 'Belum ada draft atau beban armada.'
+            : 'Tidak ada hutang supplier terbuka (Rp 0).',
+        footerRow: [
+          apArFilter === 'FLEET' ? 'TOTAL BEBAN ARMADA' : 'TOTAL HUTANG (AP)',
+          '',
+          `${targetPayables.length} Tagihan`,
+          formatRp(totalAmt),
+        ],
       });
     }
     setPrintReport(
       createPdfReportPayload({
         orientation: 'landscape',
         title: 'LAPORAN HUTANG (AP) & PIUTANG (AR)',
-        subtitle: `Filter Tampilan: ${apArFilter === 'ALL' ? 'Semua (AR & AP)' : apArFilter === 'AR' ? 'Piutang Usaha (AR)' : 'Hutang Supplier (AP)'}`,
+        subtitle: `Filter Tampilan: ${
+          apArFilter === 'ALL'
+            ? 'Semua (AR, AP & Armada)'
+            : apArFilter === 'AR'
+            ? 'Piutang Usaha (AR)'
+            : apArFilter === 'AP'
+            ? 'Hutang Supplier (AP)'
+            : 'Beban Armada & BBM'
+        }`,
         periodLabel: activeReportPeriodLabel,
         summaryItems: [
           { label: 'Total AR Belum Lunas', value: formatRp(coreMetrics.totalArOutstanding) },
@@ -3898,7 +4330,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                 <button
                   type="button"
                   onClick={handleResetDefaultCoa}
-                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/50 text-white font-bold force-text-white text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 dark:bg-[#1e293b] dark:hover:bg-[#334155] dark:border-cyan-500/50 dark:text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Reset COA Standar B2B</span>
@@ -4170,10 +4602,51 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
               ))}
             </div>
 
+            {/* Two Separated Fleet Expense Pos Cards (Single Source of Truth) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="glass-panel p-2.5 rounded-xl border border-indigo-500/35 [body.light-theme_&]:bg-indigo-50/60 [body.light-theme_&]:border-indigo-200 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-indigo-300 [body.light-theme_&]:text-indigo-800 block truncate">
+                    Beban Pajak &amp; Perawatan Armada (6106)
+                  </span>
+                  <span className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 block truncate">
+                    Fixed Cost, STNK/Pajak/KIR/Asuransi, Oli &amp; Servis
+                  </span>
+                </div>
+                <div className="text-right font-mono tabular-nums shrink-0">
+                  <div className="text-xs font-black text-amber-400 [body.light-theme_&]:text-amber-700">
+                    Draft: {formatRp(coreMetrics.fleetExpenseSummary.taxMaintDraft)} ({coreMetrics.fleetExpenseSummary.taxMaintDraftCount})
+                  </div>
+                  <div className="text-[10px] font-bold text-emerald-400 [body.light-theme_&]:text-emerald-700">
+                    Lunas: {formatRp(coreMetrics.fleetExpenseSummary.taxMaintPaid)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="glass-panel p-2.5 rounded-xl border border-cyan-500/35 [body.light-theme_&]:bg-cyan-50/60 [body.light-theme_&]:border-cyan-200 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300 [body.light-theme_&]:text-cyan-800 block truncate">
+                    Beban BBM &amp; Distribusi (6102)
+                  </span>
+                  <span className="text-[10px] text-slate-400 [body.light-theme_&]:text-slate-600 block truncate">
+                    BBM, Tol, Parkir &amp; Uang Jalan · Terpisah dari Komisi Sales
+                  </span>
+                </div>
+                <div className="text-right font-mono tabular-nums shrink-0">
+                  <div className="text-xs font-black text-amber-400 [body.light-theme_&]:text-amber-700">
+                    Draft: {formatRp(coreMetrics.fleetExpenseSummary.fuelDistDraft)} ({coreMetrics.fleetExpenseSummary.fuelDistDraftCount})
+                  </div>
+                  <div className="text-[10px] font-bold text-emerald-400 [body.light-theme_&]:text-emerald-700">
+                    Lunas: {formatRp(coreMetrics.fleetExpenseSummary.fuelDistPaid)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
             {/* Filter & Action */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex p-1 rounded-xl bg-slate-900 border border-slate-800 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-300">
-                {(['ALL', 'AR', 'AP'] as const).map((mode) => (
+                {(['ALL', 'AR', 'AP', 'FLEET'] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"
@@ -4184,7 +4657,13 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                         : 'text-slate-400 [body.light-theme_&]:text-slate-700'
                     }`}
                   >
-                    {mode === 'ALL' ? 'Semua' : mode === 'AR' ? 'Piutang (AR)' : 'Hutang (AP)'}
+                    {mode === 'ALL'
+                      ? 'Semua'
+                      : mode === 'AR'
+                      ? 'Piutang (AR)'
+                      : mode === 'AP'
+                      ? 'Hutang (AP)'
+                      : 'Armada'}
                   </button>
                 ))}
               </div>
@@ -4232,7 +4711,7 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
               >
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-black text-white [body.light-theme_&]:text-slate-900">
-                    Catat Tagihan Hutang Supplier (AP)
+                    Catat Tagihan Hutang Supplier / Beban AP (Masuk Verifikasi Finance)
                   </h4>
                   <button type="button" onClick={() => setIsAddApOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
                     <X className="w-4 h-4" />
@@ -4243,53 +4722,181 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                     placeholder="No. Tagihan / Invoice Supplier"
                     value={apForm.billNumber}
                     onChange={(e) => setApForm({ ...apForm, billNumber: e.target.value })}
-                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono"
+                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   />
                   <input
                     required
-                    placeholder="Nama Supplier / Prinsipal"
+                    placeholder="Nama Supplier / Prinsipal *"
                     value={apForm.supplierName}
                     onChange={(e) => setApForm({ ...apForm, supplierName: e.target.value })}
-                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   />
                   <input
                     required
                     type="number"
                     min="1"
-                    placeholder="Nominal Tagihan (Rp)"
+                    placeholder="Nominal Tagihan (Rp) *"
                     value={apForm.amount}
                     onChange={(e) => setApForm({ ...apForm, amount: e.target.value })}
-                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono"
+                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   />
                   <input
                     type="date"
                     value={apForm.issueDate}
                     onChange={(e) => setApForm({ ...apForm, issueDate: e.target.value })}
-                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   />
                   <input
                     type="date"
                     value={apForm.dueDate}
                     onChange={(e) => setApForm({ ...apForm, dueDate: e.target.value })}
-                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   />
+                  <select
+                    value={apForm.coaCode}
+                    onChange={(e) => setApForm({ ...apForm, coaCode: e.target.value })}
+                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
+                  >
+                    {FINANCE_EXPENSE_COA_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                   <input
-                    placeholder="Keterangan"
+                    required
+                    placeholder="Alasan / keterangan tagihan yang jelas *"
                     value={apForm.description}
                     onChange={(e) => setApForm({ ...apForm, description: e.target.value })}
-                    className="px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                    className="sm:col-span-2 lg:col-span-3 px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:text-slate-900 [body.light-theme_&]:border-slate-300"
                   />
                 </div>
-                <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => setIsAddApOpen(false)} className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold force-text-white text-xs cursor-pointer">
-                    Batal
-                  </button>
-                  <button type="submit" className="px-3.5 py-1.5 rounded-lg bg-amber-600 text-white force-text-white text-xs font-bold cursor-pointer">
-                    Simpan Tagihan AP
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-2">
+                    {apForm.evidencePhotoUrl ? (
+                      <div className="relative w-11 h-11 rounded-lg overflow-hidden border border-cyan-500/50">
+                        <img
+                          src={apForm.evidencePhotoUrl}
+                          alt="Bukti invoice"
+                          className="w-full h-full object-cover cursor-pointer"
+                          onClick={() =>
+                            setFinanceLightbox({
+                              url: apForm.evidencePhotoUrl,
+                              title: 'Preview Bukti Tagihan / Invoice AP',
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setApForm((prev) => ({ ...prev, evidencePhotoUrl: '' }))}
+                          className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/70 text-white force-text-white cursor-pointer"
+                          aria-label="Hapus bukti"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="px-3 py-1.5 rounded-lg border border-dashed border-cyan-500/50 bg-cyan-500/10 text-cyan-300 [body.light-theme_&]:text-cyan-800 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer">
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>{isCompressingApEvidence ? 'Memproses...' : 'Upload Foto / Nota *'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => void handleUploadApEvidence(e.target.files?.[0])}
+                        />
+                      </label>
+                    )}
+                    <span className="text-[10px] text-slate-400">
+                      Wajib bukti foto/nota untuk pengajuan biaya &gt; Rp 0
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => setIsAddApOpen(false)} className="px-3 py-1.5 rounded-full bg-slate-700 hover:bg-slate-600 text-white font-bold force-text-white text-xs cursor-pointer">
+                      Batal
+                    </button>
+                    <button type="submit" className="px-4 py-1.5 rounded-full pillow text-white force-text-white text-xs font-bold cursor-pointer">
+                      <span className="text-white force-text-white">Simpan &amp; Verifikasi Finance</span>
+                    </button>
+                  </div>
                 </div>
               </form>
             )}
+
+            {/* Antrean Verifikasi Finance (Checker) untuk HRD */}
+            {(() => {
+              const adjVerify = hrdAdjPending.filter((a) => a.status === 'MENUNGGU_VERIFIKASI_FINANCE');
+              const payrollPeriodsVerify = Array.from(
+                new Set(
+                  hrdPayrollPending
+                    .filter((p) => p.status === 'MENUNGGU_VERIFIKASI_FINANCE')
+                    .map((p) => p.period)
+                )
+              );
+              if (adjVerify.length === 0 && payrollPeriodsVerify.length === 0) return null;
+              return (
+                <div className="glass-panel rounded-xl border border-sky-500/40 [body.light-theme_&]:bg-sky-50/60 overflow-hidden">
+                  <div className="px-3 py-2 border-b border-sky-500/30 flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-black uppercase text-sky-300 [body.light-theme_&]:text-sky-900 flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Verifikasi Pengajuan HRD (Checker) — Pos 6103 Beban Gaji &amp; Komisi</span>
+                    </h4>
+                    <span className="text-[10px] font-mono font-bold text-sky-300 [body.light-theme_&]:text-sky-800">
+                      {adjVerify.length + payrollPeriodsVerify.length} Menunggu Verifikasi Finance
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-800/60 [body.light-theme_&]:divide-sky-200/70 text-xs">
+                    {adjVerify.map((adj) => (
+                      <div key={adj.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-white [body.light-theme_&]:text-slate-900">
+                            Penyesuaian Gaji • {adj.employeeName} ({adj.role})
+                          </div>
+                          <div className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
+                            {adj.reason} · Efektif {adj.effectiveDate} · Selisih {formatRp(adj.differenceAmount)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyHrdAdjustment(adj.id)}
+                          className="px-3 py-1 rounded-full pillow text-white force-text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                        >
+                          <Send className="w-3 h-3 text-white force-text-white" />
+                          <span className="text-white force-text-white">Ajukan Approval ke Manager</span>
+                        </button>
+                      </div>
+                    ))}
+                    {payrollPeriodsVerify.map((period) => {
+                      const batch = hrdPayrollPending.filter(
+                        (p) => p.period === period && p.status === 'MENUNGGU_VERIFIKASI_FINANCE'
+                      );
+                      const batchTotal = batch.reduce((s, p) => s + (Number(p.takeHomePay) || 0), 0);
+                      return (
+                        <div key={period} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-white [body.light-theme_&]:text-slate-900">
+                              Batch Payroll HRD • Periode {period} ({batch.length} staf)
+                            </div>
+                            <div className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600 font-mono">
+                              Total Take Home Pay: {formatRp(batchTotal)} · Pos 6103 Beban Gaji &amp; Komisi Penjualan
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyHrdPayrollPeriod(period)}
+                            className="px-3 py-1 rounded-full pillow text-white force-text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                          >
+                            <Send className="w-3 h-3 text-white force-text-white" />
+                            <span className="text-white force-text-white">Ajukan Approval ke Manager</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* AR Table */}
             {(apArFilter === 'ALL' || apArFilter === 'AR') && (
@@ -4338,12 +4945,19 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
               </div>
             )}
 
-            {/* AP Table */}
-            {(apArFilter === 'ALL' || apArFilter === 'AP') && (
+            {/* AP & Fleet Expense Drafts Table */}
+            {(apArFilter === 'ALL' || apArFilter === 'AP' || apArFilter === 'FLEET') && (() => {
+              const displayedPayables =
+                apArFilter === 'FLEET'
+                  ? coreMetrics.allPayables.filter((b) => 'fleetLink' in b && Boolean(b.fleetLink))
+                  : coreMetrics.allPayables;
+              return (
               <div className="glass-panel rounded-xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200 overflow-hidden">
                 <div className="px-3 py-2.5 border-b border-slate-800 [body.light-theme_&]:border-slate-200">
                   <h4 className="text-xs font-black uppercase text-white [body.light-theme_&]:text-slate-900">
-                    Daftar Hutang Supplier / AP ({coreMetrics.allPayables.length})
+                    {apArFilter === 'FLEET'
+                      ? `Draft & Realisasi Beban Armada (${displayedPayables.length})`
+                      : `Daftar Hutang Supplier & Draft Beban Armada / AP (${displayedPayables.length})`}
                   </h4>
                 </div>
                 <div className="overflow-x-auto">
@@ -4351,28 +4965,108 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                     <thead className="bg-slate-950/80 text-slate-400 uppercase text-[10px]">
                       <tr>
                         <th className="px-3 py-2">No. Tagihan</th>
-                        <th className="px-3 py-2">Supplier / Prinsipal</th>
+                        <th className="px-3 py-2">Supplier / Armada &amp; Pos Finance</th>
                         <th className="px-3 py-2">Jatuh Tempo</th>
-                        <th className="px-3 py-2 text-right">Sisa Hutang</th>
+                        <th className="px-3 py-2 text-right">Sisa / Nominal</th>
                         <th className="px-3 py-2 text-right">Status / Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/70">
-                      {coreMetrics.allPayables.length === 0 ? (
+                      {displayedPayables.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="px-3 py-5 text-center text-slate-400">
-                            Tidak ada hutang supplier terbuka (Rp 0).
+                            {apArFilter === 'FLEET'
+                              ? 'Belum ada draft atau beban armada dari modul Maintenance & Biaya Armada.'
+                              : 'Tidak ada hutang supplier terbuka (Rp 0).'}
                           </td>
                         </tr>
                       ) : (
-                        coreMetrics.allPayables.map((b) => (
+                        displayedPayables.map((b) => {
+                          const fl = 'fleetLink' in b ? b.fleetLink : undefined;
+                          const apprStatus = 'approvalStatus' in b ? b.approvalStatus : undefined;
+                          const evidenceUrl =
+                            'evidencePhotoUrl' in b ? b.evidencePhotoUrl : fl?.damagePhotoUrl;
+                          const receiptUrl =
+                            'receiptPhotoUrl' in b ? b.receiptPhotoUrl : fl?.receiptPhotoUrl;
+                          const mappedCoa = 'coaCode' in b ? b.coaCode : fl?.coaCode;
+                          const isAwaitingFinanceCheck =
+                            b.source === 'MANUAL' &&
+                            b.remaining > 0 &&
+                            apprStatus === 'MENUNGGU_VERIFIKASI_FINANCE';
+                          const isAwaitingManager =
+                            b.source === 'MANUAL' &&
+                            b.remaining > 0 &&
+                            apprStatus === 'MENUNGGU_APPROVAL_MANAGER';
+                          return (
                           <tr key={b.id}>
                             <td className="px-3 py-2 font-mono">{b.billNumber}</td>
-                            <td className="px-3 py-2 space-y-0.5">
-                              <div className="font-semibold">{b.supplierName}</div>
-                              <div className="text-[10px] text-slate-400">{b.description}</div>
-                              {b.source === 'MANUAL' && 'approvalStatus' in b && renderMakerBadge(b.approvalStatus)}
-                              {b.source === 'MANUAL' &&
+                            <td className="px-3 py-2 space-y-1">
+                              <div className="flex items-start gap-2">
+                                {(evidenceUrl || receiptUrl) && (
+                                  <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                                    {evidenceUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setFinanceLightbox({
+                                            url: evidenceUrl,
+                                            title: `Bukti Foto · ${b.billNumber}`,
+                                          })
+                                        }
+                                        className="relative w-8 h-8 rounded-md overflow-hidden border border-rose-500/50 cursor-pointer hover:scale-105 transition-transform"
+                                        title="Perbesar Bukti Foto"
+                                      >
+                                        <img src={evidenceUrl} alt="Bukti" className="w-full h-full object-cover" />
+                                        <ZoomIn className="w-2.5 h-2.5 text-white force-text-white absolute bottom-0 right-0" />
+                                      </button>
+                                    )}
+                                    {receiptUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setFinanceLightbox({
+                                            url: receiptUrl,
+                                            title: `Foto Nota / Struk · ${b.billNumber}`,
+                                          })
+                                        }
+                                        className="relative w-8 h-8 rounded-md overflow-hidden border border-cyan-500/50 cursor-pointer hover:scale-105 transition-transform"
+                                        title="Perbesar Nota / Struk"
+                                      >
+                                        <img src={receiptUrl} alt="Nota" className="w-full h-full object-cover" />
+                                        <ZoomIn className="w-2.5 h-2.5 text-white force-text-white absolute bottom-0 right-0" />
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <div className="font-semibold">{b.supplierName}</div>
+                                  <div className="text-[10px] text-slate-400">{b.description}</div>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                {fl ? (
+                                  <>
+                                    <span
+                                      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border whitespace-nowrap ${
+                                        fl.expenseCategory === 'BEBAN_PAJAK_PERAWATAN_ARMADA'
+                                          ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40 [body.light-theme_&]:bg-indigo-50 [body.light-theme_&]:text-indigo-800'
+                                          : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 [body.light-theme_&]:bg-cyan-50 [body.light-theme_&]:text-cyan-800'
+                                      }`}
+                                    >
+                                      {fl.coaLabel} ({fl.coaCode})
+                                    </span>
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-slate-800 text-slate-200 border border-slate-700 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:text-slate-800">
+                                      Plat: {fl.plateNumber}
+                                    </span>
+                                  </>
+                                ) : mappedCoa ? (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/35 [body.light-theme_&]:bg-indigo-50 [body.light-theme_&]:text-indigo-800">
+                                    COA {mappedCoa}
+                                  </span>
+                                ) : null}
+                                {b.source === 'MANUAL' && renderMakerBadge(b.remaining <= 0 ? 'DISETUJUI_MANAGER' : apprStatus)}
+                              </div>
+                              {!fl && b.source === 'MANUAL' &&
                                 'paymentRequestStatus' in b &&
                                 b.paymentRequestStatus === 'MENUNGGU_APPROVAL_MANAGER' && (
                                   <div className="text-[9.5px] font-bold text-amber-400">
@@ -4380,19 +5074,48 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                                   </div>
                                 )}
                             </td>
-                            <td className="px-3 py-2 whitespace-nowrap">{b.dueDate}</td>
-                            <td className="px-3 py-2 text-right font-mono font-bold text-amber-400">{formatRp(b.remaining)}</td>
+                            <td className="px-3 py-2 whitespace-nowrap font-mono">{b.dueDate}</td>
+                            <td className="px-3 py-2 text-right font-mono font-bold text-amber-400">
+                              {b.remaining <= 0 ? formatRp(b.amount) : formatRp(b.remaining)}
+                            </td>
                             <td className="px-3 py-2 text-right whitespace-nowrap">
                               {b.remaining <= 0 ? (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                                  LUNAS • DISETUJUI MANAGER
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 [body.light-theme_&]:bg-emerald-50 [body.light-theme_&]:text-emerald-800 border border-emerald-500/40">
+                                  {fl ? `DISETUJUI / LUNAS • ${fl.paidAccountName || 'KAS/BANK'}` : 'DISETUJUI / LUNAS'}
                                 </span>
+                              ) : isAwaitingFinanceCheck ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openVerifyBillModal(b.id)}
+                                  className="px-2.5 py-1 rounded-full pillow text-white force-text-white font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                                >
+                                  <Send className="w-3 h-3 text-white force-text-white" />
+                                  <span className="text-white force-text-white">Verifikasi &amp; Ajukan</span>
+                                </button>
+                              ) : isAwaitingManager ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 [body.light-theme_&]:text-amber-700">
+                                  <Lock className="w-3 h-3 shrink-0" />
+                                  <span>Read-only · Tunggu Manager</span>
+                                </span>
+                              ) : fl ? (
+                                apprStatus === 'DITOLAK_MANAGER' ? (
+                                  <span className="text-[10px] font-bold text-rose-400">Ditolak Manager</span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => openSettleFleetBillModal(b.id)}
+                                    className="px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold force-text-white text-[10px] cursor-pointer active:scale-95"
+                                  >
+                                    Tandai Lunas
+                                  </button>
+                                )
                               ) : b.source === 'MANUAL' ? (
-                                'approvalStatus' in b && b.approvalStatus === 'MENUNGGU_APPROVAL_MANAGER' ? (
-                                  <span className="text-[10px] font-bold text-amber-400">Menunggu Approval</span>
-                                ) : 'paymentRequestStatus' in b && b.paymentRequestStatus === 'MENUNGGU_APPROVAL_MANAGER' ? (
-                                  <span className="text-[10px] font-bold text-amber-400">Bayar Menunggu Manager</span>
-                                ) : 'approvalStatus' in b && b.approvalStatus === 'DITOLAK_MANAGER' ? (
+                                'paymentRequestStatus' in b && b.paymentRequestStatus === 'MENUNGGU_APPROVAL_MANAGER' ? (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400">
+                                    <Lock className="w-3 h-3 shrink-0" />
+                                    <span>Bayar Menunggu Manager</span>
+                                  </span>
+                                ) : apprStatus === 'DITOLAK_MANAGER' ? (
                                   <span className="text-[10px] font-bold text-rose-400">Ditolak</span>
                                 ) : (
                                   <button
@@ -4410,13 +5133,15 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                               )}
                             </td>
                           </tr>
-                        ))
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
         )}
 
@@ -4846,6 +5571,297 @@ export const FinanceAccountingView: React.FC<FinanceAccountingViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal: Tandai Lunas Beban Armada (potong Kas/Bank, masuk Laba Bersih, sync Armada) */}
+      {settleFleetBill && settleFleetBill.fleetLink && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSettleFleetBill(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 [body.light-theme_&]:text-emerald-700" />
+                <h3 className="text-sm font-black text-white [body.light-theme_&]:text-slate-900">
+                  Pelunasan Beban Armada
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettleFleetBill(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmSettleFleetBill} className="p-4 space-y-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-950/90 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                    {settleFleetBill.billNumber}
+                  </span>
+                  <span className="font-mono font-black text-emerald-400 [body.light-theme_&]:text-emerald-700">
+                    {formatRp(settleFleetBill.amount)}
+                  </span>
+                </div>
+                <div className="text-[11px] font-bold text-white [body.light-theme_&]:text-slate-900">
+                  {settleFleetBill.fleetLink.coaLabel} ({settleFleetBill.fleetLink.coaCode})
+                </div>
+                <div className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
+                  Plat: <strong>{settleFleetBill.fleetLink.plateNumber}</strong>
+                  {settleFleetBill.fleetLink.driverName && settleFleetBill.fleetLink.driverName !== '-'
+                    ? ` • Sales/Supir: ${settleFleetBill.fleetLink.driverName}`
+                    : ''}
+                  {` • Jatuh Tempo: ${settleFleetBill.dueDate}`}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                  Potong dari Akun Kas / Bank *
+                </label>
+                <select
+                  value={settleAccountId}
+                  onChange={(e) => setSettleAccountId(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                >
+                  {treasuryAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.name} ({acc.type}) — Saldo: {formatRp(treasuryBalances.balanceMap[acc.id] ?? 0)}
+                    </option>
+                  ))}
+                  <option value="COA-1102">Bank Operasional Utama (1102)</option>
+                  <option value="COA-1101">Kas Tunai &amp; Kas Kecil (1101)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                  Tanggal Pelunasan
+                </label>
+                <input
+                  type="date"
+                  value={settleDate}
+                  onChange={(e) => setSettleDate(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                />
+              </div>
+
+              <p className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600 leading-relaxed">
+                Otomatis memotong saldo Kas/Bank, memposting jurnal ke <strong>{settleFleetBill.fleetLink.coaLabel}</strong> (mengurangi <strong>Laba Bersih Operasional</strong>), dan mengubah status di modul Armada menjadi <strong>Lunas</strong>.
+              </p>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSettleFleetBill(null)}
+                  className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 [body.light-theme_&]:bg-slate-100 text-slate-300 [body.light-theme_&]:text-slate-700 font-bold text-xs cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white force-text-white font-black text-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-95"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Konfirmasi Lunas</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal: Verifikasi Finance (Checker) sebelum diajukan ke Approval Manager */}
+      {verifyBill && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[9999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setVerifyBill(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-sky-500/40 bg-slate-900 [body.light-theme_&]:bg-white [body.light-theme_&]:border-sky-200 shadow-2xl overflow-hidden">
+            <div className="hero-pillow px-4 py-3 flex items-center justify-between gap-2">
+              <div className="relative z-10 flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-4 h-4 text-white force-text-white shrink-0" />
+                <h3 className="text-sm font-black text-white force-text-white truncate">
+                  Verifikasi Finance (Checker)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVerifyBill(null)}
+                className="relative z-10 p-1 rounded-full bg-white/20 text-white force-text-white cursor-pointer"
+              >
+                <X className="w-4 h-4 text-white force-text-white" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmVerifyBill} className="p-4 space-y-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-950/90 [body.light-theme_&]:bg-slate-50 border border-slate-800 [body.light-theme_&]:border-slate-200 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                    {verifyBill.billNumber}
+                  </span>
+                  <span className="font-mono font-black text-emerald-400 [body.light-theme_&]:text-emerald-700">
+                    {formatRp(verifyBill.amount)}
+                  </span>
+                </div>
+                <div className="text-[11px] font-bold text-white [body.light-theme_&]:text-slate-900">
+                  {verifyBill.supplierName}
+                </div>
+                <div className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600">
+                  Terbit: {verifyBill.issueDate} · Jatuh Tempo: {verifyBill.dueDate}
+                </div>
+              </div>
+
+              {(verifyBill.evidencePhotoUrl ||
+                verifyBill.receiptPhotoUrl ||
+                verifyBill.fleetLink?.damagePhotoUrl ||
+                verifyBill.fleetLink?.receiptPhotoUrl) && (
+                <div className="flex items-center gap-2">
+                  {(verifyBill.evidencePhotoUrl || verifyBill.fleetLink?.damagePhotoUrl) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFinanceLightbox({
+                          url: (verifyBill.evidencePhotoUrl || verifyBill.fleetLink?.damagePhotoUrl)!,
+                          title: `Foto Kondisi / Bukti · ${verifyBill.billNumber}`,
+                        })
+                      }
+                      className="relative w-20 h-16 rounded-xl overflow-hidden border border-rose-500/50 cursor-pointer"
+                    >
+                      <img
+                        src={(verifyBill.evidencePhotoUrl || verifyBill.fleetLink?.damagePhotoUrl)!}
+                        alt="Bukti kondisi"
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute bottom-0 inset-x-0 bg-black/60 text-[9px] text-white force-text-white font-bold">
+                        Bukti Foto
+                      </span>
+                    </button>
+                  )}
+                  {(verifyBill.receiptPhotoUrl || verifyBill.fleetLink?.receiptPhotoUrl) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFinanceLightbox({
+                          url: (verifyBill.receiptPhotoUrl || verifyBill.fleetLink?.receiptPhotoUrl)!,
+                          title: `Foto Nota / Struk · ${verifyBill.billNumber}`,
+                        })
+                      }
+                      className="relative w-20 h-16 rounded-xl overflow-hidden border border-cyan-500/50 cursor-pointer"
+                    >
+                      <img
+                        src={(verifyBill.receiptPhotoUrl || verifyBill.fleetLink?.receiptPhotoUrl)!}
+                        alt="Foto nota"
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute bottom-0 inset-x-0 bg-black/60 text-[9px] text-white force-text-white font-bold">
+                        Nota / Struk
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                  Konfirmasi Pemetaan Pos Akun COA *
+                </label>
+                <select
+                  value={verifyCoaCode}
+                  onChange={(e) => setVerifyCoaCode(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-white [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                >
+                  {FINANCE_EXPENSE_COA_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-bold text-slate-300 [body.light-theme_&]:text-slate-700 mb-1">
+                  Alasan / Catatan Pemeriksaan Checker
+                </label>
+                <textarea
+                  rows={2}
+                  value={verifyNotes}
+                  onChange={(e) => setVerifyNotes(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                />
+              </div>
+
+              <p className="text-[10.5px] text-slate-400 [body.light-theme_&]:text-slate-600 leading-relaxed">
+                Setelah diajukan, pengajuan akan masuk ke tab <strong>Approval Biaya</strong> Manager dengan status terkunci <em>read-only</em> (<strong>Menunggu Approval Manager</strong>). Jurnal &amp; status Lunas diposting otomatis setelah Manager menyetujui.
+              </p>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setVerifyBill(null)}
+                  className="px-3.5 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 [body.light-theme_&]:bg-slate-100 text-slate-300 [body.light-theme_&]:text-slate-700 font-bold text-xs cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-full pillow text-white force-text-white font-black text-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-95"
+                >
+                  <Send className="w-3.5 h-3.5 text-white force-text-white" />
+                  <span className="text-white force-text-white">Ajukan Approval ke Manager</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Lightbox Preview Bukti Finance */}
+      {financeLightbox && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setFinanceLightbox(null)}
+          className="fixed inset-0 z-[10000] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-2xl w-full rounded-2xl bg-slate-900 border border-slate-700 overflow-hidden shadow-2xl"
+          >
+            <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+              <span className="text-xs font-bold text-white force-text-white truncate">
+                {financeLightbox.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setFinanceLightbox(null)}
+                className="p-1 rounded-full bg-slate-800 text-slate-200 cursor-pointer"
+                aria-label="Tutup preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 flex items-center justify-center bg-black/50 max-h-[75vh] overflow-auto">
+              <img
+                src={financeLightbox.url}
+                alt={financeLightbox.title}
+                className="max-h-[68vh] w-auto rounded-xl object-contain"
+              />
+            </div>
           </div>
         </div>,
         document.body

@@ -389,31 +389,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }
                     className={`relative w-full flex items-center ${
                       isCollapsed ? 'justify-center px-1' : 'justify-between px-3'
-                    } py-2 text-xs group transition-all duration-200 ease-out rounded-lg [body.light-theme_&]:rounded-full overflow-hidden ${
+                    } py-2 text-xs group transition-all duration-200 ease-out rounded-full overflow-hidden ${
                       !unlocked
                         ? 'opacity-40 text-slate-500 cursor-not-allowed bg-transparent pointer-events-auto'
                         : isActive
-                        ? 'bg-cyan-500/15 text-cyan-200 font-bold cursor-pointer active:scale-[0.98] [body.light-theme_&]:bg-blue-600 [body.light-theme_&]:text-white [body.light-theme_&]:shadow-sm light-pill-blue'
+                        ? 'pillow force-text-white text-white font-bold cursor-pointer active:scale-[0.98]'
                         : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 cursor-pointer active:scale-[0.98] [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900 [body.light-theme_&]:hover:bg-slate-100 font-medium'
                     }`}
                   >
-                    {unlocked && (
+                    {unlocked && !isActive && (
                       <span
                         aria-hidden="true"
-                        className={`[body.light-theme_&]:hidden absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r-full transition-all duration-200 ease-out origin-center ${
-                          isActive
-                            ? 'bg-cyan-400 opacity-100 scale-y-100'
-                            : 'bg-cyan-400/70 opacity-0 scale-y-0 group-hover:opacity-45 group-hover:scale-y-75'
-                        }`}
+                        className="[body.light-theme_&]:hidden absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r-full transition-all duration-200 ease-out origin-center bg-cyan-400/70 opacity-0 scale-y-0 group-hover:opacity-45 group-hover:scale-y-75"
                       />
                     )}
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
-                        className={`w-7 h-7 rounded-lg [body.light-theme_&]:rounded-full flex items-center justify-center text-xs shrink-0 transition-transform duration-200 ease-out ${
+                        className={`w-7 h-7 rounded-full flex items-center justify-center text-xs shrink-0 transition-transform duration-200 ease-out ${
                           !unlocked
                             ? 'text-slate-600'
                             : isActive
-                            ? 'text-cyan-300 [body.light-theme_&]:text-white group-hover:translate-x-0.5'
+                            ? 'text-white group-hover:translate-x-0.5'
                             : 'text-slate-400 group-hover:text-cyan-300 group-hover:translate-x-0.5 [body.light-theme_&]:text-slate-600 [body.light-theme_&]:group-hover:text-slate-900'
                         }`}
                       >

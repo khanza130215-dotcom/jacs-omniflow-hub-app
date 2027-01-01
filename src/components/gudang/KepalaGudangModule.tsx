@@ -1833,8 +1833,8 @@ export const KepalaGudangModule: React.FC<KepalaGudangModuleProps> = ({
                                 const comp = checkFleetDocumentCompliance(arm, state.employees);
                                 const volMax = getVehicleMaxVolumeM3(arm);
                                 return (
-                                  <option key={arm.id} value={arm.id}>
-                                    {comp.isLocked ? '⛔ TERKUNCI · ' : ''}
+                                  <option key={arm.id} value={arm.id} disabled={comp.isLocked}>
+                                    {comp.isLocked ? '⛔ NONAKTIF · ' : ''}
                                     {arm.plateNumber} · {arm.driverName} ({arm.currentLoadKoli ?? arm.currentLoad ?? 0}/{arm.capacityKoli || arm.capacityGalon} Koli • {volMax}m³)
                                     {comp.isLocked ? ` [${comp.lockReasons[0]}]` : ''}
                                   </option>

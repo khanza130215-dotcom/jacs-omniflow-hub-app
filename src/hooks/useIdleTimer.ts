@@ -45,6 +45,7 @@ const ACTIVITY_EVENTS = [
   'mousemove',
   'mousedown',
   'pointerdown',
+  'click',
   'keydown',
   'touchstart',
   'wheel',

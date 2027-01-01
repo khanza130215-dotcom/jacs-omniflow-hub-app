@@ -27,6 +27,7 @@ export type JournalSourceModule =
   | 'AR_PAYMENT'
   | 'PO_GRN'
   | 'PETTY_CASH'
+  | 'FLEET_COST'
   | 'CREDIT_NOTE';
 
 export interface JournalEntryLine {
@@ -38,6 +39,7 @@ export interface JournalEntryLine {
 }
 
 export type FinanceApprovalStatus =
+  | 'MENUNGGU_VERIFIKASI_FINANCE'
   | 'MENUNGGU_APPROVAL_MANAGER'
   | 'DISETUJUI_MANAGER'
   | 'DITOLAK_MANAGER';
@@ -85,6 +87,7 @@ export const JOURNAL_SOURCE_LABELS: Record<JournalSourceModule, string> = {
   AR_PAYMENT: 'AR / QRIS / Giro',
   PO_GRN: 'PO / GRN Gudang',
   PETTY_CASH: 'Kas Kecil',
+  FLEET_COST: 'Armada & BBM',
   CREDIT_NOTE: 'Retur / Credit Note',
 };
 
@@ -119,10 +122,11 @@ const DEFAULT_B2B_COA_SEED: Omit<CoaAccountItem, 'id'>[] = [
 
   // 6xxx - Beban OPEX
   { code: '6101', name: 'Beban Operasional & Kas Kecil', category: 'BEBAN_OPEX', normalBalance: 'DEBIT', openingBalance: 0, description: 'Biaya harian operasional gudang & kantor', isSystem: true },
-  { code: '6102', name: 'Beban BBM & Distribusi Armada', category: 'BEBAN_OPEX', normalBalance: 'DEBIT', openingBalance: 0, description: 'Biaya bahan bakar, tol, dan uang jalan armada', isSystem: true },
+  { code: '6102', name: 'Beban BBM & Distribusi', category: 'BEBAN_OPEX', normalBalance: 'DEBIT', openingBalance: 0, description: 'BBM, tol, parkir, dan uang jalan per plat & sales (terpisah dari komisi sales)', isSystem: true },
   { code: '6103', name: 'Beban Gaji & Komisi Penjualan', category: 'BEBAN_OPEX', normalBalance: 'DEBIT', openingBalance: 0, description: 'Gaji staf, tunjangan, dan insentif armada/sales', isSystem: true },
-  { code: '6104', name: 'Beban Pemeliharaan Gudang & Aset', category: 'BEBAN_OPEX', normalBalance: 'DEBIT', openingBalance: 0, description: 'Servis kendaraan, perbaikan ringan & fasilitas', isSystem: true },
+  { code: '6104', name: 'Beban Pemeliharaan Gudang & Aset', category: 'BEBAN_OPEX', normalBalance: 'DEBIT', openingBalance: 0, description: 'Perbaikan ringan gudang, fasilitas & aset non-armada', isSystem: true },
   { code: '6105', name: 'Beban Administrasi & Bank / MDR', category: 'BEBAN_OPEX', normalBalance: 'DEBIT', openingBalance: 0, description: 'Biaya administrasi bank dan potongan MDR QRIS', isSystem: true },
+  { code: '6106', name: 'Beban Pajak & Perawatan Armada', category: 'BEBAN_OPEX', normalBalance: 'DEBIT', openingBalance: 0, description: 'Ganti oli, servis berkala, pajak/STNK/KIR, dan perbaikan darurat armada', isSystem: true },
 ];
 
 export const createDefaultB2bCoa = (): CoaAccountItem[] =>
@@ -146,10 +150,21 @@ export const resolveAccountName = (
 
 export const mapPettyCashCategoryToExpenseAccount = (category: string): string => {
   const lower = (category || '').toLowerCase();
-  if (lower.includes('bbm') || lower.includes('makan') || lower.includes('jalan')) {
+  if (lower.includes('bbm') || lower.includes('makan') || lower.includes('jalan') || lower.includes('tol')) {
     return '6102';
   }
-  if (lower.includes('servis') || lower.includes('ban') || lower.includes('maintenance') || lower.includes('filter')) {
+  if (
+    lower.includes('ban') ||
+    lower.includes('servis') ||
+    lower.includes('oli') ||
+    lower.includes('stnk') ||
+    lower.includes('pajak') ||
+    lower.includes('kir') ||
+    lower.includes('armada')
+  ) {
+    return '6106';
+  }
+  if (lower.includes('maintenance') || lower.includes('filter') || lower.includes('kantor') || lower.includes('gudang')) {
     return '6104';
   }
   return '6101';

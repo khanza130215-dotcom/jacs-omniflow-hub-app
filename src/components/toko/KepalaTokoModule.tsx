@@ -123,7 +123,7 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
   const customers = state.customers;
 
   const activeDriverOptions = useMemo(
-    () => getActiveHrdArmadaOptions(state.employees, armadaList),
+    () => getActiveHrdArmadaOptions(state.employees, armadaList, true),
     [state.employees, armadaList]
   );
 
@@ -133,8 +133,9 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
   const [customerAddress, setCustomerAddress] = useState<string>(customers[0]?.address || '');
   const [customerPhone, setCustomerPhone] = useState<string>(customers[0]?.phone || '');
   const [paymentMode, setPaymentMode] = useState<'Tunai' | 'Tempo / Hutang' | 'Transfer'>('Tempo / Hutang');
+  const firstAvailableDriverOption = activeDriverOptions.find((o) => !o.isDisabled);
   const [selectedArmadaId, setSelectedArmadaId] = useState<string>(
-    activeDriverOptions[0]?.armadaId || activeDriverOptions[0]?.id || ''
+    firstAvailableDriverOption?.armadaId || firstAvailableDriverOption?.id || ''
   );
   const [orderNotes, setOrderNotes] = useState<string>('');
 
@@ -647,9 +648,11 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
       }
     }
 
+    const availableDriverOptions = activeDriverOptions.filter((a) => !a.isDisabled);
     const selectedOpt =
-      activeDriverOptions.find((a) => a.id === selectedArmadaId || a.armadaId === selectedArmadaId) ||
-      activeDriverOptions[0];
+      availableDriverOptions.find(
+        (a) => a.id === selectedArmadaId || a.armadaId === selectedArmadaId
+      ) || availableDriverOptions[0];
     const assignedDriverName = selectedOpt ? selectedOpt.driverName : 'Pak Bambang Sukoco';
     const customerDisplayName =
       matchedDistOutletForPo && selectedDistOutletIdForPo
@@ -1281,15 +1284,29 @@ export const KepalaTokoModule: React.FC<KepalaTokoModuleProps> = ({
                   </label>
                   <select
                     value={selectedArmadaId}
-                    onChange={(e) => setSelectedArmadaId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const picked = activeDriverOptions.find(
+                        (opt) => (opt.armadaId || opt.id) === nextId
+                      );
+                      if (picked?.isDisabled) return;
+                      setSelectedArmadaId(nextId);
+                    }}
                     className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
                   >
                     {activeDriverOptions.length === 0 ? (
                       <option value="">Tidak ada supir aktif Hadir di HRD</option>
                     ) : (
                       activeDriverOptions.map((opt) => (
-                        <option key={opt.id} value={opt.armadaId || opt.id}>
-                          {opt.label} [Hadir]
+                        <option
+                          key={opt.id}
+                          value={opt.armadaId || opt.id}
+                          disabled={Boolean(opt.isDisabled)}
+                        >
+                          {opt.label}{' '}
+                          {opt.isDisabled
+                            ? `[Nonaktif · ${opt.disabledReason || 'Servis / Bengkel'}]`
+                            : '[Hadir]'}
                         </option>
                       ))
                     )}

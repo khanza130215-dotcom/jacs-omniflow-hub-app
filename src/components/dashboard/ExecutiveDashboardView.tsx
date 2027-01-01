@@ -39,6 +39,105 @@ export interface ExecutiveDashboardViewProps {
   onOpenSettlement?: () => void;
 }
 
+type AccentTone = 'amber' | 'cyan' | 'rose' | 'emerald' | 'violet';
+
+const CONCENTRIC_TONE_STYLES: Record<
+  AccentTone,
+  { outer: string; inner: string; icon: string }
+> = {
+  amber: {
+    outer: 'bg-amber-500/12 border-amber-400/25 dark:bg-amber-500/15 dark:border-amber-400/30',
+    inner: 'bg-amber-100 border-amber-300 dark:bg-amber-500/25 dark:border-amber-400/60',
+    icon: 'text-amber-700 dark:text-amber-300',
+  },
+  cyan: {
+    outer: 'bg-sky-500/12 border-sky-400/25 dark:bg-cyan-500/15 dark:border-cyan-400/30',
+    inner: 'bg-sky-100 border-sky-300 dark:bg-cyan-500/25 dark:border-cyan-400/60',
+    icon: 'text-sky-700 dark:text-cyan-300',
+  },
+  rose: {
+    outer: 'bg-rose-500/12 border-rose-400/25 dark:bg-rose-500/15 dark:border-rose-400/30',
+    inner: 'bg-rose-100 border-rose-300 dark:bg-rose-500/25 dark:border-rose-400/60',
+    icon: 'text-rose-700 dark:text-rose-300',
+  },
+  emerald: {
+    outer: 'bg-emerald-500/12 border-emerald-400/25 dark:bg-emerald-500/15 dark:border-emerald-400/30',
+    inner: 'bg-emerald-100 border-emerald-300 dark:bg-emerald-500/25 dark:border-emerald-400/60',
+    icon: 'text-emerald-700 dark:text-emerald-300',
+  },
+  violet: {
+    outer: 'bg-violet-500/12 border-violet-400/25 dark:bg-violet-500/15 dark:border-violet-400/30',
+    inner: 'bg-violet-100 border-violet-300 dark:bg-violet-500/25 dark:border-violet-400/60',
+    icon: 'text-violet-700 dark:text-violet-300',
+  },
+};
+
+const SEGMENT_FILL_STYLES: Record<AccentTone, string> = {
+  amber: 'bg-gradient-to-b from-amber-300 to-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.45)]',
+  cyan: 'bg-gradient-to-b from-cyan-300 to-sky-500 shadow-[0_0_6px_rgba(6,182,212,0.45)]',
+  rose: 'bg-gradient-to-b from-rose-300 to-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.45)]',
+  emerald: 'bg-gradient-to-b from-emerald-300 to-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.45)]',
+  violet: 'bg-gradient-to-b from-violet-300 to-purple-500 shadow-[0_0_6px_rgba(139,92,246,0.45)]',
+};
+
+const ConcentricIconRing: React.FC<{
+  tone: AccentTone;
+  children: React.ReactNode;
+}> = ({ tone, children }) => {
+  const styles = CONCENTRIC_TONE_STYLES[tone];
+  return (
+    <div
+      className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 ${styles.outer}`}
+    >
+      <div
+        className={`w-7 h-7 rounded-full border flex items-center justify-center ${styles.inner} ${styles.icon}`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
+const SegmentedProgressBar: React.FC<{
+  valuePct: number;
+  tone: AccentTone;
+  secondaryPct?: number;
+  secondaryTone?: AccentTone;
+}> = ({ valuePct, tone, secondaryPct = 0, secondaryTone = 'amber' }) => {
+  const totalBlocks = 20;
+  const clampedPrimary = Math.max(0, Math.min(100, valuePct));
+  const clampedSecondary = Math.max(0, Math.min(100 - clampedPrimary, secondaryPct));
+  const primaryBlocks =
+    clampedPrimary > 0 ? Math.max(1, Math.round((clampedPrimary / 100) * totalBlocks)) : 0;
+  const secondaryBlocks =
+    clampedSecondary > 0
+      ? Math.min(
+          totalBlocks - primaryBlocks,
+          Math.max(1, Math.round((clampedSecondary / 100) * totalBlocks))
+        )
+      : 0;
+
+  return (
+    <div className="flex items-center gap-[3px] w-full" aria-hidden="true">
+      {Array.from({ length: totalBlocks }).map((_, idx) => {
+        let blockClass =
+          'bg-slate-200/90 dark:bg-[#1e293b]/90 border border-slate-300/60 dark:border-slate-700/50';
+        if (idx < primaryBlocks) {
+          blockClass = SEGMENT_FILL_STYLES[tone];
+        } else if (idx < primaryBlocks + secondaryBlocks) {
+          blockClass = SEGMENT_FILL_STYLES[secondaryTone];
+        }
+        return (
+          <span
+            key={idx}
+            className={`flex-1 h-2.5 rounded-[3px] transition-all duration-300 ${blockClass}`}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
 export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
   orders: propOrders,
   gallonCirculation: propGallonCirculation,
@@ -406,27 +505,102 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
     activeReceivables.length,
   ]);
 
+  const activeSoCount = Math.max(0, totalStoreOrders - deliveredStoreOrders);
+
   return (
     <div className="w-full space-y-3 pb-6 animate-fadeIn text-slate-900 dark:text-slate-100">
-      {/* Header Title Section (Compact) */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 px-0.5">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="w-2 h-5 rounded-full bg-gradient-to-b from-amber-400 via-cyan-400 to-purple-500 shadow-xs dark:shadow-[0_0_12px_rgba(6,182,212,0.6)]" />
-            <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-wide leading-tight">
-              {companyName}
-            </h1>
+      {/* ===================================================================== */}
+      {/* 0. HERO BANNER (.hero-pillow) + 3 KARTU STATISTIK PUTIH (DATA RIIL)   */}
+      {/* ===================================================================== */}
+      <section
+        id="dashboard-hero-banner"
+        className="hero-pillow px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5"
+      >
+        {/* Kiri: Identitas PT & OmniFlow Hub */}
+        <div className="relative z-10 min-w-0 flex-1">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/18 border border-white/30 backdrop-blur-sm mb-2">
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-80" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+            </span>
+            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-white force-text-white">
+              Live Monitoring Hub
+            </span>
           </div>
-          <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 pl-4">
-            Ringkasan operasional &amp; performa distribusi real-time.
+
+          <h1 className="text-base sm:text-lg lg:text-xl font-black tracking-tight leading-snug text-white force-text-white">
+            {companyName} <span className="opacity-75 font-semibold">•</span>{' '}
+            <span className="text-[#cffafe]">OmniFlow Hub</span>
+          </h1>
+          <p className="text-[11px] sm:text-xs text-white/90 force-text-white mt-0.5 max-w-xl leading-relaxed opacity-90">
+            Ringkasan operasional &amp; performa distribusi real-time terhubung lintas divisi.
           </p>
         </div>
-      </div>
+
+        {/* Kanan: 3 Kartu Statistik Putih (SO Aktif, Supir On-Duty, Rasio Lunas/Terkirim) */}
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-2.5 shrink-0 lg:w-auto lg:min-w-[490px] xl:min-w-[540px]">
+          {/* Kartu Putih 1: SO Aktif */}
+          <div className="rounded-2xl bg-white px-3.5 py-2.5 border border-white/80 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.38),inset_0_1px_0_rgba(255,255,255,1)] flex items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
+                SO Aktif
+              </p>
+              <p className="text-lg font-black text-slate-900 font-mono leading-tight tabular-nums mt-0.5">
+                {activeSoCount}
+              </p>
+              <p className="text-[10px] font-medium text-slate-500 truncate mt-0.5">
+                {inRouteStoreOrders} Kirim • {queuedPoOrders} Antre
+              </p>
+            </div>
+            <div className="w-9 h-9 rounded-full bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+              <ShoppingBag className="w-4 h-4" />
+            </div>
+          </div>
+
+          {/* Kartu Putih 2: Supir On-Duty */}
+          <div className="rounded-2xl bg-white px-3.5 py-2.5 border border-white/80 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.38),inset_0_1px_0_rgba(255,255,255,1)] flex items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
+                Supir On-Duty
+              </p>
+              <p className="text-lg font-black text-slate-900 font-mono leading-tight tabular-nums mt-0.5">
+                {activeDriversCount}
+                <span className="text-xs font-bold text-slate-400">/{totalDriversCount}</span>
+              </p>
+              <p className="text-[10px] font-medium text-slate-500 truncate mt-0.5">
+                {activeDutyCount}/{totalEmployees} Staf Hadir
+              </p>
+            </div>
+            <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
+            </div>
+          </div>
+
+          {/* Kartu Putih 3: Rasio Lunas / Terkirim */}
+          <div className="rounded-2xl bg-white px-3.5 py-2.5 border border-white/80 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.38),inset_0_1px_0_rgba(255,255,255,1)] flex items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
+                Lunas / Terkirim
+              </p>
+              <p className="text-lg font-black text-slate-900 font-mono leading-tight tabular-nums mt-0.5">
+                {lunasRatio}%
+                <span className="text-xs font-bold text-slate-400"> / {orderFulfillmentPct}%</span>
+              </p>
+              <p className="text-[10px] font-medium text-slate-500 truncate mt-0.5">
+                {settledKasirTxs.length} Lunas • {deliveredStoreOrders} Kirim
+              </p>
+            </div>
+            <div className="w-9 h-9 rounded-full bg-violet-50 border border-violet-200 text-violet-600 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* ===================================================================== */}
       {/* 1. BAR STATUS GABUNGAN RINGKAS (MAKS 36PX, SCROLL HORIZONTAL DI MOBILE) */}
       {/* ===================================================================== */}
-      <div className="w-full h-9 max-h-9 rounded-full bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 shadow-sm backdrop-blur-xl px-1.5 flex items-center flex-nowrap gap-2 overflow-x-auto no-scrollbar">
+      <div className="w-full h-9 max-h-9 shrink-0 rounded-full bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 shadow-sm backdrop-blur-xl px-1.5 flex items-center flex-nowrap gap-2 overflow-x-auto no-scrollbar">
         {/* Static Left Indicator: LIVE HUB RADAR */}
         <div className="flex items-center gap-1.5 shrink-0 h-6 px-2.5 rounded-full bg-slate-900 text-white border border-slate-900 shadow-xs light-pill-slate dark:bg-cyan-950/80 dark:border-cyan-500/70 whitespace-nowrap">
           <span className="relative flex h-1.5 w-1.5 shrink-0">
@@ -471,96 +645,86 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
       </div>
 
       {/* ===================================================================== */}
-      {/* 2. 5 BAR METRIK MODERN DENGAN EFEK HOVER GLOW & COUNT-UP TRANSITION */}
+      {/* 2. 5 KARTU KPI (CONCENTRIC ICON RING + 20-BLOCK SEGMENTED BAR)        */}
       {/* ===================================================================== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
         {/* ----------------------------------------------------------------- */}
-        {/* BAR 1: MANAGER (GLOW NEON EMAS / AMBER #f59e0b) */}
+        {/* BAR 1: MANAGER                                                    */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-emerald-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(16, 185, 129, 0.12) 0%, transparent 60%)',
-          }}
+          className="card-lift relative rounded-2xl bg-white/95 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 border-t-4 border-t-amber-500 p-3.5 flex flex-col justify-between cursor-pointer active:scale-[0.99]"
         >
-          {/* Top Label & Icon */}
           <div>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-800 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-2 py-0.5 rounded border border-amber-300 dark:border-amber-500/30">
-                [MANAGER]
+            <div className="flex items-start justify-between gap-2 mb-2.5">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/12 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-500/30">
+                MANAGER
               </span>
-              <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/50 text-amber-800 dark:text-amber-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(245,158,11,0.5)]">
-                <TrendingUp className="w-4 h-4" />
-              </div>
+              <ConcentricIconRing tone="amber">
+                <TrendingUp className="w-3.5 h-3.5" />
+              </ConcentricIconRing>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Total Omzet Penjualan B2B</h3>
-            <div className="mt-1 flex items-baseline gap-1 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(245,158,11,0.6)]">
+            <h3 className="text-[11.5px] font-bold text-slate-600 dark:text-slate-300">
+              Total Omzet Penjualan B2B
+            </h3>
+            <div className="mt-1 flex items-baseline gap-1">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">
                 Rp {totalOmzetKasir.toLocaleString('id-ID')}
               </span>
             </div>
 
-            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-medium mt-1 flex items-center gap-1 truncate">
               <span>Target Margin:</span>
               <span className="font-bold font-mono text-slate-800 dark:text-amber-200">
-                {currentMarginPct}% ({totalOmzetKasir === 0 ? '0.0%' : `${currentMarginPct >= targetMarginPct ? '+' : ''}${(currentMarginPct - targetMarginPct).toFixed(1)}%`})
+                {currentMarginPct}% (
+                {totalOmzetKasir === 0
+                  ? '0.0%'
+                  : `${currentMarginPct >= targetMarginPct ? '+' : ''}${(
+                      currentMarginPct - targetMarginPct
+                    ).toFixed(1)}%`}
+                )
               </span>
             </p>
           </div>
 
-          {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
-              <span>Capaian Margin</span>
+          <div className="mt-3.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 mb-1.5">
+              <span>Capaian Target</span>
               <span className="text-amber-700 dark:text-amber-400 font-bold">{omzetProgressPct}%</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-amber-950">
-              {omzetProgressPct === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-amber-950 dark:via-amber-700/50 dark:to-amber-950 animate-pulse" />
-              ) : (
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-300 shadow-[0_0_12px_#f59e0b] transition-all duration-700"
-                  style={{ width: `${omzetProgressPct}%` }}
-                />
-              )}
-            </div>
+            <SegmentedProgressBar valuePct={omzetProgressPct} tone="amber" />
           </div>
         </div>
 
         {/* ----------------------------------------------------------------- */}
-        {/* BAR 2: KEPALA TOKO (GLOW NEON CYAN / BIRU MUDA #06b6d4) */}
+        {/* BAR 2: SALES ORDER                                                */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-blue-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(59, 130, 246, 0.12) 0%, transparent 60%)',
-          }}
+          className="card-lift relative rounded-2xl bg-white/95 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 border-t-4 border-t-sky-500 dark:border-t-cyan-400 p-3.5 flex flex-col justify-between cursor-pointer active:scale-[0.99]"
         >
-          {/* Top Label & Icon */}
           <div>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-blue-800 dark:text-cyan-400 bg-blue-50 dark:bg-cyan-500/10 px-2 py-0.5 rounded border border-blue-300 dark:border-cyan-500/30">
-                [SALES ORDER]
+            <div className="flex items-start justify-between gap-2 mb-2.5">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-sky-800 dark:text-cyan-300 bg-sky-50 dark:bg-cyan-500/12 px-2 py-0.5 rounded-full border border-sky-200 dark:border-cyan-500/30">
+                SALES ORDER
               </span>
-              <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-cyan-500/20 border border-blue-300 dark:border-cyan-500/50 text-blue-800 dark:text-cyan-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(6,182,212,0.5)]">
-                <ShoppingBag className="w-4 h-4" />
-              </div>
+              <ConcentricIconRing tone="cyan">
+                <ShoppingBag className="w-3.5 h-3.5" />
+              </ConcentricIconRing>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Sales Order (SO) Masuk</h3>
-            <div className="mt-1 flex items-baseline gap-1.5 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(6,182,212,0.6)]">
+            <h3 className="text-[11.5px] font-bold text-slate-600 dark:text-slate-300">
+              Sales Order (SO) Masuk
+            </h3>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">
                 {totalStoreOrders} Order
               </span>
-              <span className="text-[11px] text-slate-600 dark:text-cyan-300 font-mono font-bold">
+              <span className="text-[10.5px] text-sky-700 dark:text-cyan-300 font-mono font-bold">
                 ({deliveredStoreOrders} Selesai)
               </span>
             </div>
 
-            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-medium mt-1 flex items-center gap-1 truncate">
               <span>Status Rute:</span>
               <span className="font-bold text-slate-800 dark:text-cyan-200">
                 {inRouteStoreOrders} Kirim{queuedPoOrders > 0 ? ` • ${queuedPoOrders} Antre SJ` : ''}
@@ -568,57 +732,44 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
             </p>
           </div>
 
-          {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
+          <div className="mt-3.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 mb-1.5">
               <span>Fulfillment Rate</span>
-              <span className="text-blue-700 dark:text-cyan-400 font-bold">{orderFulfillmentPct}%</span>
+              <span className="text-sky-700 dark:text-cyan-400 font-bold">{orderFulfillmentPct}%</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-cyan-950">
-              {orderFulfillmentPct === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-cyan-950 dark:via-cyan-700/50 dark:to-cyan-950 animate-pulse" />
-              ) : (
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-teal-500 via-cyan-400 to-sky-300 shadow-[0_0_12px_#06b6d4] transition-all duration-700"
-                  style={{ width: `${orderFulfillmentPct}%` }}
-                />
-              )}
-            </div>
+            <SegmentedProgressBar valuePct={orderFulfillmentPct} tone="cyan" />
           </div>
         </div>
 
         {/* ----------------------------------------------------------------- */}
-        {/* BAR 3: HRD (GLOW NEON ROSE / PINK #f43f5e) */}
+        {/* BAR 3: HRD                                                        */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-indigo-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(99, 102, 241, 0.12) 0%, transparent 60%)',
-          }}
+          className="card-lift relative rounded-2xl bg-white/95 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 border-t-4 border-t-rose-500 p-3.5 flex flex-col justify-between cursor-pointer active:scale-[0.99]"
         >
-          {/* Top Label & Icon */}
           <div>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-rose-800 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 px-2 py-0.5 rounded border border-rose-300 dark:border-rose-500/30">
-                [HRD]
+            <div className="flex items-start justify-between gap-2 mb-2.5">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/12 px-2 py-0.5 rounded-full border border-rose-200 dark:border-rose-500/30">
+                HRD
               </span>
-              <div className="w-8 h-8 rounded-xl bg-rose-100 dark:bg-rose-500/20 border border-rose-300 dark:border-rose-500/50 text-rose-800 dark:text-rose-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(244,63,94,0.5)]">
-                <Users className="w-4 h-4" />
-              </div>
+              <ConcentricIconRing tone="rose">
+                <Users className="w-3.5 h-3.5" />
+              </ConcentricIconRing>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Supir &amp; Karyawan On-Duty</h3>
-            <div className="mt-1 flex items-baseline gap-1.5 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(244,63,94,0.6)]">
+            <h3 className="text-[11.5px] font-bold text-slate-600 dark:text-slate-300">
+              Supir &amp; Karyawan On-Duty
+            </h3>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">
                 {activeDriversCount} Supir
               </span>
-              <span className="text-[11px] text-slate-600 dark:text-rose-300 font-mono font-bold">
-                ({activeDutyCount}/{totalEmployees} Staf Hadir)
+              <span className="text-[10.5px] text-rose-700 dark:text-rose-300 font-mono font-bold">
+                ({activeDutyCount}/{totalEmployees} Hadir)
               </span>
             </div>
 
-            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-medium mt-1 flex items-center gap-1 truncate">
               <span>Komisi Ritase:</span>
               <span className="font-bold font-mono text-slate-800 dark:text-rose-200">
                 Rp {totalRitaseCommission.toLocaleString('id-ID')} ({totalRitaseTrips} Rit)
@@ -626,142 +777,107 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
             </p>
           </div>
 
-          {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
+          <div className="mt-3.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 mb-1.5">
               <span>Kehadiran Shift</span>
               <span className="text-rose-700 dark:text-rose-400 font-bold">{dutyRatioPct}%</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-rose-950">
-              {dutyRatioPct === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-rose-950 dark:via-rose-700/50 dark:to-rose-950 animate-pulse" />
-              ) : (
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-pink-300 shadow-[0_0_12px_#f43f5e] transition-all duration-700"
-                  style={{ width: `${dutyRatioPct}%` }}
-                />
-              )}
-            </div>
+            <SegmentedProgressBar valuePct={dutyRatioPct} tone="rose" />
           </div>
         </div>
 
         {/* ----------------------------------------------------------------- */}
-        {/* BAR 4: KEPALA GUDANG (GLOW NEON HIJAU EMERALD #10b981) */}
+        {/* BAR 4: KEPALA GUDANG                                              */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-amber-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.12) 0%, transparent 60%)',
-          }}
+          className="card-lift relative rounded-2xl bg-white/95 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 border-t-4 border-t-emerald-500 p-3.5 flex flex-col justify-between cursor-pointer active:scale-[0.99]"
         >
-          {/* Top Label & Icon */}
           <div>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-500/30">
-                [KEPALA GUDANG]
+            <div className="flex items-start justify-between gap-2 mb-2.5">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/12 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-500/30">
+                GUDANG
               </span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-300 dark:border-emerald-500/50 text-emerald-800 dark:text-emerald-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(16,185,129,0.5)]">
-                <Warehouse className="w-4 h-4" />
-              </div>
+              <ConcentricIconRing tone="emerald">
+                <Warehouse className="w-3.5 h-3.5" />
+              </ConcentricIconRing>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Utilisasi Kapasitas Gudang</h3>
-            <div className="mt-1 flex items-baseline gap-1.5 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(16,185,129,0.6)]">
+            <h3 className="text-[11.5px] font-bold text-slate-600 dark:text-slate-300">
+              Utilisasi Kapasitas Gudang
+            </h3>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">
                 {warehouseUtilPct}%
               </span>
-              <span className="text-[11px] text-slate-600 dark:text-emerald-300 font-mono font-bold">
+              <span className="text-[10.5px] text-emerald-700 dark:text-emerald-300 font-mono font-bold truncate">
                 ({totalPhysicalUnits.toLocaleString('id-ID')} / {warehouseMaxCapacity})
               </span>
             </div>
 
-            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-medium mt-1 flex items-center gap-1 truncate">
               <span>Muatan Armada:</span>
-              <span className="font-bold text-slate-800 dark:text-emerald-200">{totalKoliLoaded} Koli ({fleetLoadCapPct}%)</span>
+              <span className="font-bold text-slate-800 dark:text-emerald-200">
+                {totalKoliLoaded} Koli ({fleetLoadCapPct}%)
+              </span>
             </p>
           </div>
 
-          {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
+          <div className="mt-3.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 mb-1.5">
               <span>Kapasitas Buffer Hub</span>
               <span className="text-emerald-700 dark:text-emerald-400 font-bold">{warehouseUtilPct}%</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-emerald-950">
-              {warehouseUtilPct === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-emerald-950 dark:via-emerald-700/50 dark:to-emerald-950 animate-pulse" />
-              ) : (
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-600 via-emerald-400 to-green-300 shadow-[0_0_12px_#10b981] transition-all duration-700"
-                  style={{ width: `${warehouseUtilPct}%` }}
-                />
-              )}
-            </div>
+            <SegmentedProgressBar valuePct={warehouseUtilPct} tone="emerald" />
           </div>
         </div>
 
         {/* ----------------------------------------------------------------- */}
-        {/* BAR 5: KASIR (GLOW NEON UNGU / VIOLET #8b5cf6) */}
+        {/* BAR 5: AR & PENAGIHAN                                             */}
         {/* ----------------------------------------------------------------- */}
         <div
-          className="relative rounded-2xl bg-white/95 dark:bg-slate-900/80 backdrop-blur-xl border-2 border-cyan-500 p-3.5 shadow-sm dark:shadow-md flex flex-col justify-between cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 100% 0%, rgba(6, 182, 212, 0.12) 0%, transparent 60%)',
-          }}
+          className="card-lift relative rounded-2xl bg-white/95 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 border-t-4 border-t-violet-500 p-3.5 flex flex-col justify-between cursor-pointer active:scale-[0.99]"
         >
-          {/* Top Label & Icon */}
           <div>
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-purple-800 dark:text-purple-400 bg-purple-50 dark:bg-purple-500/10 px-2 py-0.5 rounded border border-purple-300 dark:border-purple-500/30">
-                [AR &amp; PENAGIHAN]
+            <div className="flex items-start justify-between gap-2 mb-2.5">
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-violet-800 dark:text-violet-300 bg-violet-50 dark:bg-violet-500/12 px-2 py-0.5 rounded-full border border-violet-200 dark:border-violet-500/30">
+                AR &amp; PENAGIHAN
               </span>
-              <div className="w-8 h-8 rounded-xl bg-purple-100 dark:bg-purple-500/20 border border-purple-300 dark:border-purple-500/50 text-purple-800 dark:text-purple-400 flex items-center justify-center dark:shadow-[0_0_10px_rgba(139,92,246,0.5)]">
-                <Receipt className="w-4 h-4" />
-              </div>
+              <ConcentricIconRing tone="violet">
+                <Receipt className="w-3.5 h-3.5" />
+              </ConcentricIconRing>
             </div>
 
-            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300">Total Faktur Penjualan</h3>
-            <div className="mt-1 flex items-baseline gap-1.5 transition-all duration-500">
-              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums dark:drop-shadow-[0_0_8px_rgba(139,92,246,0.6)]">
+            <h3 className="text-[11.5px] font-bold text-slate-600 dark:text-slate-300">
+              Total Faktur Penjualan
+            </h3>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">
                 {totalKasirFakturCount} Faktur
               </span>
-              <span className="text-[11px] text-slate-600 dark:text-purple-300 font-mono font-bold">
+              <span className="text-[10.5px] text-violet-700 dark:text-violet-300 font-mono font-bold">
                 ({settledKasirTxs.length} Lunas)
               </span>
             </div>
 
-            <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium mt-1 flex items-center gap-1">
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-medium mt-1 flex items-center gap-1 truncate">
               <span>Rasio Bayar:</span>
-              <span className="font-bold text-slate-800 dark:text-purple-200">
+              <span className="font-bold text-slate-800 dark:text-violet-200">
                 Lunas {lunasRatio}% vs Tempo {tempoRatio}%
               </span>
             </p>
           </div>
 
-          {/* Progress Bar with Shimmer Effect when 0% */}
-          <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">
+          <div className="mt-3.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 mb-1.5">
               <span>Rasio Lunas : Tempo</span>
-              <span className="text-purple-700 dark:text-purple-400 font-bold">{lunasRatio}% Lunas</span>
+              <span className="text-violet-700 dark:text-violet-400 font-bold">{lunasRatio}% Lunas</span>
             </div>
-            <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative border border-slate-200 dark:border-purple-950 flex">
-              {totalOmzetKasir === 0 ? (
-                <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-300/70 to-slate-200 dark:from-purple-950 dark:via-purple-700/50 dark:to-purple-950 animate-pulse w-full" />
-              ) : (
-                <>
-                  <div
-                    className="h-full bg-gradient-to-r from-violet-600 via-purple-500 to-fuchsia-400 shadow-[0_0_12px_#8b5cf6] transition-all duration-700"
-                    style={{ width: `${lunasRatio}%` }}
-                  />
-                  <div
-                    className="h-full bg-amber-500/70 transition-all duration-700"
-                    style={{ width: `${tempoRatio}%` }}
-                  />
-                </>
-              )}
-            </div>
+            <SegmentedProgressBar
+              valuePct={totalOmzetKasir === 0 ? 0 : lunasRatio}
+              tone="violet"
+              secondaryPct={totalOmzetKasir === 0 ? 0 : tempoRatio}
+              secondaryTone="amber"
+            />
           </div>
         </div>
       </div>

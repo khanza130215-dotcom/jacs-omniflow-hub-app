@@ -8,6 +8,7 @@ import {
 import { DistOutletProfile } from './distOutletStore';
 import { distIndexedDB } from './omniFlowRepository';
 import { namesMatchDriver } from '../utils/hrdDrivers';
+import { isFleetPlateInService } from './financeApprovalStore';
 
 export const DIST_FLEET_MANIFESTS_UPDATED_EVENT =
   'omniflow:dist_fleet_manifests_updated';
@@ -320,6 +321,9 @@ export const checkFleetDocumentCompliance = (
   );
 
   const lockReasons: string[] = [];
+  if (armada.status === 'Servis' || isFleetPlateInService(armada.plateNumber)) {
+    lockReasons.push('Servis / Bengkel');
+  }
   if (stnk.status === 'EXPIRED') lockReasons.push(stnk.label);
   if (kir.status === 'EXPIRED') lockReasons.push(kir.label);
   if (sim.status === 'EXPIRED') lockReasons.push(sim.label);

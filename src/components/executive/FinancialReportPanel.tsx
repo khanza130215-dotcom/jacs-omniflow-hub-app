@@ -30,6 +30,8 @@ export interface FinancialReportData {
   grossMarginPct: number;
   // Beban Operasional (OPEX)
   salesCommissionCost: number;
+  fleetTaxMaintenanceCost?: number;
+  fleetFuelDistributionCost?: number;
   pettyCashBreakdown: {
     fuelCost: number;
     driverMealCost: number;
@@ -128,6 +130,8 @@ Tanggal Cetak: ${new Date().toLocaleDateString('id-ID', { dateStyle: 'full' })}
 - (=) LABA KOTOR: ${fmtRp(reportData.grossProfit)} (${reportData.grossMarginPct.toFixed(1)}%)
 - (-) Beban Operasional (OPEX): ${fmtParen(reportData.totalOpex)}
   * Komisi & Gaji Penjualan: ${fmtRp(reportData.salesCommissionCost)}
+  * Beban Pajak & Perawatan Armada: ${fmtRp(reportData.fleetTaxMaintenanceCost ?? 0)}
+  * Beban BBM & Distribusi: ${fmtRp(reportData.fleetFuelDistributionCost ?? 0)}
   * Kas Kecil Operasional: ${fmtRp(reportData.pettyCashBreakdown.totalPettyCash)}
   * Utilitas & Overhead Gudang: ${fmtRp(reportData.overheadCost)}
 - (=) LABA BERSIH: ${fmtRp(reportData.netProfit)} (${reportData.netMarginPct.toFixed(1)}%)
@@ -291,6 +295,18 @@ Finance & Akuntansi • OmniFlow Hub B2B`;
                 <div className="flex justify-between gap-2">
                   <span>• Beban Gaji &amp; Komisi Penjualan:</span>
                   <span>{fmtParen(reportData.salesCommissionCost)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>• Beban Pajak &amp; Perawatan Armada (6106):</span>
+                  <span className="text-indigo-300 [body.light-theme_&]:text-indigo-700">
+                    {fmtParen(reportData.fleetTaxMaintenanceCost ?? 0)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>• Beban BBM &amp; Distribusi (6102):</span>
+                  <span className="text-cyan-300 [body.light-theme_&]:text-cyan-700">
+                    {fmtParen(reportData.fleetFuelDistributionCost ?? 0)}
+                  </span>
                 </div>
                 <div className="flex justify-between font-semibold text-slate-300 [body.light-theme_&]:text-slate-800 gap-2">
                   <span>• Kas Kecil Operasional Gudang:</span>

@@ -109,6 +109,15 @@ export default function App() {
     setScreensaverTimeoutOption(nextOption);
     saveScreensaverTimeoutOption(nextOption);
   };
+  useEffect(() => {
+    const syncScreensaverPreference = (e: StorageEvent) => {
+      if (e.key === null || e.key === 'jacs_screensaver_timeout') {
+        setScreensaverTimeoutOption(readScreensaverTimeoutOption());
+      }
+    };
+    window.addEventListener('storage', syncScreensaverPreference);
+    return () => window.removeEventListener('storage', syncScreensaverPreference);
+  }, []);
   const [authSession, setAuthSession] = useState<AuthenticatedSession | null>(null);
   const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'accounts-pin'>('general');
   const [currentRole, setCurrentRoleState] = useState<UserRole>(() => getCurrentRole());
@@ -1350,21 +1359,15 @@ export default function App() {
     setActiveMenu('dashboard');
   };
 
-  if (!authSession) {
-    return (
-      <LanguageProvider>
+  return (
+    <LanguageProvider>
+      {!authSession ? (
         <LoginView
           isDarkMode={isDarkMode}
           onToggleTheme={toggleTheme}
           onLoginSuccess={handleLoginSuccess}
         />
-        {isIdle && <WarpTunnelScreensaver logoUrl={logoUrl} onDismiss={resetIdle} />}
-      </LanguageProvider>
-    );
-  }
-
-  return (
-    <LanguageProvider>
+      ) : (
       <div className="flex h-screen w-screen overflow-hidden bg-[#080e1a] text-slate-100 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:text-slate-900 font-['Plus_Jakarta_Sans',sans-serif]">
       {/* Toast Notification */}
       {toastMessage && (
@@ -1439,6 +1442,7 @@ export default function App() {
           onOpenRoleModal={() => isRootSession && setIsRoleModalOpen(true)}
           onExitToNormalMode={handleExitToNormalMode}
           products={products}
+          orders={orders}
         />
 
         {/* Dynamic Content Views - Zero Outer Scroll for ALL modules */}
@@ -2011,9 +2015,11 @@ export default function App() {
         }
         onShowToast={showToast}
       />
-
-      {isIdle && <WarpTunnelScreensaver logoUrl={logoUrl} onDismiss={resetIdle} />}
     </div>
+      )}
+
+      {/* Global Idle Screensaver — active across Login & every authenticated dashboard/modal */}
+      {isIdle && <WarpTunnelScreensaver logoUrl={logoUrl} onDismiss={resetIdle} />}
     </LanguageProvider>
   );
 }
