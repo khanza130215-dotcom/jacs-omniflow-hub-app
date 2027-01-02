@@ -787,6 +787,7 @@ export const SuperAdminModule: React.FC<SuperAdminModuleProps> = ({
                     className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-bold [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
                   >
                     <option value="MANAGER">Manager / Owner</option>
+                    <option value="KANVASER">Sales &amp; Kanvaser</option>
                     <option value="GUDANG">Kepala Gudang</option>
                     <option value="CASHIER">Admin Sales</option>
                     <option value="FINANCE">Finance &amp; AR</option>

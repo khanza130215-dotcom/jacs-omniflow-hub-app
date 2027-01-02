@@ -1945,6 +1945,94 @@ export async function handleAuthRoute(
     return true;
   }
 
+  // PATCH /api/auth/users/:userId (Edit Nama & Role)
+  const editMatch = pathname.match(/^\/api\/auth\/users\/([^/]+)$/);
+  if (editMatch && method === 'PATCH') {
+    const token = extractBearerToken(req);
+    const session = token ? await verifySessionToken(token) : null;
+    if (!session) {
+      sendJson(res, 401, { success: false, message: 'Autentikasi diperlukan.' });
+      return true;
+    }
+    if (!PRIVILEGED_ADMIN_ROLES.has(session.role)) {
+      sendJson(res, 403, { success: false, message: 'Hanya Manager/Owner yang dapat mengubah akun.' });
+      return true;
+    }
+
+    let targetUserId = '';
+    try {
+      targetUserId = decodeURIComponent(editMatch[1]).trim();
+    } catch {
+      sendJson(res, 400, { success: false, message: 'User ID tidak valid.' });
+      return true;
+    }
+
+    const existing = await findAuthUser(targetUserId);
+    if (!existing) {
+      sendJson(res, 404, { success: false, message: 'Akun tidak ditemukan.' });
+      return true;
+    }
+    if (existing.role === 'SUPER_ADMIN' || existing.role === 'DEVELOPER') {
+      sendJson(res, 403, {
+        success: false,
+        message: 'Akun Super Admin tidak dapat diubah melalui menu ini.',
+      });
+      return true;
+    }
+
+    const body = await readJsonBody(req);
+    const nextFullName =
+      typeof body.fullName === 'string' && body.fullName.trim()
+        ? body.fullName.trim().slice(0, 120)
+        : existing.fullName;
+    const nextRole =
+      typeof body.role === 'string' ? (body.role.trim().toUpperCase() as ServerUserRole) : existing.role;
+
+    if (!ALLOWED_SERVER_ROLES.has(nextRole)) {
+      sendJson(res, 400, { success: false, message: 'Role tidak valid.' });
+      return true;
+    }
+    if (nextRole === 'SUPER_ADMIN' || nextRole === 'DEVELOPER') {
+      sendJson(res, 403, {
+        success: false,
+        message: 'Perubahan role ke Super Admin tidak diizinkan.',
+      });
+      return true;
+    }
+    if (
+      targetUserId.toLowerCase() === session.userId.toLowerCase() &&
+      nextRole !== existing.role
+    ) {
+      sendJson(res, 400, {
+        success: false,
+        message: 'Tidak dapat mengubah role akun yang sedang digunakan.',
+      });
+      return true;
+    }
+
+    const updated: StoredAuthRecord = {
+      ...existing,
+      fullName: nextFullName,
+      role: nextRole,
+    };
+
+    await saveAuthUser(updated);
+    await appendPinMaintenanceLog(
+      'REVISE_PIN',
+      updated.userId,
+      session.userId,
+      `Profil akun "${updated.userId}" diperbarui (Nama: "${updated.fullName}", Role: ${existing.role} → ${updated.role}).`
+    );
+
+    const logs = await listPinLogs();
+    sendJson(res, 200, {
+      success: true,
+      user: sanitizePublicUser(updated),
+      logs,
+    });
+    return true;
+  }
+
   // PATCH /api/auth/users/:userId/pin
   const pinMatch = pathname.match(/^\/api\/auth\/users\/([^/]+)\/pin$/);
   if (pinMatch && method === 'PATCH') {

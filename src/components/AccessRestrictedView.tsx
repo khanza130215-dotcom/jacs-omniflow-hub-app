@@ -34,6 +34,10 @@ export const AccessRestrictedView: React.FC<AccessRestrictedViewProps> = ({
         return 'Peta Radar & Lokasi Toko';
       case 'order':
         return 'Pelayanan Pesanan & Surat Jalan';
+      case 'hr':
+        return 'HRD & Penggajian';
+      case 'settings':
+        return 'Pengaturan Sistem';
       default:
         return String(menu);
     }
@@ -81,7 +85,11 @@ export const AccessRestrictedView: React.FC<AccessRestrictedViewProps> = ({
           className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-300 dark:border-slate-700 active:scale-95 transition-all cursor-pointer shadow-xs"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Kembali ke Dashboard</span>
+          <span>
+            {currentRole === 'KANVASER'
+              ? 'Kembali ke Sales & Kanvas'
+              : 'Kembali ke Dashboard'}
+          </span>
         </button>
       </div>
     </div>

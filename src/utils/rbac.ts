@@ -32,14 +32,8 @@ export const CASHIER_ALLOWED_MENUS: ActiveMenu[] = [
 ];
 
 export const KANVASER_ALLOWED_MENUS: ActiveMenu[] = [
-  'dashboard',
-  'kepala-toko',
-  'order',
-  'maps-pelanggan',
   'kanvaser',
   'driver-mobile',
-  'kasir',
-  'whatsapp',
 ];
 
 export const GUDANG_ALLOWED_MENUS: ActiveMenu[] = [
@@ -222,7 +216,7 @@ export const getRoleMeta = (role: UserRole) => {
         shortLabel: 'Kanvaser / Sales',
         bgClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40 [body.light-theme_&]:bg-sky-100 [body.light-theme_&]:text-sky-900 [body.light-theme_&]:border-sky-300',
         dotColor: 'bg-sky-400',
-        desc: 'Akses khusus Sales & Kanvas dan Sales Order.',
+        desc: 'Akses khusus Sales & Kanvas (termasuk Lapor Armada / Kanvaser Mobile Pro).',
       };
     case 'GUDANG':
       return {

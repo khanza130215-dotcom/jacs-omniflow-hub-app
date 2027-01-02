@@ -191,7 +191,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const resolveEffectiveUserRole = (rawRole?: UserRole | string): UserRole => {
     const normalizedRoleStr = (rawRole || 'CASHIER').toString().toLowerCase().trim();
     if (normalizedRoleStr === 'kasir' || normalizedRoleStr === 'cashier') return 'CASHIER';
-    if (normalizedRoleStr === 'kanvaser' || normalizedRoleStr === 'sales') return 'KANVASER';
+    if (
+      normalizedRoleStr === 'kanvaser' ||
+      normalizedRoleStr === 'sales' ||
+      normalizedRoleStr === 'sales & kanvaser' ||
+      normalizedRoleStr === 'sales & kanvas'
+    ) {
+      return 'KANVASER';
+    }
     if (normalizedRoleStr === 'gudang' || normalizedRoleStr === 'warehouse') return 'GUDANG';
     if (normalizedRoleStr === 'finance' || normalizedRoleStr === 'ar') return 'FINANCE';
     if (normalizedRoleStr === 'hrd') return 'HRD';

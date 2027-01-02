@@ -61,6 +61,7 @@ export const ROLE_PERMISSIONS: Record<NexaSystemRole, RolePermissionConfig> = {
     description: 'Aplikasi lapangan penjualan spot, re-visit drop galon & sembako, dan penagihan tempo di rute toko.',
     allowedMenus: [
       'water_fmcg',
+      'kanvaser',
       'driver-mobile',
       'kasir',
       'sirkulasi-galon',
@@ -77,9 +78,12 @@ export const ROLE_PERMISSIONS: Record<NexaSystemRole, RolePermissionConfig> = {
 export function mapLegacyRoleToNexaRole(legacyRole: UserRole): NexaSystemRole {
   switch (legacyRole) {
     case 'DEVELOPER':
+    case 'SUPER_ADMIN':
       return 'super_admin';
     case 'OWNER':
+    case 'MANAGER':
       return 'warehouse_supervisor';
+    case 'KANVASER':
     case 'CASHIER':
       return 'field_driver_sales';
     default:
@@ -91,7 +95,11 @@ export function mapLegacyRoleToNexaRole(legacyRole: UserRole): NexaSystemRole {
  * Validasi apakah role tertentu diizinkan mengakses menu
  */
 export function isNexaRoleAllowed(role: NexaSystemRole | UserRole | string, menuId: ActiveMenu): boolean {
-  if (role === 'DEVELOPER' || role === 'super_admin') return true;
+  if (role === 'DEVELOPER' || role === 'super_admin' || role === 'SUPER_ADMIN') return true;
+
+  if (role === 'KANVASER') {
+    return menuId === 'kanvaser' || menuId === 'driver-mobile';
+  }
 
   if (role === 'OWNER' || role === 'warehouse_supervisor') {
     return ROLE_PERMISSIONS.warehouse_supervisor.allowedMenus.includes(menuId);

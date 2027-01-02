@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { ActiveMenu, OrderItem, ProductMasterItem } from '../types';
 import { useLanguage } from '../utils/i18n';
 import { UserRole, getRoleMeta, isMenuAllowed } from '../utils/rbac';
@@ -105,6 +106,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -164,6 +166,7 @@ export const Header: React.FC<HeaderProps> = ({
         setIsSearchOpen(false);
         setIsNotifOpen(false);
         setIsProfileOpen(false);
+        setIsLogoutConfirmOpen(false);
         if (document.activeElement === searchInputRef.current) {
           searchInputRef.current?.blur();
         }
@@ -813,21 +816,18 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
 
                   {/* Pengaturan */}
-                  <button
-                    id="btn-header-settings"
-                    type="button"
-                    role="menuitem"
-                    disabled={!canOpenSettings}
-                    onClick={() => navigateAndClose('settings')}
-                    className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2 text-xs font-medium transition-colors ${
-                      canOpenSettings
-                        ? 'text-slate-200 hover:bg-[#1e293b]/80 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:hover:bg-slate-100 cursor-pointer'
-                        : 'text-slate-500 opacity-50 cursor-not-allowed'
-                    }`}
-                  >
-                    <Settings className="w-3.5 h-3.5 text-slate-400 [body.light-theme_&]:text-slate-500" />
-                    <span>{t('nav_pengaturan', 'Pengaturan')}</span>
-                  </button>
+                  {canOpenSettings && (
+                    <button
+                      id="btn-header-settings"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => navigateAndClose('settings')}
+                      className="w-full px-2.5 py-2 rounded-xl flex items-center gap-2 text-xs font-medium text-slate-200 hover:bg-[#1e293b]/80 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:hover:bg-slate-100 cursor-pointer transition-colors"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-slate-400 [body.light-theme_&]:text-slate-500" />
+                      <span>{t('nav_pengaturan', 'Pengaturan')}</span>
+                    </button>
+                  )}
 
                   {onLogout && (
                     <>
@@ -851,8 +851,87 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
           </div>
+
+          {onLogout && (
+            <div className="flex items-center pl-2 ml-1 border-l border-slate-700/80 [body.light-theme_&]:border-slate-200/90 shrink-0">
+              <button
+                id="btn-header-logout-icon"
+                type="button"
+                onClick={() => {
+                  setIsSearchOpen(false);
+                  setIsNotifOpen(false);
+                  setIsProfileOpen(false);
+                  setIsLogoutConfirmOpen(true);
+                }}
+                aria-label={t('header_logout', 'Keluar')}
+                title={t('header_logout', 'Keluar')}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 [body.light-theme_&]:text-slate-500 [body.light-theme_&]:hover:text-rose-500 [body.light-theme_&]:hover:bg-rose-500/10 transition-colors cursor-pointer shrink-0 active:scale-95"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {isLogoutConfirmOpen &&
+        onLogout &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            id="modal-logout-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="logout-confirm-title"
+            onClick={() => setIsLogoutConfirmOpen(false)}
+            className="fixed inset-0 z-[999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xs rounded-2xl border border-slate-700/90 bg-slate-900 shadow-[0_24px_60px_-12px_rgba(2,6,23,0.85)] [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200 [body.light-theme_&]:shadow-[0_20px_48px_-12px_rgba(15,23,42,0.22)] overflow-hidden"
+            >
+              <div className="p-5 text-center space-y-2.5">
+                <div className="w-11 h-11 rounded-full mx-auto flex items-center justify-center bg-rose-500/15 border border-rose-500/30 text-rose-400 [body.light-theme_&]:bg-rose-50 [body.light-theme_&]:border-rose-200 [body.light-theme_&]:text-rose-600">
+                  <LogOut className="w-5 h-5" />
+                </div>
+                <h3
+                  id="logout-confirm-title"
+                  className="text-sm font-black text-slate-100 [body.light-theme_&]:text-slate-900"
+                >
+                  {t('header_logout_confirm_title', 'Keluar dari Akun?')}
+                </h3>
+                <p className="text-xs text-slate-400 [body.light-theme_&]:text-slate-600 leading-relaxed">
+                  {t(
+                    'header_logout_confirm_desc',
+                    `Sesi aktif "${profileChipLabel}" akan ditutup dan Anda perlu login kembali.`
+                  )}
+                </p>
+              </div>
+              <div className="px-4 pb-4 grid grid-cols-2 gap-2">
+                <button
+                  id="btn-logout-confirm-cancel"
+                  type="button"
+                  onClick={() => setIsLogoutConfirmOpen(false)}
+                  className="py-2 rounded-xl border border-slate-700 bg-[#1e293b]/70 hover:bg-[#334155]/80 text-slate-200 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:hover:bg-slate-200 [body.light-theme_&]:text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {t('common_cancel', 'Batal')}
+                </button>
+                <button
+                  id="btn-logout-confirm-yes"
+                  type="button"
+                  onClick={() => {
+                    setIsLogoutConfirmOpen(false);
+                    onLogout();
+                  }}
+                  className="py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white force-text-white text-xs font-black transition-colors cursor-pointer active:scale-95"
+                >
+                  {t('header_logout', 'Keluar')}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </header>
   );
 };

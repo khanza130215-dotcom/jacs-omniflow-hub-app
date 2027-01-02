@@ -870,16 +870,6 @@ export const KanvaserFieldModule: React.FC<KanvaserFieldModuleProps> = ({
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden xs:inline sm:inline">Lapor Armada</span>
           </button>
-          {onLockSession && (
-            <button
-              type="button"
-              onClick={onLockSession}
-              className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 text-xs cursor-pointer transition-all"
-              title="Kunci Sesi Kanvaser"
-            >
-              <i className="fa-solid fa-lock"></i>
-            </button>
-          )}
         </div>
       </div>
 

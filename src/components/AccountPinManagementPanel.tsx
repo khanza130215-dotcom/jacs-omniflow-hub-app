@@ -9,6 +9,7 @@ import {
   History,
   KeyRound,
   Lock,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -59,6 +60,7 @@ interface AccountPinManagementPanelProps {
 
 const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: 'MANAGER', label: 'Manager / Owner' },
+  { value: 'KANVASER', label: 'Sales & Kanvaser' },
   { value: 'GUDANG', label: 'Kepala Gudang' },
   { value: 'CASHIER', label: 'Admin Sales' },
   { value: 'FINANCE', label: 'Finance & AR' },
@@ -185,6 +187,13 @@ export const AccountPinManagementPanel: React.FC<AccountPinManagementPanelProps>
   const [isUpdatingPin, setIsUpdatingPin] = useState(false);
   const [copiedResetPin, setCopiedResetPin] = useState(false);
 
+  // Edit Account & Role Modal State
+  const [editTargetUser, setEditTargetUser] = useState<ManagedAccountRecord | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [editRole, setEditRole] = useState<UserRole>('CASHIER');
+  const [editModalError, setEditModalError] = useState<string | null>(null);
+  const [isUpdatingAccount, setIsUpdatingAccount] = useState(false);
+
   // Delete Confirmation Modal State
   const [deleteTargetUser, setDeleteTargetUser] = useState<ManagedAccountRecord | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -244,6 +253,13 @@ export const AccountPinManagementPanel: React.FC<AccountPinManagementPanelProps>
     setCreateModalError(null);
     setCopiedCreatePin(false);
     setIsCreateModalOpen(true);
+  };
+
+  const openEditModal = (user: ManagedAccountRecord) => {
+    setEditTargetUser(user);
+    setEditFullName(user.fullName);
+    setEditRole(user.role);
+    setEditModalError(null);
   };
 
   const openResetPinModal = (user: ManagedAccountRecord) => {
@@ -315,6 +331,49 @@ export const AccountPinManagementPanel: React.FC<AccountPinManagementPanelProps>
       setCreateModalError('Terjadi kesalahan jaringan saat membuat akun.');
     } finally {
       setIsCreating(false);
+    }
+  };
+
+  const handleUpdateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTargetUser) return;
+    setEditModalError(null);
+
+    const trimmedFullName = editFullName.trim();
+    if (!trimmedFullName) {
+      setEditModalError('Nama lengkap wajib diisi.');
+      return;
+    }
+
+    setIsUpdatingAccount(true);
+    try {
+      const response = await fetch(
+        `/api/auth/users/${encodeURIComponent(editTargetUser.userId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            fullName: trimmedFullName,
+            role: editRole,
+          }),
+        }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.success) {
+        setEditModalError(data?.message || 'Gagal memperbarui akun.');
+        return;
+      }
+      const targetId = editTargetUser.userId;
+      setEditTargetUser(null);
+      await fetchAccountData();
+      onShowToast?.(`✓ Akun "${targetId}" berhasil diperbarui (${getRoleLabel(editRole)}).`);
+    } catch {
+      setEditModalError('Terjadi kesalahan jaringan saat memperbarui akun.');
+    } finally {
+      setIsUpdatingAccount(false);
     }
   };
 
@@ -601,6 +660,25 @@ export const AccountPinManagementPanel: React.FC<AccountPinManagementPanelProps>
                       </td>
                       <td className="py-2.5 px-3.5 whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={
+                              user.role === 'SUPER_ADMIN' ||
+                              user.role === 'DEVELOPER' ||
+                              isBusy
+                            }
+                            onClick={() => openEditModal(user)}
+                            title={
+                              user.role === 'SUPER_ADMIN' || user.role === 'DEVELOPER'
+                                ? 'Akun Super Admin tidak dapat diubah di sini'
+                                : 'Edit nama & role akun'
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 [body.light-theme_&]:bg-blue-50 [body.light-theme_&]:border-blue-200 [body.light-theme_&]:text-blue-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => openResetPinModal(user)}
@@ -1032,6 +1110,107 @@ export const AccountPinManagementPanel: React.FC<AccountPinManagementPanelProps>
                 {isDeleting ? 'Menghapus...' : 'Ya, Hapus Akun'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Modal 4: Edit Akun & Role */}
+      {editTargetUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto">
+          <div className="relative w-full max-w-md max-h-[88vh] flex flex-col rounded-2xl overflow-hidden my-auto bg-slate-900 border border-slate-700 shadow-2xl [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
+            <div className="shrink-0 px-5 py-3.5 border-b border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-blue-400 [body.light-theme_&]:text-blue-600" />
+                <h3 className="text-sm font-black text-white [body.light-theme_&]:text-slate-900">
+                  Edit Akun &amp; Role Karyawan
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTargetUser(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white [body.light-theme_&]:hover:text-slate-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateAccount} className="flex flex-col min-h-0 flex-1">
+              <div className="flex-1 overflow-y-auto p-5 space-y-3.5 text-xs custom-scrollbar">
+                <div className="rounded-xl p-3 bg-slate-950/90 border border-slate-800 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-200">
+                  <div className="text-[10.5px] font-semibold text-slate-400 [body.light-theme_&]:text-slate-500">
+                    User ID
+                  </div>
+                  <div className="font-mono font-bold text-white [body.light-theme_&]:text-slate-900 mt-0.5">
+                    {editTargetUser.userId}
+                  </div>
+                </div>
+
+                {editModalError && (
+                  <div className="rounded-xl px-3 py-2 bg-rose-500/10 border border-rose-500/30 text-rose-300 [body.light-theme_&]:bg-rose-50 [body.light-theme_&]:border-rose-200 [body.light-theme_&]:text-rose-700 font-semibold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{editModalError}</span>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                    Nama Lengkap
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editFullName}
+                    onChange={(e) => setEditFullName(e.target.value)}
+                    placeholder="Nama lengkap karyawan"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-300 [body.light-theme_&]:text-slate-700">
+                    Role Akses
+                  </label>
+                  <select
+                    value={editRole}
+                    disabled={isSelfUser(editTargetUser.userId)}
+                    onChange={(e) => setEditRole(e.target.value as UserRole)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white font-semibold disabled:opacity-60 disabled:cursor-not-allowed [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-900"
+                  >
+                    {ROLE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {isSelfUser(editTargetUser.userId) && (
+                    <p className="text-[10.5px] text-amber-400 [body.light-theme_&]:text-amber-700">
+                      Role akun yang sedang aktif digunakan tidak dapat diubah.
+                    </p>
+                  )}
+                  {editRole === 'KANVASER' && (
+                    <p className="text-[10.5px] text-sky-400 [body.light-theme_&]:text-sky-700">
+                      Role Sales &amp; Kanvaser hanya dapat mengakses menu Sales &amp; Kanvas (termasuk Lapor Armada / Kanvaser Mobile Pro).
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="shrink-0 px-5 py-3.5 border-t border-slate-800 [body.light-theme_&]:border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditTargetUser(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800 [body.light-theme_&]:border-slate-300 [body.light-theme_&]:text-slate-700 [body.light-theme_&]:hover:bg-slate-100 text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUpdatingAccount}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white force-text-white text-xs font-black disabled:opacity-50 cursor-pointer"
+                >
+                  {isUpdatingAccount ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

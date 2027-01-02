@@ -80,6 +80,10 @@ import { WaterFmcgArchitectureView } from './components/WaterFmcgArchitectureVie
 import { SettingsView } from './components/SettingsView';
 import { BottomNavigation } from './components/BottomNavigation';
 import { LoginView, AuthenticatedSession } from './components/LoginView';
+import {
+  isMaintenanceModeEnabled,
+  MAINTENANCE_MODE_EVENT,
+} from './utils/runtimeErrorLog';
 
 const applyThemeToDom = (dark: boolean) => {
   if (typeof document === 'undefined') return;
@@ -119,7 +123,22 @@ export default function App() {
     return () => window.removeEventListener('storage', syncScreensaverPreference);
   }, []);
   const [authSession, setAuthSession] = useState<AuthenticatedSession | null>(null);
-  const [settingsInitialTab, setSettingsInitialTab] = useState<'general' | 'accounts-pin'>('general');
+  const [settingsInitialTab, setSettingsInitialTab] = useState<
+    'general' | 'maintenance' | 'ai-maintenance' | 'accounts-pin'
+  >('general');
+  const [isMaintenanceMode, setIsMaintenanceMode] = useState<boolean>(() =>
+    isMaintenanceModeEnabled()
+  );
+
+  useEffect(() => {
+    const syncMaint = () => setIsMaintenanceMode(isMaintenanceModeEnabled());
+    window.addEventListener(MAINTENANCE_MODE_EVENT, syncMaint);
+    window.addEventListener('storage', syncMaint);
+    return () => {
+      window.removeEventListener(MAINTENANCE_MODE_EVENT, syncMaint);
+      window.removeEventListener('storage', syncMaint);
+    };
+  }, []);
   const [currentRole, setCurrentRoleState] = useState<UserRole>(() => getCurrentRole());
   const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
   const [isMyProfileOpen, setIsMyProfileOpen] = useState(false);
@@ -137,6 +156,25 @@ export default function App() {
       ? currentRole
       : authSession.role
     : currentRole;
+
+  const effectiveRoleRef = useRef<UserRole>(effectiveRole);
+  useEffect(() => {
+    effectiveRoleRef.current = effectiveRole;
+  }, [effectiveRole]);
+
+  // Strict RBAC guard: otomatis arahkan akun non-root ke menu yang diizinkan jika berada di menu terlarang
+  useEffect(() => {
+    if (!authSession || isRootSession) return;
+    if (!isMenuAllowed(activeMenu, effectiveRole)) {
+      const allowed = getAllowedMenus(effectiveRole);
+      const fallback: ActiveMenu = allowed.includes('dashboard')
+        ? 'dashboard'
+        : allowed[0] || 'kanvaser';
+      if (fallback !== activeMenu) {
+        setActiveMenu(fallback);
+      }
+    }
+  }, [authSession, isRootSession, activeMenu, effectiveRole]);
 
   useEffect(() => {
     const handleRoleChange = () => {
@@ -416,7 +454,8 @@ export default function App() {
         setIsFinanceUnlocked(false);
         setIsKanvaserUnlocked(false);
         setIsSuperAdminUnlocked(false);
-        setActiveMenu('dashboard');
+        const allowed = getAllowedMenus(effectiveRoleRef.current);
+        setActiveMenu(allowed.includes('dashboard') ? 'dashboard' : allowed[0] || 'dashboard');
         showToast('🔒 Sesi otomatis dikunci karena tidak ada aktivitas selama 5 menit (Idle Auto-Lock).');
       }, 5 * 60 * 1000);
     };
@@ -1329,13 +1368,17 @@ export default function App() {
     setCurrentRole(session.role);
     setCurrentRoleState(session.role);
     setIsSuperAdminUnlocked(false);
-    if (session.targetDestination === 'accounts-pin') {
+    if (session.targetDestination === 'accounts-pin' && isMenuAllowed('settings', session.role)) {
       setSettingsInitialTab('accounts-pin');
       setActiveMenu('settings');
       showToast(`✓ Mode Superadmin aktif — Manajemen Akun & PIN (${session.userId})`);
     } else {
       setSettingsInitialTab('general');
-      setActiveMenu('dashboard');
+      const allowed = getAllowedMenus(session.role);
+      const landingMenu: ActiveMenu = allowed.includes('dashboard')
+        ? 'dashboard'
+        : allowed[0] || 'dashboard';
+      setActiveMenu(landingMenu);
       showToast(`✓ Selamat datang, ${session.userId}`);
     }
   };
@@ -1367,6 +1410,29 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onLoginSuccess={handleLoginSuccess}
         />
+      ) : isMaintenanceMode && !isRootSession ? (
+        <div className="h-screen w-screen flex items-center justify-center p-4 bg-[#080e1a] text-slate-100 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:text-slate-900 font-['Plus_Jakarta_Sans',sans-serif]">
+          <div className="w-full max-w-md rounded-3xl border border-amber-500/40 bg-slate-900/95 [body.light-theme_&]:bg-white [body.light-theme_&]:border-amber-300 shadow-2xl p-6 text-center space-y-4">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-400 [body.light-theme_&]:bg-amber-100 [body.light-theme_&]:text-amber-700 [body.light-theme_&]:border-amber-300 flex items-center justify-center">
+              <i className="fa-solid fa-screwdriver-wrench text-2xl"></i>
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-lg font-black text-slate-100 [body.light-theme_&]:text-slate-900">
+                Sistem Sedang Maintenance
+              </h2>
+              <p className="text-xs text-slate-400 [body.light-theme_&]:text-slate-600 leading-relaxed">
+                Akses sementara dikunci oleh Developer / Superadmin untuk keperluan perawatan teknis. Silakan coba kembali beberapa saat lagi.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white force-text-white text-xs font-black transition active:scale-95 cursor-pointer"
+            >
+              Keluar ke Halaman Login
+            </button>
+          </div>
+        </div>
       ) : (
       <div className="flex h-screen w-screen overflow-hidden bg-[#080e1a] text-slate-100 [body.light-theme_&]:bg-slate-50 [body.light-theme_&]:text-slate-900 font-['Plus_Jakarta_Sans',sans-serif]">
       {/* Toast Notification */}
@@ -1406,7 +1472,8 @@ export default function App() {
           if (!isRootSession) return;
           setCurrentRoleState(nextRole);
           if (activeMenu !== 'super-admin' && !isMenuAllowed(activeMenu, nextRole)) {
-            setActiveMenu('dashboard');
+            const allowed = getAllowedMenus(nextRole);
+            setActiveMenu(allowed.includes('dashboard') ? 'dashboard' : allowed[0] || 'dashboard');
           }
         }}
         onOpenRoleModal={() => isRootSession && setIsRoleModalOpen(true)}
@@ -1502,6 +1569,11 @@ export default function App() {
                     sessionStorage.removeItem('jacs_session_kanvaser_unlocked');
                     localStorage.removeItem('jacs_remember_kanvaser_unlocked');
                   } catch {}
+                  if (effectiveRole === 'KANVASER') {
+                    handleLogout();
+                    showToast('🔒 Sesi Kanvaser ditutup. Silakan login kembali.');
+                    return;
+                  }
                   setActiveMenu('dashboard');
                   showToast('🔒 Sesi Kanvaser Berhasil Dikunci');
                 }}

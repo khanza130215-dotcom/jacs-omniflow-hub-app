@@ -95,6 +95,12 @@ export const executeCleanZeroStateReset = async (dispatch: any, currentState: Om
       localStorage.removeItem('omniflow_hrd_punishments_v2');
       localStorage.removeItem('omniflow_hrd_payrolls_v1');
       localStorage.removeItem('omniflow_hrd_salary_adjustments_v1');
+      localStorage.removeItem('omniflow_fleet_fixed_costs_v1');
+      localStorage.removeItem('omniflow_fleet_variable_costs_v1');
+      localStorage.removeItem('omniflow_finance_ap_bills_v1');
+      localStorage.removeItem('omniflow_finance_treasury_mutations_v1');
+      window.dispatchEvent(new CustomEvent('omniflow_fleet_costs_updated'));
+      window.dispatchEvent(new CustomEvent('omniflow_finance_store_updated'));
     }
   } catch {
     // ignore storage errors

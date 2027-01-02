@@ -20,6 +20,8 @@ import {
   ShieldCheck,
   MonitorPlay,
   Play,
+  Wrench,
+  Sparkles,
 } from 'lucide-react';
 import {
   getDepoProfile,
@@ -31,6 +33,10 @@ import {
 import { useLanguage, Language } from '../utils/i18n';
 import { UserRole } from '../utils/rbac';
 import { AccountPinManagementPanel } from './AccountPinManagementPanel';
+import {
+  SystemMaintenancePanel,
+  AiMaintenancePanel,
+} from './admin/SuperAdminMaintenancePanels';
 import {
   SCREENSAVER_TIMEOUT_OPTIONS,
   ScreensaverTimeoutOption,
@@ -46,7 +52,7 @@ export interface SettingsViewProps {
   authToken?: string;
   currentRole?: UserRole;
   loggedInUserId?: string;
-  initialTab?: 'general' | 'accounts-pin';
+  initialTab?: 'general' | 'maintenance' | 'ai-maintenance' | 'accounts-pin';
   screensaverTimeout?: ScreensaverTimeoutOption;
   onChangeScreensaverTimeout?: (option: ScreensaverTimeoutOption) => void;
   onTestScreensaver?: () => void;
@@ -132,12 +138,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onTestScreensaver,
 }) => {
   const { language, setLanguage, t } = useLanguage();
+  const isSuperAdmin = currentRole === 'SUPER_ADMIN' || currentRole === 'DEVELOPER';
   const canManageAccounts = Boolean(
     authToken && currentRole && PRIVILEGED_ACCOUNT_MANAGER_ROLES.has(currentRole)
   );
-  const [activeTab, setActiveTab] = useState<'general' | 'accounts-pin'>(() =>
-    initialTab === 'accounts-pin' && canManageAccounts ? 'accounts-pin' : 'general'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'general' | 'maintenance' | 'ai-maintenance' | 'accounts-pin'
+  >(() => {
+    if (isSuperAdmin) {
+      if (initialTab === 'accounts-pin' && canManageAccounts) return 'accounts-pin';
+      if (initialTab === 'ai-maintenance') return 'ai-maintenance';
+      return 'maintenance';
+    }
+    if (initialTab === 'accounts-pin' && canManageAccounts) return 'accounts-pin';
+    return 'general';
+  });
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'warning' } | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const qrisInputRef = useRef<HTMLInputElement | null>(null);
@@ -146,15 +161,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   React.useEffect(() => {
     if (!canManageAccounts && activeTab === 'accounts-pin') {
+      setActiveTab(isSuperAdmin ? 'maintenance' : 'general');
+      return;
+    }
+    if (isSuperAdmin && activeTab === 'general') {
+      setActiveTab('maintenance');
+      return;
+    }
+    if (!isSuperAdmin && (activeTab === 'maintenance' || activeTab === 'ai-maintenance')) {
       setActiveTab('general');
     }
-  }, [canManageAccounts, activeTab]);
+  }, [canManageAccounts, isSuperAdmin, activeTab]);
 
   React.useEffect(() => {
     if (initialTab === 'accounts-pin' && canManageAccounts) {
       setActiveTab('accounts-pin');
+    } else if (isSuperAdmin && (initialTab === 'maintenance' || initialTab === 'ai-maintenance')) {
+      setActiveTab(initialTab);
+    } else if (isSuperAdmin) {
+      setActiveTab('maintenance');
     }
-  }, [initialTab, canManageAccounts]);
+  }, [initialTab, canManageAccounts, isSuperAdmin]);
 
   const showToast = (message: string, type: 'success' | 'warning' = 'success') => {
     setToast({ message, type });
@@ -402,8 +429,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const blueCheckboxClass =
     'w-4 h-4 rounded accent-blue-600 text-blue-600 border-slate-600 focus:ring-2 focus:ring-blue-500 cursor-pointer shrink-0';
 
+  const isZeroScrollTab =
+    activeTab === 'maintenance' || activeTab === 'ai-maintenance';
+
   return (
-    <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-y-auto select-none p-2.5 sm:p-3 max-w-6xl mx-auto w-full custom-scrollbar text-slate-100 [body.light-theme_&]:text-slate-800">
+    <div
+      className={`h-full min-h-0 flex flex-col gap-2.5 select-none p-2 sm:p-2.5 ${
+        isZeroScrollTab ? 'overflow-hidden max-w-7xl' : 'overflow-y-auto max-w-6xl custom-scrollbar'
+      } mx-auto w-full text-slate-100 [body.light-theme_&]:text-slate-800`}
+    >
       {/* Toast Alert */}
       {toast && (
         <div
@@ -426,49 +460,105 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="rounded-2xl bg-slate-900/90 border border-cyan-500/30 px-3.5 py-2.5 backdrop-blur-xl shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-600 text-white force-text-white flex items-center justify-center font-black shadow-[0_0_12px_rgba(6,182,212,0.4)] shrink-0">
-            <Settings className="w-4 h-4 animate-spin-slow" />
+            {isSuperAdmin ? (
+              <Wrench className="w-4 h-4" />
+            ) : (
+              <Settings className="w-4 h-4 animate-spin-slow" />
+            )}
           </div>
           <div className="min-w-0">
             <h1 className="text-sm sm:text-base font-black text-white [body.light-theme_&]:text-slate-900 tracking-wide truncate">
-              {t('settings_page_title', 'Pengaturan Aplikasi Standar')}
+              {isSuperAdmin
+                ? 'Panel Maintenance & Developer'
+                : t('settings_page_title', 'Pengaturan Aplikasi Standar')}
             </h1>
             <p className="text-[11px] text-slate-400 [body.light-theme_&]:text-slate-600 truncate">
-              {t('settings_page_subtitle', 'Konfigurasi profil perusahaan, logo & QRIS merchant, preferensi cetak thermal, tema, dan notifikasi.')}
+              {isSuperAdmin
+                ? 'Diagnostik sistem, koneksi Supabase/API, AI Maintenance, utilitas data, dan manajemen akun & PIN.'
+                : t(
+                    'settings_page_subtitle',
+                    'Konfigurasi profil perusahaan, logo & QRIS merchant, preferensi cetak thermal, tema, dan notifikasi.'
+                  )}
             </p>
           </div>
         </div>
 
-        {canManageAccounts && (
-          <div className="flex items-center gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-slate-800 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-200 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('general')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'general'
-                  ? 'bg-blue-600 text-white force-text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
-              }`}
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span>Pengaturan Umum</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('accounts-pin')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'accounts-pin'
-                  ? 'bg-blue-600 text-white force-text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Manajemen Akun & PIN</span>
-            </button>
+        {(isSuperAdmin || canManageAccounts) && (
+          <div className="flex flex-wrap items-center gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 [body.light-theme_&]:bg-slate-100 [body.light-theme_&]:border-slate-200 shrink-0">
+            {isSuperAdmin ? (
+              <>
+                <button
+                  id="tab-settings-maintenance"
+                  type="button"
+                  onClick={() => setActiveTab('maintenance')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'maintenance'
+                      ? 'pillow force-text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
+                  }`}
+                >
+                  <Wrench className="w-3.5 h-3.5" />
+                  <span>Maintenance Sistem</span>
+                </button>
+                <button
+                  id="tab-settings-ai-maintenance"
+                  type="button"
+                  onClick={() => setActiveTab('ai-maintenance')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 cursor-pointer ${
+                    activeTab === 'ai-maintenance'
+                      ? 'pillow force-text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>AI Maintenance</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveTab('general')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'general'
+                    ? 'bg-blue-600 text-white force-text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
+                }`}
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>Pengaturan Umum</span>
+              </button>
+            )}
+
+            {canManageAccounts && (
+              <button
+                id="tab-settings-accounts-pin"
+                type="button"
+                onClick={() => setActiveTab('accounts-pin')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 active:scale-95 flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'accounts-pin'
+                    ? isSuperAdmin
+                      ? 'pillow force-text-white shadow-sm'
+                      : 'bg-blue-600 text-white force-text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white [body.light-theme_&]:text-slate-600 [body.light-theme_&]:hover:text-slate-900'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Manajemen Akun & PIN</span>
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {activeTab === 'accounts-pin' && canManageAccounts && authToken ? (
+      {activeTab === 'maintenance' && isSuperAdmin ? (
+        <div key="maintenance" className="tab-content-enter flex-1 min-h-0 flex flex-col overflow-hidden">
+          <SystemMaintenancePanel onShowToast={showToast} />
+        </div>
+      ) : activeTab === 'ai-maintenance' && isSuperAdmin ? (
+        <div key="ai-maintenance" className="tab-content-enter flex-1 min-h-0 flex flex-col overflow-hidden">
+          <AiMaintenancePanel onShowToast={showToast} />
+        </div>
+      ) : activeTab === 'accounts-pin' && canManageAccounts && authToken ? (
         <div key="accounts-pin" className="tab-content-enter">
           <AccountPinManagementPanel
             authToken={authToken}
@@ -476,8 +566,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onShowToast={showToast}
           />
         </div>
-      ) : (
-      /* 2x2 Compact Grid */
+      ) : !isSuperAdmin ? (
+      /* 2x2 Compact Grid (hanya untuk Admin / Manager / Owner) */
       <div key="general" className="tab-content-enter grid grid-cols-1 lg:grid-cols-2 gap-3 pb-2 items-stretch">
         {/* Card 1: Profil Perusahaan & Cabang */}
         <div className="glass-panel p-3.5 rounded-2xl border border-slate-800 [body.light-theme_&]:bg-white [body.light-theme_&]:border-slate-200 flex flex-col gap-2.5 shadow-md">
@@ -911,7 +1001,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </form>
         </div>
       </div>
-      )}
+      ) : null}
     </div>
   );
 };
